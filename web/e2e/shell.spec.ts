@@ -38,3 +38,13 @@ for (const width of [640, 1024, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+test("keeps clear of the iPad's status bar and home indicator", async ({ page, context }) => {
+  await page.goto("/");
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 24, bottom: 20 } });
+  await expect.poll(async () => (await page.getByRole("banner").boundingBox())?.y).toBe(24);
+  const nav = await page.getByRole("tablist").boundingBox();
+  expect(nav && nav.y + nav.height).toBeLessThanOrEqual(768 - 20);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(768);
+});

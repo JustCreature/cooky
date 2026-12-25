@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, View } from "react-native";
+import { type DimensionValue, ScrollView, StyleSheet, View } from "react-native";
 
 import { useLiveConnection } from "./api/useLive";
 import { ComingSoon } from "./screens/ComingSoon";
@@ -29,8 +29,20 @@ export function App() {
   );
 }
 
+// The installed app also draws under the iPad's status bar and home indicator, so keep the content away from them.
+const edge = (side: "top" | "right" | "bottom" | "left") =>
+  `max(12px, env(safe-area-inset-${side}))` as DimensionValue;
+
 const styles = StyleSheet.create({
-  app: { flex: 1, gap: 12, padding: 12, backgroundColor: color.bg },
+  app: {
+    flex: 1,
+    gap: 12,
+    paddingTop: edge("top"),
+    paddingRight: edge("right"),
+    paddingBottom: edge("bottom"),
+    paddingLeft: edge("left"),
+    backgroundColor: color.bg,
+  },
   main: { flex: 1 },
   content: { flexGrow: 1 },
 });

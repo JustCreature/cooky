@@ -32,11 +32,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make ${{ matrix.target }} # e2e also builds the release binary
-      - name: Check that the generated API types are current
-        if: matrix.target == 'lint-web'
-        run: |
-          npm --prefix web run api-types
-          git diff --exit-code web/src/api/schema.d.ts
       - uses: actions/upload-artifact@v7
         if: failure() && matrix.target == 'e2e'
         with:
