@@ -6,12 +6,13 @@ How we build Kitchen Hub. *What* we build is in
 ## Pull requests
 
 - Every change reaches `main` through a PR. **Nothing is merged without the owner's explicit approval.**
+- Titles follow `[STAGE N] -n- <name>`, where `n` is the position inside the stage. Example: `[STAGE 0] -2- Go backend foundation`.
 - PRs are **stacked**: each branch starts from the previous one, and each PR targets the previous branch.
 - The stack is updated with **rebase, never merge commits**.
 - Split by meaning. Prefer one complete, bigger feature (API + UI + tests) over many fragments.
 - Size: aim for under 2k changed lines, 3k at most, unless splitting would make no sense.
   Lockfiles, generated files and `planning/` do not count.
-- Each PR leaves the app working, with `make check` and `make e2e` green.
+- Each PR leaves the app working, with `make check` and `make e2e` green (from the PR that introduces each target).
 - The PR description says what changed, how it was verified, and what was left out.
 
 ### Working with the stack

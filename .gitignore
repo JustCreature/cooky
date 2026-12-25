@@ -3,11 +3,16 @@
 .env.*
 !.env.example
 google-api-creds*
+client_secret*.json
+*service-account*.json
 *.pem
 *.key
 
 # Runtime data (database, uploads, backups, personal memories)
 /data/
+*.db
+*.db-wal
+*.db-shm
 
 # Build output
 /bin/
