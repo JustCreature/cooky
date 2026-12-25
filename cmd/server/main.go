@@ -69,8 +69,14 @@ func run(ctx context.Context, args []string) error {
 }
 
 func serve(ctx context.Context, addr string, deps handler.Deps) error {
-	// No WriteTimeout: /api/events responses stay open.
-	srv := &http.Server{Addr: addr, Handler: handler.New(deps), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler.New(deps),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       time.Minute, // a photo from a phone with a slow connection
+		IdleTimeout:       2 * time.Minute,
+		// No WriteTimeout: /api/events responses stay open.
+	}
 	srv.RegisterOnShutdown(deps.Hub.Close)
 
 	failed := make(chan error, 1)

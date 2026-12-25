@@ -2,6 +2,7 @@ package repo_test
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -41,6 +42,17 @@ func TestReopenKeepsDataAndDoesNotMigrateTwice(t *testing.T) {
 	}
 	if n := count(t, second, "SELECT count(*) FROM household_profiles"); n != 2 {
 		t.Errorf("profiles = %d, want 2", n)
+	}
+}
+
+func TestPathMayContainURICharacters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "what? 100%25 #1", "kitchen.db")
+	conn := open(t, path)
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("database is not where it should be: %v", err)
+	}
+	if n := count(t, conn, "SELECT count(*) FROM pragma_journal_mode WHERE journal_mode = 'wal'"); n != 1 {
+		t.Error("settings after the path were ignored")
 	}
 }
 

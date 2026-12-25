@@ -3,10 +3,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/repo"
@@ -18,6 +21,7 @@ const backupsToKeep = 14
 type System struct {
 	repo      *repo.System
 	backupDir string
+	snapshot  sync.Mutex // one at a time, because the file name is only unique per microsecond
 }
 
 // NewSystem returns a System service that stores backups in backupDir.
@@ -33,12 +37,19 @@ func (s *System) Backup(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(s.backupDir, 0o750); err != nil {
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
-	name := "kitchen-" + time.Now().UTC().Format("20060102-150405.000000") + ".db"
-	path := filepath.Join(s.backupDir, name)
-	if err := s.repo.SnapshotTo(ctx, path); err != nil {
+	path, err := s.writeSnapshot(ctx)
+	if err != nil {
 		return "", err
 	}
 	return path, s.prune()
+}
+
+func (s *System) writeSnapshot(ctx context.Context) (string, error) {
+	s.snapshot.Lock()
+	defer s.snapshot.Unlock()
+	name := "kitchen-" + time.Now().UTC().Format("20060102-150405.000000") + ".db"
+	path := filepath.Join(s.backupDir, name)
+	return path, s.repo.SnapshotTo(ctx, path)
 }
 
 func (s *System) prune() error {
@@ -48,7 +59,8 @@ func (s *System) prune() error {
 	}
 	slices.Sort(files) // names start with a timestamp, so oldest first
 	for len(files) > backupsToKeep {
-		if err := os.Remove(files[0]); err != nil {
+		// A backup that runs at the same time, also from the command line, may have removed it already.
+		if err := os.Remove(files[0]); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove old backup: %w", err)
 		}
 		files = files[1:]

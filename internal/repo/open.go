@@ -27,7 +27,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		"_txlock":      {"immediate"},
 		"_time_format": {"sqlite"},
 	}
-	conn, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Opaque: path, RawQuery: q.Encode()}).String())
+	// SQLite reads this as a URI, so "?", "#" and "%" in the path have to be escaped.
+	conn, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+q.Encode())
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

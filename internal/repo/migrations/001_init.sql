@@ -49,6 +49,8 @@ CREATE TABLE recipe_ingredients (
     store_category  TEXT NOT NULL DEFAULT 'pantry'
 );
 
+CREATE INDEX idx_recipe_ingredients_recipe ON recipe_ingredients(recipe_id);
+
 CREATE TABLE shopping_items (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     recipe_id       INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
@@ -82,6 +84,8 @@ CREATE TABLE session_timers (
     notified_telegram    INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE INDEX idx_session_timers_session ON session_timers(session_id);
+
 CREATE TABLE session_ingredients (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id      INTEGER NOT NULL REFERENCES cooking_sessions(id) ON DELETE CASCADE,
@@ -93,6 +97,8 @@ CREATE TABLE session_ingredients (
     fat             REAL NOT NULL,
     carbs           REAL NOT NULL
 );
+
+CREATE INDEX idx_session_ingredients_session ON session_ingredients(session_id);
 
 CREATE TABLE macro_logs (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
