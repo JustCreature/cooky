@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { api, change } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
-import { parseAmount } from "../../ui/numbers";
+import { readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
@@ -22,7 +22,6 @@ const nutrition = [
   { key: "fat_100g", label: "Fat" },
   { key: "carbs_100g", label: "Carbs" },
 ] as const;
-type Nutrient = (typeof nutrition)[number]["key"];
 
 const empty: Draft = {
   name: "",
@@ -51,15 +50,14 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
 
   const save = async () => {
-    const amount = (key: Nutrient) => parseAmount(numbers[key]) ?? 0;
     const body: Draft = {
       ...draft,
       barcode: draft.barcode || undefined,
-      kcal_100g: amount("kcal_100g"),
-      protein_100g: amount("protein_100g"),
-      fat_100g: amount("fat_100g"),
-      carbs_100g: amount("carbs_100g"),
-      grams_per_piece: draft.default_unit === "pcs" ? parseAmount(numbers.grams_per_piece) : undefined,
+      kcal_100g: readAmount(numbers.kcal_100g, "Kcal") ?? 0,
+      protein_100g: readAmount(numbers.protein_100g, "Protein") ?? 0,
+      fat_100g: readAmount(numbers.fat_100g, "Fat") ?? 0,
+      carbs_100g: readAmount(numbers.carbs_100g, "Carbs") ?? 0,
+      grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
     };
     await (product
       ? change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id: product.id } }, body }))

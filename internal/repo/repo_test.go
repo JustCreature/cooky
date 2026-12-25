@@ -2,10 +2,12 @@ package repo_test
 
 import (
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/repo"
 )
 
@@ -72,5 +74,26 @@ func TestSchemaEnforcesItsRules(t *testing.T) {
 		if _, err := conn.ExecContext(t.Context(), stmt); err == nil {
 			t.Errorf("%s: statement was accepted", name)
 		}
+	}
+}
+
+// The service looks for the barcode first, but two people can save at the same time.
+func TestTakenBarcodeIsAConflict(t *testing.T) {
+	products := repo.NewProducts(open(t, filepath.Join(t.TempDir(), "kitchen.db")))
+	draft := domain.ProductDraft{Name: "Tofu", Barcode: "4012345678901", Category: "protein", StockStatus: domain.StockHave, DefaultUnit: "g"}
+	if _, err := products.Create(t.Context(), draft, domain.SourceManual); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := products.Create(t.Context(), draft, domain.SourceManual); !errors.Is(err, domain.ErrConflict) {
+		t.Errorf("create = %v, want a conflict", err)
+	}
+	other := draft
+	other.Barcode = ""
+	id, err := products.Create(t.Context(), other, domain.SourceManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := products.Update(t.Context(), id, draft); !errors.Is(err, domain.ErrConflict) {
+		t.Errorf("update = %v, want a conflict", err)
 	}
 }

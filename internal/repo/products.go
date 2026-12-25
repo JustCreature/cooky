@@ -69,7 +69,7 @@ func (r *Products) Create(ctx context.Context, d domain.ProductDraft, source str
 	return id, tx.Commit()
 }
 
-// insertProduct also connects ingredients and shopping items that were waiting for a product with this name.
+// insertProduct stores a product and connects what was waiting for it.
 func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, source string) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
@@ -78,23 +78,48 @@ func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, sourc
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
 		d.Kcal, d.Protein, d.Fat, d.Carbs, source).Scan(&id)
 	if err != nil {
-		return 0, fmt.Errorf("create product: %w", err)
+		return 0, fmt.Errorf("create product: %w", barcodeTaken(err))
 	}
-	for _, table := range []string{"recipe_ingredients", "shopping_items"} {
-		if _, err := tx.ExecContext(ctx, "UPDATE "+table+ //nolint:gosec // fixed table names
-			" SET product_id = ? WHERE product_id IS NULL AND name = ? COLLATE NOCASE", id, d.Name); err != nil {
-			return 0, fmt.Errorf("connect product to %s: %w", table, err)
-		}
-	}
-	return id, nil
+	return id, connectWaiting(ctx, tx, id, d.Name)
 }
 
-// Update replaces everything people can enter about a product.
+// connectWaiting connects ingredients and shopping items that were waiting for a product with this name.
+func connectWaiting(ctx context.Context, tx *sql.Tx, id int64, name string) error {
+	for _, table := range []string{"recipe_ingredients", "shopping_items"} {
+		if _, err := tx.ExecContext(ctx, "UPDATE "+table+ //nolint:gosec // fixed table names
+			" SET product_id = ? WHERE product_id IS NULL AND name = ? COLLATE NOCASE", id, name); err != nil {
+			return fmt.Errorf("connect product to %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
+// barcodeTaken explains the only unique column. The service checks it too, but two people can save at the same time.
+func barcodeTaken(err error) error {
+	if isUnique(err) {
+		return fmt.Errorf("%w: another product already has this barcode", domain.ErrConflict)
+	}
+	return err
+}
+
+// Update replaces everything people can enter about a product. Its nutrition is no longer unknown after that.
 func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft) error {
-	return mustAffect(r.db.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece, d.Kcal, d.Protein, d.Fat, d.Carbs, id))
+		source = CASE source WHEN 'shopping' THEN 'manual' ELSE source END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
+		d.Kcal, d.Protein, d.Fat, d.Carbs, id)); err != nil {
+		return barcodeTaken(err)
+	}
+	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetStock changes how much of a product is left.

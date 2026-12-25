@@ -129,8 +129,7 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 		return err
 	}
 	purchases := make([]domain.Purchase, 0, len(ids))
-	created := map[string]bool{} // new products by name, so that two recipes needing eggs create them once
-	var again []int64
+	created := map[string]int{} // purchases of new products by name, so that two recipes needing eggs create them once
 	for _, id := range ids {
 		at := slices.IndexFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id })
 		if at < 0 {
@@ -143,23 +142,17 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 			}
 		}
 		if item.ProductID == nil {
-			if created[nameKey(item.Name)] {
-				again = append(again, id)
+			if first, ok := created[nameKey(item.Name)]; ok {
+				purchases[first].ItemIDs = append(purchases[first].ItemIDs, id)
 				continue
 			}
-			created[nameKey(item.Name)] = true
+			created[nameKey(item.Name)] = len(purchases)
 		}
-		purchases = append(purchases, domain.Purchase{ItemID: id, ProductID: item.ProductID, Product: domain.ProductDraft{
+		purchases = append(purchases, domain.Purchase{ItemIDs: []int64{id}, ProductID: item.ProductID, Product: domain.ProductDraft{
 			Name: item.Name, Category: item.StoreCategory, StockStatus: domain.StockHave, DefaultUnit: "g",
 		}})
 	}
-	if err := s.shopping.Buy(ctx, purchases); err != nil {
-		return err
-	}
-	if len(again) > 0 { // their product exists now
-		return s.Buy(ctx, again...)
-	}
-	return s.changed(nil)
+	return s.changed(s.shopping.Buy(ctx, purchases))
 }
 
 // PutBack undoes a check mark. The product keeps its stock level, because nobody knows what it was before.

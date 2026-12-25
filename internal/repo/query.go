@@ -3,7 +3,11 @@ package repo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -44,4 +48,10 @@ func mustAffect(res sql.Result, err error) error {
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// isUnique reports whether a write failed because a unique value already exists.
+func isUnique(err error) bool {
+	var failure *sqlite.Error
+	return errors.As(err, &failure) && failure.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }
