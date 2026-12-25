@@ -319,6 +319,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/household": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Both people with their daily goals */
+        get: operations["list-profiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/household/{person}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a name and daily goals */
+        put: operations["update-profile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/macros/diary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything the household ate on a day */
+        get: operations["get-diary"];
+        put?: never;
+        /** Log a product, a part of a recipe, or anything else by hand */
+        post: operations["log-food"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/macros/diary/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a diary entry */
+        delete: operations["delete-diary-entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/macros/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sums per day and person
+         * @description For the calendar and the trend. Both dates are included; days without entries are missing.
+         */
+        get: operations["get-totals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes": {
         parameters: {
             query?: never;
@@ -545,6 +634,20 @@ export interface components {
             /** @enum {string} */
             type: "task" | "calendar";
         };
+        DayTotal: {
+            /** Format: double */
+            carbs: number;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            fat: number;
+            /** Format: double */
+            kcal: number;
+            /** @enum {string} */
+            person: "me" | "wife";
+            /** Format: double */
+            protein: number;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -633,6 +736,80 @@ export interface components {
             store_category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @enum {string} */
             unit: "g" | "ml" | "pcs" | "tbsp" | "tsp";
+        };
+        MacroEntry: {
+            /** @example 150 g */
+            amount?: string;
+            /** Format: double */
+            carbs: number;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            fat: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            kcal: number;
+            /** @enum {string} */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            name: string;
+            /** @enum {string} */
+            person: "me" | "wife";
+            /** Format: double */
+            protein: number;
+        };
+        Macros: {
+            /** Format: double */
+            carbs: number;
+            /** Format: double */
+            fat: number;
+            /** Format: double */
+            kcal: number;
+            /** Format: double */
+            protein: number;
+        };
+        NewEntry: {
+            /**
+             * Format: double
+             * @description With product_id
+             */
+            amount?: number;
+            /** Format: date */
+            date: string;
+            /** @description With name */
+            macros?: components["schemas"]["Macros"];
+            /** @enum {string} */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            /** @description For food that is neither a product nor a recipe */
+            name?: string;
+            /**
+             * Format: double
+             * @description With recipe_id: the eaten part of the whole dish
+             */
+            percent?: number;
+            /** @enum {string} */
+            person: "me" | "wife";
+            /** Format: int64 */
+            product_id?: number;
+            /** Format: int64 */
+            recipe_id?: number;
+            /**
+             * @default g
+             * @enum {string}
+             */
+            unit: "g" | "ml" | "pcs";
+        };
+        Nutrition: {
+            /** Format: double */
+            carbs: number;
+            /** Format: double */
+            fat: number;
+            /** Format: double */
+            kcal: number;
+            /** @description Ingredients without nutrition data; the totals do not include them */
+            missing: string[];
+            /** Format: double */
+            protein: number;
         };
         PhotoInputBody: {
             /** @description JPEG, PNG or WebP picture, base64 encoded */
@@ -725,6 +902,16 @@ export interface components {
             /** @enum {string} */
             stock_status: "have" | "low" | "out";
         };
+        Profile: {
+            display_name: string;
+            goals: components["schemas"]["Macros"];
+            /** @enum {string} */
+            person: "me" | "wife";
+        };
+        ProfileInputBody: {
+            display_name: string;
+            goals: components["schemas"]["Macros"];
+        };
         Recipe: {
             /** Format: int64 */
             est_total_sec: number;
@@ -737,6 +924,8 @@ export interface components {
              * @description How long it took last time
              */
             last_actual_sec?: number;
+            /** @description Of the whole dish, calculated from the fridge products */
+            nutrition: components["schemas"]["Nutrition"];
             /** Format: int64 */
             servings: number;
             source_type?: string;
@@ -1805,6 +1994,227 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person: "me" | "wife";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-diary": {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MacroEntry"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "log-food": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewEntry"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-diary-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-totals": {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayTotal"][];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

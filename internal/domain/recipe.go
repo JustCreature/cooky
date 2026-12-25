@@ -26,6 +26,7 @@ type Recipe struct {
 	SourceType  string       `json:"source_type,omitempty"`
 	Steps       []Step       `json:"steps" nullable:"false"`
 	Ingredients []Ingredient `json:"ingredients" nullable:"false"`
+	Nutrition   Nutrition    `json:"nutrition" doc:"Of the whole dish, calculated from the fridge products"`
 }
 
 // Step is one cooking step.

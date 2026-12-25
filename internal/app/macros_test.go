@@ -1,0 +1,124 @@
+package app_test
+
+import (
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const today = "2026-12-25"
+
+func (k kitchen) log(t *testing.T, entry map[string]any) {
+	t.Helper()
+	body := map[string]any{"date": today, "person": "me", "meal": "lunch"}
+	for key, value := range entry {
+		body[key] = value
+	}
+	call[any](t, k, http.MethodPost, "/api/macros/diary", body)
+}
+
+// diary lists a day as "person meal name amount kcal", with one line per entry.
+func (k kitchen) diary(t *testing.T, date string) string {
+	t.Helper()
+	var out []string
+	for _, e := range call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+date, nil) {
+		out = append(out, fmt.Sprintf("%s %s %s %s %.0f", e.Person, e.Meal, e.Name, e.Amount, e.Kcal))
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestFoodDiary(t *testing.T) {
+	k := start(t)
+	tofu := k.addProduct(t, product("Tofu", "have")) // 144 kcal, P 15
+	egg := product("Eggs", "have")
+	egg["default_unit"], egg["grams_per_piece"], egg["kcal_100g"] = "pcs", 60, 150
+	eggs := k.addProduct(t, egg)
+	noodles := product("Ramen noodles", "have")
+	noodles["kcal_100g"] = 350
+	k.addProduct(t, noodles)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen) // 200 g noodles, 2 eggs
+
+	k.log(t, map[string]any{"product_id": tofu.ID, "amount": 150})
+	k.log(t, map[string]any{"product_id": eggs.ID, "amount": 2, "unit": "pcs", "meal": "breakfast"})
+	k.log(t, map[string]any{"recipe_id": recipe.ID, "percent": 55, "meal": "dinner"})
+	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "wife"})
+	k.log(t, map[string]any{"name": "Apple", "macros": map[string]any{"kcal": 80, "protein": 0, "fat": 0, "carbs": 20}, "date": "2026-12-24"})
+
+	want := "me lunch Tofu 150 g 216\nme breakfast Eggs 2 pcs 180\nme dinner Spicy Miso Ramen 55% 484\nwife lunch Croissant  230"
+	if got := k.diary(t, today); got != want {
+		t.Errorf("diary =\n%s\nwant\n%s", got, want)
+	}
+	totals := call[[]domain.DayTotal](t, k, http.MethodGet, "/api/macros/totals?from=2026-12-01&to=2026-12-31", nil)
+	if len(totals) != 3 || totals[0].Date != "2026-12-24" || math.Round(totals[1].Kcal) != 880 || totals[2].Person != "wife" {
+		t.Errorf("totals = %+v", totals)
+	}
+
+	entry := call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+today, nil)[0]
+	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/macros/diary/%d", entry.ID), nil)
+	if got := k.diary(t, today); strings.Contains(got, "Tofu") {
+		t.Errorf("after removing tofu: %s", got)
+	}
+}
+
+func TestRecipeNutritionNamesWhatIsMissing(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, product("Eggs", "have")) // the weight of one egg is unknown
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	if got := recipe.Nutrition; got.Kcal != 0 || strings.Join(got.Missing, ",") != "Ramen noodles,Eggs" {
+		t.Errorf("nutrition = %+v", got)
+	}
+	k.addProduct(t, product("Ramen Noodles", "have"))
+	recipe = call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
+	if got := recipe.Nutrition; got.Kcal != 288 || got.Protein != 30 || strings.Join(got.Missing, ",") != "Eggs" {
+		t.Errorf("nutrition = %+v", got)
+	}
+}
+
+func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
+	k := start(t)
+	empty := product("Salt", "have")
+	empty["kcal_100g"], empty["protein_100g"], empty["fat_100g"], empty["carbs_100g"] = 0, 0, 0, 0
+	empty["source"] = "shopping" // nobody has entered its nutrition yet
+	salt := k.addProduct(t, empty)
+	tofu := k.addProduct(t, product("Tofu", "have"))
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	for name, tc := range map[string]struct {
+		body map[string]any
+		code int
+	}{
+		"nothing chosen":        {map[string]any{}, 422},
+		"no calories":           {map[string]any{"name": "Cake"}, 422},
+		"no amount":             {map[string]any{"product_id": tofu.ID}, 422},
+		"piece without weight":  {map[string]any{"product_id": tofu.ID, "amount": 1, "unit": "pcs"}, 422},
+		"unknown nutrition":     {map[string]any{"product_id": salt.ID, "amount": 5}, 422},
+		"unknown recipe macros": {map[string]any{"recipe_id": recipe.ID, "percent": 50}, 422},
+		"unknown product":       {map[string]any{"product_id": 99, "amount": 5}, 404},
+		"not a date":            {map[string]any{"name": "Cake", "date": "25.12."}, 422},
+	} {
+		body := map[string]any{"date": today, "person": "me", "meal": "lunch"}
+		for key, value := range tc.body {
+			body[key] = value
+		}
+		if code, answer := k.send(t, http.MethodPost, "/api/macros/diary", body); code != tc.code {
+			t.Errorf("%s = %d %s", name, code, answer)
+		}
+	}
+	if code, _ := k.send(t, http.MethodGet, "/api/macros/totals?from=2026-01-01&to=2036-01-01", nil); code != 422 {
+		t.Errorf("ten years = %d, want 422", code)
+	}
+}
+
+func TestGoals(t *testing.T) {
+	k := start(t)
+	call[any](t, k, http.MethodPut, "/api/household/me", map[string]any{
+		"display_name": "Alex", "goals": map[string]any{"kcal": 2300, "protein": 140, "fat": 70, "carbs": 260},
+	})
+	people := call[[]domain.Profile](t, k, http.MethodGet, "/api/household", nil)
+	if len(people) != 2 || people[0].DisplayName != "Alex" || people[0].Goals.Kcal != 2300 || people[1].Goals.Kcal != 2000 {
+		t.Errorf("people = %+v", people)
+	}
+}
