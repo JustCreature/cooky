@@ -56,10 +56,12 @@ test-go:
 test-web: web/node_modules
 	$(NPM) test
 
+# Playwright stops its servers only after an INT. The shell reacts to signals at once only while it waits.
 e2e: build ## Run Playwright against the real binary
-	@$(NPM) run e2e -- --shard=1/2 & first=$$!; \
-	E2E_PORT=18190 $(NPM) run e2e -- --shard=2/2; second=$$?; \
-	wait $$first && exit $$second
+	@trap 'kill -INT $$first $$second 2>/dev/null; wait; exit 130' INT TERM; \
+	$(NPM) run e2e -- --shard=1/2 & first=$$!; \
+	E2E_PORT=18190 $(NPM) run e2e -- --shard=2/2 & second=$$!; \
+	wait $$first; status=$$?; wait $$second && exit $$status
 
 openapi: web/node_modules ## Regenerate the API spec and TypeScript types after API changes
 	go run ./cmd/server openapi > docs/openapi.yaml.tmp

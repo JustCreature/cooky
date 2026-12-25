@@ -74,7 +74,7 @@ func (r *Memories) Imported(ctx context.Context) ([]string, error) {
 	}, "SELECT name FROM memory_files")
 }
 
-// OfDay returns the story that was chosen for a day.
+// OfDay returns the memory that was chosen for a day. Its story is empty until SaveStory.
 func (r *Memories) OfDay(ctx context.Context, day string) (domain.DailyMemory, error) {
 	var m domain.DailyMemory
 	return m, found(r.db.QueryRowContext(ctx, "SELECT "+memoryColumns+`, d.story
@@ -82,22 +82,17 @@ func (r *Memories) OfDay(ctx context.Context, day string) (domain.DailyMemory, e
 		Scan(append(memoryFields(&m.Memory), &m.Story)...))
 }
 
-// Pick chooses a memory for a day: an anniversary if there is one, then what was not shown for the longest time.
-func (r *Memories) Pick(ctx context.Context, day string) (domain.Memory, error) {
-	var m domain.Memory
-	return m, found(r.db.QueryRowContext(ctx, "SELECT "+memoryColumns+` FROM memory_notes n
-		ORDER BY coalesce(substr(n.event_date, 6) = substr(?, 6), 0) DESC,
-			coalesce((SELECT max(d.day) FROM memory_days d WHERE d.note_id = n.id), ''), random() LIMIT 1`, day).
-		Scan(memoryFields(&m)...))
+// Pick chooses the memory of a day: an anniversary if there is one, then what was not shown for the longest time.
+// It returns ErrNotFound when there are no memories.
+func (r *Memories) Pick(ctx context.Context, day string) error {
+	return mustAffect(r.db.ExecContext(ctx, `INSERT INTO memory_days (day, note_id) SELECT ?1, n.id FROM memory_notes n
+		ORDER BY coalesce(substr(n.event_date, 6) = substr(?1, 6), 0) DESC,
+			coalesce((SELECT max(d.day) FROM memory_days d WHERE d.note_id = n.id), ''), random() LIMIT 1`, day))
 }
 
-// SaveDay stores the story of a day.
-func (r *Memories) SaveDay(ctx context.Context, day string, m domain.DailyMemory) error {
-	_, err := r.db.ExecContext(ctx, "INSERT OR REPLACE INTO memory_days (day, note_id, story) VALUES (?, ?, ?)", day, m.ID, m.Story)
-	if err != nil {
-		return fmt.Errorf("save memory of the day: %w", err)
-	}
-	return nil
+// SaveStory stores the story of a day. It returns ErrNotFound when the memory was deleted meanwhile.
+func (r *Memories) SaveStory(ctx context.Context, day string, m domain.DailyMemory) error {
+	return mustAffect(r.db.ExecContext(ctx, "UPDATE memory_days SET story = ? WHERE day = ? AND note_id = ?", m.Story, day, m.ID))
 }
 
 func found(err error) error {

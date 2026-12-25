@@ -10,7 +10,7 @@ test("tells a memory of the day", async ({ page }) => {
   await page.getByRole("button", { name: "All memories" }).click();
   await page.getByLabel("New memory").fill("The goose burned");
   await page.getByLabel("Date").fill("2021-12-25");
-  await page.getByRole("button", { name: "Save memory" }).click();
+  await page.getByRole("button", { name: "Save memory" }).dblclick(); // an impatient second tap must not save it twice
   await expect(page.getByRole("dialog", { name: "Memories" })).toContainText("December 25, 2021");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByText("Remember the goose?")).toBeVisible();
