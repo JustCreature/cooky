@@ -5,7 +5,7 @@ const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISO
 /** Deletes everything the tests can create, because all of them share one database. */
 export async function emptyKitchen(request: APIRequestContext) {
   await request.post("/api/cooking/finish", { data: { outcome: "abandoned" } });
-  for (const path of ["/api/recipes", "/api/fridge/products", "/api/shopping", "/api/media", "/api/memories"]) {
+  for (const path of ["/api/recipes", "/api/fridge/products", "/api/shopping", "/api/media", "/api/memories", "/api/stores"]) {
     const items = (await (await request.get(path)).json()) as { id: number }[];
     await Promise.all(items.map(({ id }) => request.delete(`${path}/${id}`)));
   }

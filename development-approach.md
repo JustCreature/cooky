@@ -130,5 +130,5 @@ They are built stage by stage without waiting; the owner reviews the stack.
 | 1 | 1 fridge and shopping list, 2 product scanner, 3 Telegram shopping sync |
 | 2 | 1 macros diary, 2 finish and log a meal, "what can we cook" filters |
 | 3 | 1 media tab, 2 Spotify, 3 daily memories |
-| 4 | 1 Raspberry Pi and Google Calendar |
+| 4 | 1 background service, Raspberry Pi and Google Calendar |
 | 5 | 1 photo memories, 2 aisle navigator, 3 voice control |

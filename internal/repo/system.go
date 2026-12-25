@@ -22,6 +22,7 @@ const picturesInUse = `SELECT name FROM (
 	UNION SELECT image_path FROM recipes
 	UNION SELECT thumbnail_path FROM media_drops
 	UNION SELECT photo_path FROM memory_notes
+	UNION SELECT photo_path FROM store_aisles
 ) WHERE name <> ''`
 
 // PicturesInUse returns the names of all uploaded pictures that something refers to.

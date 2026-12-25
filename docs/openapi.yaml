@@ -13,6 +13,17 @@ components:
       required:
         - now
       type: object
+    AddAisleInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 60
+          type: string
+        photo:
+          contentEncoding: base64
+          description: JPEG, PNG or WebP picture, base64 encoded
+          type: string
+      type: object
     AddMediaInputBody:
       additionalProperties: false
       properties:
@@ -77,6 +88,38 @@ components:
             - other
           type: string
       required:
+        - name
+      type: object
+    AddStoreInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          examples:
+            - REWE
+          maxLength: 60
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
+    Aisle:
+      additionalProperties: false
+      properties:
+        goods:
+          description: What Gemini saw there
+          type: string
+        id:
+          format: int64
+          type: integer
+        name:
+          examples:
+            - Pasta & Rice
+          type: string
+        photo:
+          description: Name of an uploaded picture
+          type: string
+      required:
+        - id
         - name
       type: object
     AnswerOutputBody:
@@ -1135,6 +1178,26 @@ components:
         - has_nutrition
         - from_fridge
       type: object
+    Route:
+      additionalProperties: false
+      properties:
+        busy:
+          description: Gemini could not place new items just now
+          type: boolean
+        others:
+          description: Items without a known place
+          items:
+            $ref: "#/components/schemas/ShoppingItem"
+          type: array
+        stops:
+          items:
+            $ref: "#/components/schemas/Stop"
+          type: array
+      required:
+        - stops
+        - others
+        - busy
+      type: object
     ScanResult:
       additionalProperties: false
       properties:
@@ -1313,6 +1376,36 @@ components:
           type: string
       required:
         - stock_status
+      type: object
+    Stop:
+      additionalProperties: false
+      properties:
+        aisle:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/ShoppingItem"
+          type: array
+      required:
+        - aisle
+        - items
+      type: object
+    Store:
+      additionalProperties: false
+      properties:
+        aisles:
+          items:
+            $ref: "#/components/schemas/Aisle"
+          type: array
+        id:
+          format: int64
+          type: integer
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - aisles
       type: object
     Timer:
       additionalProperties: false
@@ -3474,6 +3567,254 @@ paths:
       summary: Check an item off (this restocks the fridge) or put it back
       tags:
         - Shopping
+  /api/stores:
+    get:
+      operationId: list-stores
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/Store"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Supermarkets with their aisles in walking order
+      tags:
+        - Stores
+    post:
+      operationId: add-store
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddStoreInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Store"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a supermarket
+      tags:
+        - Stores
+  /api/stores/{id}:
+    delete:
+      operationId: delete-store
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Delete a supermarket and its aisles
+      tags:
+        - Stores
+  /api/stores/{id}/aisles:
+    post:
+      operationId: add-aisle
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAisleInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Aisle"
+          description: Created
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Add the next aisle on the way, by name or as a photo that Gemini reads
+      tags:
+        - Stores
+  /api/stores/{id}/aisles/{aisle}:
+    delete:
+      operationId: delete-aisle
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: aisle
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Delete an aisle
+      tags:
+        - Stores
+  /api/stores/{id}/aisles/{aisle}/up:
+    post:
+      operationId: move-aisle-up
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: aisle
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Visit an aisle one stop earlier
+      tags:
+        - Stores
+  /api/stores/{id}/route:
+    get:
+      description: Gemini places every new item once; the answer is remembered until the aisles change.
+      operationId: get-route
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Route"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: The open shopping items in walking order
+      tags:
+        - Stores
   /api/uploads:
     post:
       operationId: upload-picture
