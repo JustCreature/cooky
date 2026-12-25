@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ type geminiFake struct {
 	asked  string
 	models []string
 	gate   chan struct{} // when set, answers wait until it is closed
+
+	waiting atomic.Int32 // requests at the gate
 }
 
 func (g *geminiFake) set(answer string, broken map[string]int) {
@@ -32,7 +35,9 @@ func (g *geminiFake) set(answer string, broken map[string]int) {
 
 func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.gate != nil {
+		g.waiting.Add(1)
 		<-g.gate
+		g.waiting.Add(-1)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

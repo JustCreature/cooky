@@ -46,8 +46,9 @@ func (s *Cooking) Start(ctx context.Context, recipeID int64) error {
 
 // ControlTimer applies one of the domain timer actions.
 func (s *Cooking) ControlTimer(ctx context.Context, timerID int64, action string, deltaSec int) error {
-	err := s.repo.UpdateTimer(ctx, timerID, func(t domain.Timer) (domain.Timer, error) {
-		return t.Apply(action, deltaSec, s.now())
+	now := s.now()
+	err := s.repo.UpdateTimer(ctx, timerID, now, func(t domain.Timer) (domain.Timer, error) {
+		return t.Apply(action, deltaSec, now)
 	})
 	if err != nil {
 		return err
