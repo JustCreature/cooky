@@ -1,0 +1,66 @@
+import { Pressable, StyleSheet, Text, View } from "react-native";
+
+import { useCooking, useServerNow } from "../cooking/CookingContext";
+import { formatSeconds, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
+import { color } from "../theme";
+import { Icon } from "../ui/Icon";
+import { open, useRoute } from "./tabs";
+
+/** Shortcut to the dish on the stove, visible on every tab while cooking. */
+export function CookingPill() {
+  const { session } = useCooking();
+  return session ? <Pill session={session} /> : null;
+}
+
+function Pill({ session }: { session: Session }) {
+  const now = useServerNow();
+  const route = useRoute();
+  const [urgent] = runningTimers(session, now);
+  const seconds = urgent ? remaining(urgent, now) : (now - Date.parse(session.started_at)) / 1000;
+  // The cooking page shows its timers itself, and the bubble would cover their buttons.
+  const watching = route.tab === "cook" && route.id === session.recipe_id;
+  const alert = watching ? undefined : timerAlert(session, now);
+  const overtime = urgent !== undefined && seconds <= 0;
+  const show = () => open("cook", session.recipe_id);
+  return (
+    <View>
+      {alert && (
+        <Pressable role="alert" onPress={show} style={styles.bubble}>
+          <Text numberOfLines={1} style={styles.alert}>{alert}</Text>
+        </Pressable>
+      )}
+      <Pressable role="button" aria-label={`Open active cooking: ${session.recipe_title}`} onPress={show} style={[styles.pill, overtime && styles.overtime]}>
+        <Icon name="cook" color={color.onAccent} />
+        <Text numberOfLines={1} style={styles.title}>{session.recipe_title}</Text>
+        <Text style={styles.time}>{formatSeconds(seconds)}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  pill: {
+    minHeight: 48,
+    maxWidth: 260,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: color.accent,
+    borderRadius: 12,
+  },
+  overtime: { backgroundColor: color.red },
+  title: { flexShrink: 1, color: color.onAccent, fontSize: 15, fontWeight: "700" },
+  time: { color: color.onAccent, fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  bubble: {
+    position: "absolute",
+    right: 0,
+    bottom: 64,
+    maxWidth: 360,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    backgroundColor: color.text,
+    borderRadius: 12,
+  },
+  alert: { color: color.onAccent, fontSize: 16, fontWeight: "700" },
+});

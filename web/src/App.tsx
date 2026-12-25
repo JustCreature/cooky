@@ -1,17 +1,18 @@
 import { type DimensionValue, ScrollView, StyleSheet, View } from "react-native";
 
 import { useLiveConnection } from "./api/useLive";
+import { CookingProvider } from "./cooking/CookingContext";
 import { ComingSoon } from "./screens/ComingSoon";
+import { CookScreen } from "./screens/cook/CookScreen";
 import { HomeScreen } from "./screens/home/HomeScreen";
 import { Background } from "./shell/Background";
 import { BottomNav } from "./shell/BottomNav";
-import { type TabId, useTab } from "./shell/tabs";
+import { type TabId, useRoute } from "./shell/tabs";
 import { TopBar } from "./shell/TopBar";
 import { color } from "./theme";
 import { Toast } from "./ui/toast";
 
-const comingSoon: Record<Exclude<TabId, "home">, { title: string; text: string }> = {
-  cook: { title: "Cook", text: "Recipes and active cooking are on the way." },
+const comingSoon: Record<Exclude<TabId, "home" | "cook">, { title: string; text: string }> = {
   fridge: { title: "Virtual Fridge", text: "Products and the shopping list arrive in Stage 1." },
   macros: { title: "Macros", text: "The food diary arrives in Stage 2." },
   media: { title: "Media & Drops", text: "YouTube and Reels arrive in Stage 3." },
@@ -19,23 +20,31 @@ const comingSoon: Record<Exclude<TabId, "home">, { title: string; text: string }
 
 export function App() {
   useLiveConnection();
-  const [tab, setTab] = useTab();
+  const { tab, id } = useRoute();
   return (
-    <View style={styles.app}>
-      <Background dimmed={tab !== "home"} />
-      <TopBar />
-      <ScrollView key={tab} role="main" style={styles.main} contentContainerStyle={styles.content}>
-        {tab === "home" ? <HomeScreen /> : <ComingSoon {...comingSoon[tab]} />}
-      </ScrollView>
-      <BottomNav active={tab} onSelect={setTab} />
-      <Toast />
-    </View>
+    <CookingProvider>
+      <View style={styles.app}>
+        <Background dimmed={tab !== "home"} />
+        <TopBar />
+        <ScrollView key={`${tab}/${id}`} role="main" style={styles.main} contentContainerStyle={styles.content}>
+          <Screen tab={tab} id={id} />
+        </ScrollView>
+        <BottomNav active={tab} />
+        <Toast />
+      </View>
+    </CookingProvider>
   );
 }
 
 // The installed app also draws under the iPad's status bar and home indicator, so keep the content away from them.
 const edge = (side: "top" | "right" | "bottom" | "left") =>
   `max(12px, env(safe-area-inset-${side}))` as DimensionValue;
+
+function Screen({ tab, id }: { tab: TabId; id?: number }) {
+  if (tab === "home") return <HomeScreen />;
+  if (tab === "cook") return <CookScreen recipeId={id} />;
+  return <ComingSoon {...comingSoon[tab]} />;
+}
 
 const styles = StyleSheet.create({
   app: {

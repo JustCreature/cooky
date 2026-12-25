@@ -20,6 +20,8 @@ type Deps struct {
 	System  *service.System
 	Home    *service.Home
 	Ambient *service.Ambient
+	Recipes *service.Recipes
+	Cooking *service.Cooking
 	Hub     *events.Hub
 	Web     http.Handler // serves everything outside /api/
 }
@@ -53,6 +55,8 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 
 	registerSystem(api, d.System)
 	registerHome(api, d.Home, d.Ambient)
+	registerRecipes(api, d.Recipes)
+	registerCooking(api, d.Cooking)
 	registerStream(api, d.Hub)
 	return api
 }
@@ -71,6 +75,8 @@ func register[I, O any](api huma.API, op huma.Operation, h func(context.Context,
 			return nil, err
 		case errors.Is(err, domain.ErrNotFound):
 			return nil, huma.Error404NotFound(err.Error())
+		case errors.Is(err, domain.ErrConflict):
+			return nil, huma.Error409Conflict(err.Error())
 		case errors.Is(err, domain.ErrInvalid):
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		case errors.Is(err, domain.ErrUnavailable):

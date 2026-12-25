@@ -1,0 +1,133 @@
+package repo
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const timerColumns = `t.id, t.step_num, t.label, t.est_sec, t.adjust_sec, t.ends_at, t.paused_remaining_sec, t.actual_sec, t.status`
+
+// Cooking stores cooking sessions and their timers.
+type Cooking struct{ db *sql.DB }
+
+// NewCooking returns a Cooking repo.
+func NewCooking(db *sql.DB) *Cooking { return &Cooking{db: db} }
+
+func timerFields(t *domain.Timer) []any {
+	return []any{
+		&t.ID, &t.StepNum, &t.Label, &t.EstSec, &t.AdjustSec, &t.EndsAt, &t.PausedRemainingSec, &t.ActualSec, &t.Status,
+	}
+}
+
+// Active returns the session in progress, or nil.
+func (r *Cooking) Active(ctx context.Context) (*domain.Session, error) {
+	var s domain.Session
+	err := r.db.QueryRowContext(ctx, `SELECT s.id, s.recipe_id, r.title, s.status, s.started_at
+		FROM cooking_sessions s JOIN recipes r ON r.id = s.recipe_id WHERE s.status = 'active'`).
+		Scan(&s.ID, &s.RecipeID, &s.RecipeTitle, &s.Status, &s.StartedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read active session: %w", err)
+	}
+	s.Timers, err = collect(ctx, r.db, func(rows *sql.Rows) (domain.Timer, error) {
+		var t domain.Timer
+		return t, rows.Scan(timerFields(&t)...)
+	}, "SELECT "+timerColumns+" FROM session_timers t WHERE t.session_id = ? ORDER BY t.step_num", s.ID)
+	return &s, err
+}
+
+// Start creates an active session with one idle timer per step.
+func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, now time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var id int64
+	if err := tx.QueryRowContext(ctx, "INSERT INTO cooking_sessions (recipe_id, started_at) VALUES (?, ?) RETURNING id",
+		recipe.ID, now.UTC()).Scan(&id); err != nil {
+		return fmt.Errorf("create session: %w", err)
+	}
+	for _, step := range recipe.Steps {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO session_timers (session_id, step_num, label, est_sec) VALUES (?, ?, ?, ?)",
+			id, step.StepNum, step.Title, step.EstTimerSec); err != nil {
+			return fmt.Errorf("create timer: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// UpdateTimer changes a timer of the active session. Reading and writing happen in one
+// transaction, so taps on two screens cannot overwrite each other.
+func (r *Cooking) UpdateTimer(ctx context.Context, id int64, change func(domain.Timer) (domain.Timer, error)) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var t domain.Timer
+	err = tx.QueryRowContext(ctx, "SELECT "+timerColumns+` FROM session_timers t
+		JOIN cooking_sessions s ON s.id = t.session_id WHERE t.id = ? AND s.status = 'active'`, id).Scan(timerFields(&t)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read timer: %w", err)
+	}
+	if t, err = change(t); err != nil {
+		return err
+	}
+	if err := saveTimer(ctx, tx, t); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer) error {
+	var ends any
+	if t.EndsAt != nil {
+		ends = t.EndsAt.UTC()
+	}
+	// A new end time deserves a new alert.
+	_, err := tx.ExecContext(ctx, `UPDATE session_timers SET
+		notified_telegram = CASE WHEN ends_at IS ? THEN notified_telegram ELSE 0 END,
+		adjust_sec = ?, ends_at = ?, paused_remaining_sec = ?, actual_sec = ?, status = ? WHERE id = ?`,
+		ends, t.AdjustSec, ends, t.PausedRemainingSec, t.ActualSec, t.Status, t.ID)
+	if err != nil {
+		return fmt.Errorf("save timer: %w", err)
+	}
+	return nil
+}
+
+// Finish closes a session with its final timers. A completed session also marks its recipe as cooked.
+func (r *Cooking) Finish(ctx context.Context, s domain.Session, now time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	total := int(now.Sub(s.StartedAt) / time.Second)
+	if err := mustAffect(tx.ExecContext(ctx, `UPDATE cooking_sessions SET status = ?, finished_at = ?, actual_total_sec = ?
+		WHERE id = ? AND status = 'active'`, s.Status, now.UTC(), total, s.ID)); err != nil {
+		return err
+	}
+	for _, t := range s.Timers {
+		if err := saveTimer(ctx, tx, t); err != nil {
+			return err
+		}
+	}
+	if s.Status == domain.SessionCompleted {
+		if _, err := tx.ExecContext(ctx, "UPDATE recipes SET status = 'cooked', last_actual_sec = ? WHERE id = ?",
+			total, s.RecipeID); err != nil {
+			return fmt.Errorf("mark recipe as cooked: %w", err)
+		}
+	}
+	return tx.Commit()
+}

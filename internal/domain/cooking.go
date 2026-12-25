@@ -1,0 +1,131 @@
+package domain
+
+import (
+	"fmt"
+	"time"
+)
+
+// Session statuses.
+const (
+	SessionActive    = "active"
+	SessionCompleted = "completed"
+	SessionAbandoned = "abandoned"
+)
+
+// Timer statuses.
+const (
+	TimerIdle    = "idle"
+	TimerRunning = "running"
+	TimerPaused  = "paused"
+	TimerDone    = "done"
+)
+
+// Timer actions.
+const (
+	ActionStart  = "start"
+	ActionPause  = "pause"
+	ActionDone   = "done"
+	ActionReset  = "reset"
+	ActionAdjust = "adjust"
+)
+
+// Session is one time a recipe is cooked.
+type Session struct {
+	ID          int64     `json:"id"`
+	RecipeID    int64     `json:"recipe_id"`
+	RecipeTitle string    `json:"recipe_title"`
+	Status      string    `json:"status" enum:"active,completed,abandoned"`
+	StartedAt   time.Time `json:"started_at"`
+	Timers      []Timer   `json:"timers" nullable:"false" doc:"One per recipe step, in order"`
+}
+
+// Timer tracks one step of a session. A running timer that passes EndsAt keeps running,
+// so the overtime counts towards the real duration.
+type Timer struct {
+	ID                 int64      `json:"id"`
+	StepNum            int        `json:"step_num"`
+	Label              string     `json:"label"`
+	EstSec             int        `json:"est_sec" doc:"Estimate from the recipe, 0 when the step needs no timer"`
+	AdjustSec          int        `json:"adjust_sec" doc:"Sum of the -1m and +1m taps"`
+	EndsAt             *time.Time `json:"ends_at,omitempty" doc:"Set while running"`
+	PausedRemainingSec *int       `json:"paused_remaining_sec,omitempty" doc:"Set while paused, negative in overtime"`
+	ActualSec          *int       `json:"actual_sec,omitempty" doc:"Real duration, set when done"`
+	Status             string     `json:"status" enum:"idle,running,paused,done"`
+}
+
+// Remaining is the time left in seconds, negative in overtime.
+func (t Timer) Remaining(now time.Time) int {
+	switch {
+	case t.Status == TimerRunning && t.EndsAt != nil:
+		return int(t.EndsAt.Sub(now).Round(time.Second) / time.Second)
+	case t.Status == TimerPaused && t.PausedRemainingSec != nil:
+		return *t.PausedRemainingSec
+	default:
+		return t.EstSec + t.AdjustSec
+	}
+}
+
+// Apply returns the timer after an action. deltaSec is only used by ActionAdjust.
+func (t Timer) Apply(action string, deltaSec int, now time.Time) (Timer, error) {
+	switch {
+	case action == ActionStart && (t.Status == TimerIdle || t.Status == TimerPaused):
+		if t.EstSec == 0 {
+			return t, fmt.Errorf("%w: this step has no timer", ErrInvalid)
+		}
+		return t.running(t.Remaining(now), now), nil
+
+	case action == ActionPause && t.Status == TimerRunning:
+		left := t.Remaining(now)
+		t.Status, t.EndsAt, t.PausedRemainingSec = TimerPaused, nil, &left
+		return t, nil
+
+	case action == ActionDone && t.Status != TimerDone:
+		if t.Status != TimerIdle { // a step that was never timed has no real duration
+			spent := max(0, t.EstSec+t.AdjustSec-t.Remaining(now))
+			t.ActualSec = &spent
+		}
+		t.Status, t.EndsAt, t.PausedRemainingSec = TimerDone, nil, nil
+		return t, nil
+
+	case action == ActionReset:
+		t.Status, t.AdjustSec = TimerIdle, 0
+		t.EndsAt, t.PausedRemainingSec, t.ActualSec = nil, nil, nil
+		return t, nil
+
+	case action == ActionAdjust:
+		return t.adjust(deltaSec, now), nil
+
+	default:
+		return t, fmt.Errorf("%w: cannot %s a timer that is %s", ErrConflict, action, t.Status)
+	}
+}
+
+func (t Timer) running(left int, now time.Time) Timer {
+	ends := now.Add(time.Duration(left) * time.Second).UTC()
+	t.Status, t.EndsAt, t.PausedRemainingSec = TimerRunning, &ends, nil
+	return t
+}
+
+// adjust moves the end of an open timer, or corrects the duration of a finished one.
+func (t Timer) adjust(delta int, now time.Time) Timer {
+	if t.Status == TimerDone {
+		if t.ActualSec != nil {
+			corrected := max(0, *t.ActualSec+delta)
+			t.ActualSec = &corrected
+		}
+		return t
+	}
+	before := t.Remaining(now)
+	after := before + delta
+	if delta < 0 { // removing time can finish a timer, but not push it into overtime
+		after = max(after, min(before, 0))
+	}
+	t.AdjustSec += after - before
+	switch t.Status {
+	case TimerRunning:
+		return t.running(after, now)
+	case TimerPaused:
+		t.PausedRemainingSec = &after
+	}
+	return t
+}

@@ -6,7 +6,7 @@ test("moves between all five tabs and keeps the tab after a reload", async ({ pa
   await expect(page.getByRole("tab", { name: "Home" })).toHaveAttribute("aria-selected", "true");
 
   for (const [tab, heading] of [
-    ["Cook", "Cook"],
+    ["Cook", "Recipes"],
     ["Macros", "Macros"],
     ["Media", "Media & Drops"],
     ["Fridge", "Virtual Fridge"],

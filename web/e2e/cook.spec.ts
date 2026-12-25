@@ -1,0 +1,75 @@
+import { type APIRequestContext, expect, test } from "@playwright/test";
+
+async function addRecipe(request: APIRequestContext, title: string): Promise<number> {
+  const response = await request.post("/api/recipes", {
+    data: {
+      title,
+      servings: 2,
+      est_total_sec: 1500,
+      steps: [
+        { title: "Prep aromatics", text: "Mince garlic and ginger.", est_timer_sec: 0 },
+        { title: "Simmer broth", text: "Add stock and whisk in miso.", est_timer_sec: 180 },
+      ],
+      ingredients: [{ name: "Ramen noodles", amount: 200, unit: "g", store_category: "pantry" }],
+    },
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { id: number }).id;
+}
+
+test.afterEach(async ({ request }) => {
+  await request.post("/api/cooking/finish", { data: { outcome: "abandoned" } });
+  const recipes = (await (await request.get("/api/recipes")).json()) as { id: number }[];
+  await Promise.all(recipes.map(({ id }) => request.delete(`/api/recipes/${id}`)));
+});
+
+test("cooks a recipe with timers, from the library to the finished dish", async ({ page, request }) => {
+  await addRecipe(request, "Miso Ramen");
+  await page.goto("/#cook");
+  await page.getByRole("link", { name: "Miso Ramen" }).click();
+  await page.getByRole("button", { name: "Start cooking" }).click();
+
+  await page.getByRole("group", { name: "Step 1" }).getByRole("button", { name: "Done" }).click();
+  const broth = page.getByRole("group", { name: "Step 2" });
+  await broth.getByRole("button", { name: "Start timer" }).click();
+  await expect(broth.getByRole("timer")).toHaveText(/^02:5\d$/);
+  await broth.getByRole("button", { name: "Remove one minute" }).click();
+  await expect(page.getByRole("alert")).toBeHidden(); // it would cover the timer buttons here
+
+  // The pill brings us back from any tab, and the server kept the timer through a reload.
+  await page.getByRole("tab", { name: "Home" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Simmer broth: 2m left");
+  await page.reload();
+  await page.getByRole("button", { name: "Open active cooking: Miso Ramen" }).click();
+  await expect(broth.getByRole("timer")).toHaveText(/^01:\d\d$/);
+
+  await broth.getByRole("button", { name: "Done" }).click();
+  await expect(broth.getByText(/^Actual 00:\d\d \/ Est 03:00$/)).toBeVisible();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("button", { name: /Open active cooking/ })).toBeHidden();
+  await page.getByRole("radio", { name: "Cooked" }).click();
+  await expect(page.getByRole("link", { name: "Miso Ramen" })).toBeVisible();
+});
+
+test("switches to the full recipe and keeps favorites", async ({ page, request }) => {
+  const id = await addRecipe(request, "Lemon Pasta");
+  await addRecipe(request, "Tofu Bowl");
+  await page.goto(`/#cook/${id}`);
+  await page.getByRole("button", { name: "Full recipe" }).click();
+  await expect(page.getByRole("heading", { name: "Method" })).toBeVisible();
+  await expect(page.getByText("200 g")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add to favorites" }).click();
+  await page.getByRole("button", { name: "All recipes" }).click();
+  await page.getByRole("radio", { name: "Favorites" }).click();
+  await expect(page.getByRole("link")).toHaveText([/Lemon Pasta/]);
+});
+
+test("a second dish cannot replace the one on the stove", async ({ page, request }) => {
+  const first = await addRecipe(request, "Miso Ramen");
+  const second = await addRecipe(request, "Tofu Bowl");
+  await request.post("/api/cooking/start", { data: { recipe_id: first } });
+  await page.goto(`/#cook/${second}`);
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  await expect(page.getByRole("alert")).toContainText("finish cooking Miso Ramen first");
+});
