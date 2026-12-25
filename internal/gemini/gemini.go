@@ -37,16 +37,24 @@ func New(ctx context.Context, key, baseURL string, models []string, timeout time
 	return &Client{api: api, models: models, timeout: timeout}, nil
 }
 
-// Attachment is a picture or video that belongs to a question.
+// MaxAttachment is the size in bytes that fits into a request: 20 MB, minus the growth from base64.
+const MaxAttachment = 14 << 20
+
+// Attachment is a picture or video that belongs to a question: either its data or the URL of a YouTube video.
 type Attachment struct {
 	MIME string
 	Data []byte
+	URL  string
 }
 
 // JSON asks for an answer that follows the JSON schema and decodes it into out.
 func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out any, attachments ...Attachment) error {
 	parts := make([]*genai.Part, 0, len(attachments)+1)
 	for _, a := range attachments {
+		if a.URL != "" {
+			parts = append(parts, &genai.Part{FileData: &genai.FileData{FileURI: a.URL}})
+			continue
+		}
 		parts = append(parts, genai.NewPartFromBytes(a.Data, a.MIME))
 	}
 	parts = append(parts, genai.NewPartFromText(prompt))

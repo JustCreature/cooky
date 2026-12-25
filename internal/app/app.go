@@ -19,6 +19,8 @@ import (
 	"github.com/JustCreature/cooky/internal/service"
 	"github.com/JustCreature/cooky/internal/telegram"
 	"github.com/JustCreature/cooky/internal/weather"
+	"github.com/JustCreature/cooky/internal/youtube"
+	"github.com/JustCreature/cooky/internal/ytdlp"
 )
 
 // App is the assembled application.
@@ -69,20 +71,27 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
-	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, ctx.Done())
+	video, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels, 3*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	media := service.NewMedia(repo.NewMedia(db),
+		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
+		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)
+	assistant := service.NewAssistant(ai, quick, video, recipes, cooking, fridge, media, ctx.Done())
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
 	var notify func(context.Context, string) error
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
-		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes)
+		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify
 		}
 	}
-	jobs = append(jobs, service.NewAlerts(cookingRepo, hub, notify, now).Run)
+	jobs = append(jobs, media.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{
 		jobs:   jobs,
@@ -90,7 +99,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Hub: hub, Web: web,
 		}),
 	}, nil
 }

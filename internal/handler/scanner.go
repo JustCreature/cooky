@@ -93,7 +93,7 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 
 func pictureResponse(contentType string) map[string]*huma.Response {
 	return map[string]*huma.Response{"200": {
-		Description: "The picture",
+		Description: "The file",
 		Content: map[string]*huma.MediaType{
 			contentType: {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}},
 		},

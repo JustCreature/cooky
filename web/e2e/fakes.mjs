@@ -51,6 +51,8 @@ createServer((req, res) => {
   } else if (pathname.startsWith("/seed/")) {
     res.setHeader("Content-Type", "image/webp");
     res.end(pixel);
+  } else if (pathname === "/oembed") {
+    res.end(JSON.stringify({ title: "Miso Ramen", author_name: "J-Kitchen" }));
   } else if (pathname === "/api/v2/product/4012345678901.json") {
     const nutriments = { "energy-kcal_100g": 198, proteins_100g: 12, fat_100g: 6, carbohydrates_100g: 26 };
     res.end(JSON.stringify({ status: 1, product: { product_name: "Miso paste", nutriments } }));

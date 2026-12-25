@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+import { emptyKitchen } from "./kitchen";
+
+test.beforeEach(({ request }) => emptyKitchen(request));
+test.afterEach(({ request }) => emptyKitchen(request));
+
+test("adds a YouTube video and turns it into a recipe", async ({ page }) => {
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ contentType: "text/html", body: "player" }));
+  await page.goto("/#media");
+  await page.getByLabel("Video link").fill("https://example.com/video");
+  await page.getByLabel("Video link").press("Enter");
+  await expect(page.getByRole("alert")).toContainText("not a link to a YouTube video");
+
+  await page.getByLabel("Video link").fill("https://youtu.be/dQw4w9WgXcQ");
+  await page.getByLabel("Video link").press("Enter");
+  await expect(page.getByRole("heading", { name: "Miso Ramen · J-Kitchen" })).toBeVisible();
+  await expect(page.locator("iframe")).toHaveAttribute("src", /\/embed\/dQw4w9WgXcQ\?/);
+  await page.getByRole("button", { name: "Turn into recipe" }).click();
+  await expect(page.getByRole("heading", { name: "Tofu Ramen" })).toBeVisible();
+});
+
+test("plays a downloaded reel with the big buttons", async ({ page }) => {
+  await page.goto("/#media");
+  await page.getByLabel("Video link").fill("https://www.instagram.com/reel/Cx1/");
+  await page.getByRole("button", { name: "Add video" }).click();
+  await expect(page.getByRole("radio", { name: "Instagram Reels" })).toBeChecked();
+  await expect(page.getByRole("heading", { name: "Garlic confit toast" })).toBeVisible();
+
+  const video = page.locator("video");
+  const at = () => video.evaluate((player: HTMLVideoElement) => player.currentTime);
+  await page.getByRole("button", { name: "Play video" }).click();
+  await expect.poll(at).toBeGreaterThan(0.2);
+  await page.getByRole("button", { name: "Pause video" }).click();
+  await page.getByRole("button", { name: "Forward 5 seconds" }).click();
+  await expect.poll(at).toBeGreaterThan(5);
+  await page.getByRole("button", { name: "Back 5 seconds" }).click();
+  await expect.poll(at).toBeLessThan(5);
+  await page.getByRole("button", { name: "Slow down" }).click();
+  expect(await video.evaluate((player: HTMLVideoElement) => player.playbackRate)).toBe(0.75);
+
+  await page.reload(); // the address remembers the video
+  await expect(page.getByRole("heading", { name: "Garlic confit toast" })).toBeVisible();
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete video" }).click();
+  await expect(page.getByText("Nothing here yet")).toBeVisible();
+});

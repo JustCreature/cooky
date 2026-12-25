@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -35,12 +36,25 @@ type telegramFake struct {
 }
 
 func (f *telegramFake) receive(from int64, text string) {
+	f.send(from, map[string]any{"text": text})
+}
+
+// send delivers a message with any content to the bot.
+func (f *telegramFake) send(from int64, message map[string]any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextID++
-	f.inbox = append(f.inbox, map[string]any{"update_id": f.nextID, "message": map[string]any{
-		"from": map[string]any{"id": from}, "chat": map[string]any{"id": from, "type": "private"}, "text": text,
-	}})
+	message["from"] = map[string]any{"id": from, "first_name": "Alex"}
+	message["chat"] = map[string]any{"id": from, "type": "private"}
+	f.inbox = append(f.inbox, map[string]any{"update_id": f.nextID, "message": message})
+}
+
+func (f *remote) telegramFile(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/photo") {
+		_, _ = w.Write(f.photo)
+		return
+	}
+	_, _ = io.WriteString(w, "telegram video")
 }
 
 func (f *telegramFake) fail(chats ...int64) {
@@ -69,6 +83,7 @@ func (f *telegramFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Offset int    `json:"offset"`
 		ChatID int64  `json:"chat_id"`
 		Text   string `json:"text"`
+		FileID string `json:"file_id"`
 	}
 	if f.hangUp.Load() {
 		panic(http.ErrAbortHandler)
@@ -76,6 +91,10 @@ func (f *telegramFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	reply := func(ok bool, result any) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": ok, "result": result, "description": "blocked"})
+	}
+	if strings.HasSuffix(r.URL.Path, "/getFile") {
+		reply(true, map[string]any{"file_path": "files/" + in.FileID})
+		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/sendMessage") {
 		f.mu.Lock()

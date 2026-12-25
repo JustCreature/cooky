@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -33,6 +34,8 @@ And I keep the shopping list and the fridge up to date:
 
 Out of ideas? "What can we cook in under 20 min with what we have?"
 
+Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
+
 Shortcuts: /cook ramen, /task take out the compost, /list`
 )
 
@@ -44,11 +47,12 @@ type Bot struct {
 	home      *service.Home
 	fridge    *service.Fridge
 	recipes   *service.Recipes
+	media     *service.Media
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes) *Bot {
-	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes}
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media) *Bot {
+	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media}
 }
 
 // Run handles messages until ctx ends, then waits for the replies in progress.
@@ -133,6 +137,16 @@ func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 }
 
 func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
+	if m.Video != nil || len(m.Photo) > 0 {
+		return b.receive(ctx, m)
+	}
+	if link, rest := service.FindLink(m.Text); link != "" {
+		drop, err := b.media.AddLink(ctx, link, rest, m.From.FirstName)
+		if err != nil {
+			return "", err
+		}
+		return drop.Title + " is on the Media tab.", nil
+	}
 	intent, err := b.understand(ctx, m.Text)
 	if err != nil {
 		return "", err
@@ -168,6 +182,44 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 	default:
 		return help, nil
 	}
+}
+
+// receive saves a video, or a screenshot with the caption of a reel.
+func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
+	var picture []byte
+	var video io.Reader
+	thumbnail := telegram.File{}
+	if m.Video != nil {
+		if m.Video.MIME != "" && m.Video.MIME != "video/mp4" {
+			return "", fmt.Errorf("%w: please send the video as MP4", domain.ErrInvalid)
+		}
+		file, err := b.telegram.Download(ctx, m.Video.File)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = file.Close() }()
+		video = io.LimitReader(file, telegram.MaxFile)
+		if m.Video.Thumbnail != nil {
+			thumbnail = *m.Video.Thumbnail
+		}
+	} else {
+		thumbnail = m.Photo[len(m.Photo)-1]
+	}
+	if thumbnail.ID != "" {
+		file, err := b.telegram.Download(ctx, thumbnail)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = file.Close() }()
+		if picture, err = io.ReadAll(io.LimitReader(file, telegram.MaxFile)); err != nil {
+			return "", fmt.Errorf("read picture: %w", err)
+		}
+	}
+	drop, err := b.media.AddFile(ctx, video, picture, m.Caption, m.From.FirstName)
+	if err != nil {
+		return "", err
+	}
+	return drop.Title + " is on the Media tab.", nil
 }
 
 func (b *Bot) ideas(ctx context.Context, want domain.Intent) (string, error) {

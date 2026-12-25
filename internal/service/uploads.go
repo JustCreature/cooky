@@ -97,7 +97,7 @@ func (s *Uploads) Save(data []byte) (string, error) {
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // never fails
 	name := hex.EncodeToString(id) + ".jpg"
-	if err := os.WriteFile(filepath.Join(s.dir, name), small, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.dir, name), small, 0o600); err != nil { //nolint:gosec // random name
 		return "", fmt.Errorf("save picture: %w", err)
 	}
 	return name, nil
