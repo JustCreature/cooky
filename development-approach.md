@@ -39,6 +39,29 @@ git push --force-with-lease origin <each moved branch>
 Merge from the bottom up with GitHub's "Rebase and merge". Rebase merging rewrites commit ids,
 which is why the rest of the stack needs `--onto`.
 
+## Backend architecture
+
+Requests go one way: **handler → service → repo**.
+
+| Layer | Package | Does | Must not |
+| :--- | :--- | :--- | :--- |
+| Handler | `internal/handler` | Endpoints: input and output types, validation, status codes | Contain business rules or SQL |
+| Service | `internal/service` | Business logic, transactions across repos, publishing events | Know about HTTP or SQL |
+| Repo | `internal/repo` | All SQL, migrations, mapping rows to types | Make business decisions |
+
+- Dependencies are passed in through constructors and wired in `cmd/server`.
+- The Telegram bot and background jobs are entry points like handlers: they call services, never repos.
+- Third-party APIs (Gemini, weather, Telegram) get their own client packages, used by services.
+
+### API documentation
+
+Every endpoint is registered through [Huma](https://huma.rocks), which builds the OpenAPI spec from the Go
+types that handle the request, so the documentation matches the code.
+
+- Swagger UI: `/api/docs`. Raw spec: `/api/openapi.json`.
+- `docs/openapi.yaml` is the committed copy. `make openapi` regenerates it, and a test fails when it is stale.
+- Each operation needs a summary, a tag and its possible error codes.
+
 ## Testing
 
 | Kind | Tool | Use it for |
@@ -77,7 +100,7 @@ The repository is **public**.
 
 - Secrets live only in the git-ignored `.env`; `.env.example` lists variable names with empty values.
 - `data/` (database, photos, memories, backups) is never committed.
-- Check the staged diff for keys before every push. A leaked key must be revoked; deleting the commit is not enough.
+- `make secrets` (part of `make check`) scans tracked and staged files for keys. A leaked key must be revoked; deleting the commit is not enough.
 
 ## Stage 0 stack
 
