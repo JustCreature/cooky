@@ -24,7 +24,7 @@ dev: ## Run the server from source (serves the last web build)
 	@$(LOAD_ENV); go run ./cmd/server
 
 dev-web: web/node_modules ## Run the web app with hot reload; needs "make dev" running
-	$(NPM) run dev
+	@$(LOAD_ENV); $(NPM) run dev
 
 build-web: web/node_modules ## Export the web app
 	$(NPM) run build
@@ -43,6 +43,7 @@ lint-go: $(LINT)
 lint-web: web/node_modules
 	$(NPM) run typecheck
 	$(NPM) run lint
+	@$(NPM) run api-types -- --check || { echo "web/src/api/schema.d.ts is stale: run make openapi" >&2; exit 1; }
 
 fmt: $(LINT) ## Format the Go code
 	$(LINT) fmt

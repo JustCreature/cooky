@@ -54,3 +54,16 @@ test("never keeps two connections, even when woken up during a retry", () => {
   expect(sources).toHaveLength(2);
   expect(sources.filter((source) => !source.closed)).toHaveLength(1);
 });
+
+test("close ends the connection and cancels a planned retry", () => {
+  sources[0]?.send("connected");
+  live.close();
+  expect(sources[0]?.closed).toBe(true);
+  expect(live.connected).toBe(false);
+
+  live.connect();
+  sources[1]?.onerror?.();
+  live.close();
+  vi.advanceTimersByTime(5000);
+  expect(sources).toHaveLength(2);
+});

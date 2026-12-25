@@ -12,7 +12,10 @@ export function useLiveConnection() {
       if (document.visibilityState === "visible") live.connect();
     };
     document.addEventListener("visibilitychange", wake);
-    return () => document.removeEventListener("visibilitychange", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", wake);
+      live.close();
+    };
   }, []);
 }
 

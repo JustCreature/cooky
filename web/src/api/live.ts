@@ -45,6 +45,14 @@ export class Live {
     return () => void this.statusListeners.delete(listener);
   };
 
+  /** Ends the connection and any planned retry. connect() starts again. */
+  close = () => {
+    clearTimeout(this.retry);
+    this.source?.close();
+    this.source = null;
+    this.setConnected(false);
+  };
+
   private setConnected(connected: boolean) {
     if (this.connected === connected) return;
     this.connected = connected;

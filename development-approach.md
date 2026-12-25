@@ -60,7 +60,7 @@ types that handle the request, so the documentation matches the code.
 
 - Swagger UI: `/api/docs`. Raw spec: `/api/openapi.json`.
 - `docs/openapi.yaml` is the committed copy. `make openapi` regenerates it, and a test fails when it is stale.
-- The same command regenerates the TypeScript types in `web/src/api/schema.d.ts`; CI fails when they are stale.
+- The same command regenerates the TypeScript types in `web/src/api/schema.d.ts`; `make lint` fails when they are stale.
 - Each operation needs a summary, a tag and its possible error codes.
 
 ## Testing
