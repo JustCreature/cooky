@@ -1,0 +1,151 @@
+// Package foodfacts is a client for Open Food Facts, a free product database with good coverage of German supermarkets.
+package foodfacts
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const (
+	imageHost = "images.openfoodfacts.org"
+	maxImage  = 5 << 20
+	fields    = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,product_quantity_unit"
+)
+
+// Client looks up products.
+type Client struct {
+	HTTP    *http.Client
+	BaseURL string
+}
+
+type product struct {
+	Name       string   `json:"product_name"`
+	NameDE     string   `json:"product_name_de"`
+	Brands     string   `json:"brands"`
+	Categories []string `json:"categories_tags"`
+	Image      string   `json:"image_front_url"`
+	Unit       string   `json:"product_quantity_unit"`
+	Nutriments struct {
+		Kcal    *float64 `json:"energy-kcal_100g"`
+		KJ      *float64 `json:"energy-kj_100g"`
+		Protein float64  `json:"proteins_100g"`
+		Fat     float64  `json:"fat_100g"`
+		Carbs   float64  `json:"carbohydrates_100g"`
+	} `json:"nutriments"`
+}
+
+// Find returns the product with this barcode and the address of its picture.
+// All nutrition values are 0 when the database does not know them.
+func (c *Client) Find(ctx context.Context, barcode string) (domain.ProductDraft, string, error) {
+	data, err := c.get(ctx, c.BaseURL+"/api/v2/product/"+url.PathEscape(barcode)+".json?fields="+fields)
+	if err != nil {
+		return domain.ProductDraft{}, "", err
+	}
+	var answer struct {
+		Status  int     `json:"status"`
+		Product product `json:"product"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return domain.ProductDraft{}, "", fmt.Errorf("open food facts: %w", err)
+	}
+	draft := answer.Product.draft()
+	if answer.Status != 1 || draft.Name == "" {
+		return domain.ProductDraft{}, "", domain.ErrNotFound
+	}
+	draft.Barcode = barcode
+	return draft, answer.Product.Image, nil
+}
+
+func (p product) draft() domain.ProductDraft {
+	d := domain.ProductDraft{
+		Name: strings.TrimSpace(p.NameDE), Category: category(p.Categories), StockStatus: domain.StockHave, DefaultUnit: "g",
+		Protein: p.Nutriments.Protein, Fat: p.Nutriments.Fat, Carbs: p.Nutriments.Carbs,
+	}
+	if d.Name == "" {
+		d.Name = strings.TrimSpace(p.Name)
+	}
+	brand, _, _ := strings.Cut(p.Brands, ",")
+	if brand = strings.TrimSpace(brand); brand != "" && d.Name != "" && !strings.Contains(strings.ToLower(d.Name), strings.ToLower(brand)) {
+		d.Name += " (" + brand + ")"
+	}
+	if p.Unit == "ml" || p.Unit == "l" || p.Unit == "cl" {
+		d.DefaultUnit = "ml"
+	}
+	switch {
+	case p.Nutriments.Kcal != nil:
+		d.Kcal = *p.Nutriments.Kcal
+	case p.Nutriments.KJ != nil:
+		d.Kcal = *p.Nutriments.KJ / 4.184
+	}
+	return d
+}
+
+// category maps their thousands of categories to ours. The first match wins.
+func category(tags []string) string {
+	for _, rule := range []struct{ tag, category string }{
+		{"en:frozen-foods", "frozen"},
+		{"en:breads", "bakery"},
+		{"en:meats", "protein"},
+		{"en:fishes", "protein"},
+		{"en:seafood", "protein"},
+		{"en:eggs", "protein"},
+		{"en:tofu", "protein"},
+		{"en:meat-alternatives", "protein"},
+		{"en:dairies", "dairy"},
+		{"en:fresh-vegetables", "produce"},
+		{"en:fresh-fruits", "produce"},
+	} {
+		if slices.Contains(tags, rule.tag) {
+			return rule.category
+		}
+	}
+	return "pantry"
+}
+
+// Picture downloads a product picture. Only addresses of Open Food Facts are accepted.
+func (c *Client) Picture(ctx context.Context, address string) ([]byte, error) {
+	target, err := url.Parse(address)
+	if err != nil {
+		return nil, fmt.Errorf("open food facts: %w", err)
+	}
+	base, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if target.Host != base.Host && (target.Scheme != "https" || target.Host != imageHost) {
+		return nil, fmt.Errorf("open food facts: unexpected picture host %q", target.Host)
+	}
+	return c.get(ctx, address)
+}
+
+func (c *Client) get(ctx context.Context, address string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "KitchenHub/1.0") // they block clients without a name
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("open food facts: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, domain.ErrNotFound
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("open food facts: %s", res.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxImage))
+	if err != nil {
+		return nil, fmt.Errorf("open food facts: %w", err)
+	}
+	return data, nil
+}

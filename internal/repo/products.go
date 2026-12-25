@@ -10,7 +10,8 @@ import (
 )
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
-	kcal_100g, protein_100g, fat_100g, carbs_100g, source, updated_at`
+	kcal_100g, protein_100g, fat_100g, carbs_100g, source,
+	coalesce(image_path, ''), updated_at`
 
 // Products stores what is in the fridge and pantry.
 type Products struct{ db *sql.DB }
@@ -21,7 +22,7 @@ func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
 func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
-		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.UpdatedAt,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Image, &p.UpdatedAt,
 	}
 }
 
@@ -73,10 +74,10 @@ func (r *Products) Create(ctx context.Context, d domain.ProductDraft, source str
 func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, source string) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
-		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g, source)
-		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g, source, image_path)
+		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, source).Scan(&id)
+		d.Kcal, d.Protein, d.Fat, d.Carbs, source, d.Image).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create product: %w", barcodeTaken(err))
 	}
@@ -111,9 +112,10 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft) 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		source = CASE source WHEN 'shopping' THEN 'manual' ELSE source END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		source = CASE source WHEN 'shopping' THEN 'manual' ELSE source END, image_path = nullif(?, ''),
+		updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Image, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {

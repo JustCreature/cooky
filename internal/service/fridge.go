@@ -19,12 +19,13 @@ const TopicFridge = "fridge"
 type Fridge struct {
 	products *repo.Products
 	shopping *repo.Shopping
+	uploads  *Uploads
 	hub      *events.Hub
 }
 
 // NewFridge returns a Fridge service.
-func NewFridge(products *repo.Products, shopping *repo.Shopping, hub *events.Hub) *Fridge {
-	return &Fridge{products: products, shopping: shopping, hub: hub}
+func NewFridge(products *repo.Products, shopping *repo.Shopping, uploads *Uploads, hub *events.Hub) *Fridge {
+	return &Fridge{products: products, shopping: shopping, uploads: uploads, hub: hub}
 }
 
 // Products returns all products by name.
@@ -50,7 +51,17 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err != nil {
 		return err
 	}
-	return s.changed(s.products.Update(ctx, id, d))
+	before, err := s.products.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.changed(s.products.Update(ctx, id, d)); err != nil {
+		return err
+	}
+	if before.Image != d.Image {
+		s.uploads.Remove(ctx, before.Image)
+	}
+	return nil
 }
 
 // checked cleans up a draft and makes sure that it makes sense. The id is 0 for a new product.
@@ -84,7 +95,15 @@ func (s *Fridge) SetStock(ctx context.Context, id int64, status string) error {
 
 // DeleteProduct removes a product.
 func (s *Fridge) DeleteProduct(ctx context.Context, id int64) error {
-	return s.changed(s.products.Delete(ctx, id))
+	product, err := s.products.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.changed(s.products.Delete(ctx, id)); err != nil {
+		return err
+	}
+	s.uploads.Remove(ctx, product.Image)
+	return nil
 }
 
 // ShoppingList returns all items, open ones first.

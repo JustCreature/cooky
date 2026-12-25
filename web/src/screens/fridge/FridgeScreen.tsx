@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { api, unwrap } from "../../api/client";
+import { api, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
+import { showError } from "../../ui/toast";
+import { choosePhoto, toBase64 } from "./photo";
 import { ProductCard } from "./ProductCard";
-import { ProductForm } from "./ProductForm";
-import { categories, type Category, type Product, type Stock, stocks } from "./products";
+import { ProductForm, toScan } from "./ProductForm";
+import { categories, type Category, type Stock, stocks } from "./products";
 import { ShoppingCard } from "./ShoppingCard";
 
 const all = { value: "all", label: "All" } as const;
@@ -19,7 +21,20 @@ export function FridgeScreen() {
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<Stock | "all">("all");
   const [category, setCategory] = useState<Category | "all">("all");
-  const [editing, setEditing] = useState<Product | "new">();
+  const [editing, setEditing] = useState<Schemas["ScanResult"]>();
+  const [scanning, setScanning] = useState(false);
+  const scan = async () => {
+    const file = await choosePhoto();
+    if (!file) return;
+    setScanning(true);
+    try {
+      setEditing(await unwrap(api.POST("/api/fridge/scan", { body: { photo: await toBase64(file) } })));
+    } catch (error) {
+      showError(error);
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const used = categories.filter(({ value }) => data?.some((product) => product.category === value));
   // The category can disappear with its last product.
@@ -36,7 +51,15 @@ export function FridgeScreen() {
         <View style={styles.header}>
           <Text role="heading" style={styles.title}>Virtual Fridge</Text>
           <Field aria-label="Search products" placeholder="Search" value={search} onChangeText={setSearch} style={styles.search} />
-          <Button label="Add product" onPress={() => setEditing("new")} />
+          <Button label="Add product" onPress={() => setEditing(toScan())} />
+          <Button
+            label={scanning ? "Reading…" : "Scan"}
+            name="Scan product"
+            icon="scan"
+            kind="primary"
+            disabled={scanning}
+            onPress={() => void scan()}
+          />
         </View>
         <View style={styles.filters}>
           <Pills label="Filter by stock" options={[all, ...stocks]} value={stock} onChange={setStock} />
@@ -50,14 +73,14 @@ export function FridgeScreen() {
         )}
         <View style={styles.grid}>
           {products?.map((product) => (
-            <ProductCard key={product.id} product={product} onEdit={() => setEditing(product)} />
+            <ProductCard key={product.id} product={product} onEdit={() => setEditing(toScan(product))} />
           ))}
         </View>
       </View>
       <View style={roomy ? styles.side : undefined}>
         <ShoppingCard />
       </View>
-      {editing && <ProductForm product={editing === "new" ? undefined : editing} onClose={() => setEditing(undefined)} />}
+      {editing && <ProductForm start={editing} onClose={() => setEditing(undefined)} />}
     </View>
   );
 }

@@ -52,3 +52,26 @@ test("something new from the shopping list lands in the fridge", async ({ page }
   await page.getByRole("checkbox", { name: "Miso paste" }).click();
   await expect(page.getByRole("group", { name: "Miso paste" })).toContainText("Add nutrition");
 });
+
+test("scans a barcode photo and estimates loose food", async ({ page }) => {
+  await page.goto("/#fridge");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Scan product" }).click();
+  await (await chooser).setFiles("e2e/barcode.png");
+  const form = page.getByRole("dialog");
+  await expect(form.getByLabel("Product name")).toHaveValue("Miso paste");
+  await expect(form.getByLabel("Barcode", { exact: true })).toHaveValue("4012345678901");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("group", { name: "Miso paste" })).toContainText("198 kcal");
+
+  await page.getByRole("button", { name: "Add product" }).click();
+  await form.getByLabel("Product name").fill("Lemon");
+  await form.getByRole("button", { name: "Estimate nutrition" }).click();
+  await expect(form.getByLabel("Grams per piece")).toHaveValue("85");
+  const picture = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Take a picture" }).click();
+  await (await picture).setFiles("e2e/barcode.png");
+  await expect(form.getByLabel("Product picture")).toBeVisible();
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("group", { name: "Lemon" })).toContainText("29 kcal");
+});

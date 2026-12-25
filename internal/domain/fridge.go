@@ -13,6 +13,8 @@ const (
 const (
 	SourceManual   = "manual"
 	SourceShopping = "shopping" // bought from the shopping list, nutrition not known yet
+	SourceFacts    = "off"      // Open Food Facts
+	SourceGemini   = "gemini"
 )
 
 // ProductDraft is what people can enter about a product. Nutrition is per 100 g or 100 ml.
@@ -27,6 +29,17 @@ type ProductDraft struct {
 	Protein       float64  `json:"protein_100g" minimum:"0" maximum:"100"`
 	Fat           float64  `json:"fat_100g" minimum:"0" maximum:"100"`
 	Carbs         float64  `json:"carbs_100g" minimum:"0" maximum:"100"`
+	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`
+}
+
+// HasNutrition reports whether anything is known about the nutrition.
+func (d ProductDraft) HasNutrition() bool { return d.Kcal+d.Protein+d.Fat+d.Carbs > 0 }
+
+// ScanResult is a suggestion for a product. Nothing is saved until someone confirms it.
+type ScanResult struct {
+	ProductID int64        `json:"product_id,omitempty" doc:"Set when the fridge already knows this product"`
+	Draft     ProductDraft `json:"draft"`
+	Source    string       `json:"source" enum:"manual,shopping,off,gemini"`
 }
 
 // Product is something the kitchen has, had or needs.

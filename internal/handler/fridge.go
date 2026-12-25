@@ -19,7 +19,10 @@ type productOutput struct {
 }
 
 type createProductInput struct {
-	Body domain.ProductDraft
+	Body struct {
+		domain.ProductDraft
+		Source string `json:"source,omitempty" enum:"manual,off,gemini" default:"manual"`
+	}
 }
 
 type updateProductInput struct {
@@ -68,7 +71,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		OperationID: "create-product", Method: http.MethodPost, Path: "/api/fridge/products", Tags: tags,
 		Summary: "Add a product", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
 	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
-		product, err := svc.AddProduct(ctx, in.Body, domain.SourceManual)
+		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.Source)
 		return &productOutput{Body: product}, err
 	})
 

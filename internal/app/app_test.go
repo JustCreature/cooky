@@ -50,6 +50,7 @@ type remote struct {
 	refused  atomic.Int32 // number of requests while down
 	gemini   geminiFake
 	telegram telegramFake
+	photo    []byte
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +65,10 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.pictures.Add(1)
 		w.Header().Set("Content-Type", "image/webp")
 		_, _ = io.WriteString(w, "picture for "+r.URL.Path)
+	case strings.HasPrefix(r.URL.Path, "/api/v2/product/"):
+		foodFacts(w, r)
+	case r.URL.Path == "/images/miso.jpg":
+		_, _ = w.Write(f.photo)
 	case strings.HasPrefix(r.URL.Path, "/v1/models/"):
 		f.gemini.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/botsecret-token/"):
@@ -75,7 +80,7 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func start(t *testing.T) kitchen {
 	t.Helper()
-	fake := &remote{}
+	fake := &remote{photo: photo(t, "")}
 	external := httptest.NewServer(fake)
 	clk := &clock{}
 	clk.Set(time.Date(2026, 12, 25, 17, 42, 0, 0, time.UTC)) // 18:42 in Berlin
@@ -90,6 +95,7 @@ func start(t *testing.T) kitchen {
 		t.Fatal(err)
 	}
 	cfg.GeminiURL, cfg.GeminiKey, cfg.GeminiModels = external.URL, "test-key", []string{"first", "second"}
+	cfg.FactsURL = external.URL
 	cfg.GeminiFastModels = []string{"fast"}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())

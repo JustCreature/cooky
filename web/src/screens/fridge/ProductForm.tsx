@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 
-import { api, change } from "../../api/client";
+import { api, change, type Schemas, unwrap } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
 import { readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
-import { showError } from "../../ui/toast";
-import { categories, type Draft, type Product, stocks } from "./products";
+import { showError, showToast } from "../../ui/toast";
+import { choosePhoto, toBase64 } from "./photo";
+import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
 
 const units = [
   { value: "g", label: "Grams" },
@@ -34,20 +35,59 @@ const empty: Draft = {
   carbs_100g: 0,
 };
 
-export function ProductForm({ product, onClose }: { product?: Product; onClose: () => void }) {
-  const [draft, setDraft] = useState<Draft>(() => {
-    if (!product) return empty;
-    const { id: _id, source: _source, updated_at: _updated, ...rest } = product;
-    return rest;
-  });
-  const [numbers, setNumbers] = useState(() => ({
-    kcal_100g: show(draft.kcal_100g),
-    protein_100g: show(draft.protein_100g),
-    fat_100g: show(draft.fat_100g),
-    carbs_100g: show(draft.carbs_100g),
-    grams_per_piece: show(draft.grams_per_piece),
-  }));
+type Scan = Schemas["ScanResult"];
+
+/** What the form starts with: nothing, a product of the fridge, or something that was just scanned. */
+export function toScan(product?: Product): Scan {
+  if (!product) return { draft: empty, source: "manual" };
+  const { id, source, updated_at: _updated, ...draft } = product;
+  return { product_id: id, draft, source };
+}
+
+const typed = (draft: Draft) => ({
+  kcal_100g: show(draft.kcal_100g),
+  protein_100g: show(draft.protein_100g),
+  fat_100g: show(draft.fat_100g),
+  carbs_100g: show(draft.carbs_100g),
+  grams_per_piece: show(draft.grams_per_piece),
+});
+
+export function ProductForm({ start, onClose }: { start: Scan; onClose: () => void }) {
+  const id = start.product_id;
+  const [draft, setDraft] = useState(start.draft);
+  const [numbers, setNumbers] = useState(() => typed(start.draft));
+  const [source, setSource] = useState(start.source);
+  const [busy, setBusy] = useState(false);
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
+
+  const run = (action: () => Promise<void>) => () => {
+    setBusy(true);
+    action()
+      .catch(showError)
+      .finally(() => setBusy(false));
+  };
+  const lookUp = run(async () => {
+    const found = await unwrap(api.POST("/api/fridge/barcode", { body: { barcode: draft.barcode ?? "" } }));
+    if (found.product_id && found.product_id !== id) throw new Error(`${found.draft.name} already has this barcode`);
+    setDraft({ ...found.draft, stock_status: draft.stock_status, image: found.draft.image ?? draft.image });
+    setNumbers(typed(found.draft));
+    setSource(found.source);
+  });
+  const estimate = run(async () => {
+    const found = await unwrap(api.POST("/api/fridge/estimate", { body: { name: draft.name } }));
+    set({ category: found.draft.category, default_unit: found.draft.default_unit });
+    setNumbers(typed(found.draft));
+    setSource(found.source);
+    showToast("Typical values, please check them");
+  });
+  const takePicture = async () => {
+    const file = await choosePhoto();
+    if (!file) return;
+    run(async () => {
+      const { name } = await unwrap(api.POST("/api/uploads", { body: { photo: await toBase64(file) } }));
+      set({ image: name });
+    })();
+  };
 
   const save = async () => {
     const body: Draft = {
@@ -59,20 +99,24 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
       carbs_100g: readAmount(numbers.carbs_100g, "Carbs") ?? 0,
       grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
     };
-    await (product
-      ? change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id: product.id } }, body }))
-      : change("fridge", api.POST("/api/fridge/products", { body })));
+    await (id
+      ? change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body }))
+      : change("fridge", api.POST("/api/fridge/products", { body: { ...body, source: source === "shopping" ? "manual" : source } })));
     onClose();
   };
   const remove = async () => {
-    if (!product || !window.confirm(`Delete ${product.name}?`)) return;
-    await change("fridge", api.DELETE("/api/fridge/products/{id}", { params: { path: { id: product.id } } }));
+    if (!id || !window.confirm(`Delete ${draft.name}?`)) return;
+    await change("fridge", api.DELETE("/api/fridge/products/{id}", { params: { path: { id } } }));
     onClose();
   };
 
   return (
-    <Sheet title={product ? "Edit product" : "New product"} onClose={onClose}>
-      <Field aria-label="Product name" placeholder="Name" value={draft.name} onChangeText={(name) => set({ name })} autoFocus={!product} />
+    <Sheet title={id ? "Edit product" : "New product"} onClose={onClose}>
+      <View style={styles.identity}>
+        {draft.image && <Image aria-label="Product picture" source={{ uri: pictureUrl(draft.image) }} style={styles.picture} />}
+        <Field aria-label="Product name" placeholder="Name" value={draft.name} onChangeText={(name) => set({ name })} autoFocus={draft.name === ""} />
+        <Button label="Picture" name="Take a picture" disabled={busy} onPress={() => void takePicture()} />
+      </View>
       <Pills label="Category" options={categories} value={draft.category} onChange={(category) => set({ category })} />
       <View style={styles.row}>
         <Pills label="Stock" options={stocks} value={draft.stock_status} onChange={(stock_status) => set({ stock_status })} />
@@ -81,21 +125,27 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
       {draft.default_unit === "pcs" && (
         <Number label="Grams per piece" value={numbers.grams_per_piece} onChange={(grams_per_piece) => setNumbers({ ...numbers, grams_per_piece })} />
       )}
-      <Text style={styles.label}>Nutrition per 100 {draft.default_unit === "ml" ? "ml" : "g"}</Text>
+      <View style={styles.identity}>
+        <Text style={[styles.label, styles.fill]}>Nutrition per 100 {draft.default_unit === "ml" ? "ml" : "g"}</Text>
+        <Button label="Estimate" name="Estimate nutrition" icon="sparkles" disabled={busy || draft.name.trim().length < 2} onPress={estimate} />
+      </View>
       <View style={styles.row}>
         {nutrition.map(({ key, label }) => (
           <Number key={key} label={label} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
         ))}
       </View>
-      <Field
-        aria-label="Barcode"
-        placeholder="Barcode (optional)"
-        inputMode="numeric"
-        value={draft.barcode ?? ""}
-        onChangeText={(barcode) => set({ barcode: barcode.replace(/\D/g, "") })}
-      />
+      <View style={styles.identity}>
+        <Field
+          aria-label="Barcode"
+          placeholder="Barcode (optional)"
+          inputMode="numeric"
+          value={draft.barcode ?? ""}
+          onChangeText={(barcode) => set({ barcode: barcode.replace(/\D/g, "") })}
+        />
+        <Button label="Look up" name="Look up barcode" disabled={busy || !/^\d{8,14}$/.test(draft.barcode ?? "")} onPress={lookUp} />
+      </View>
       <View style={styles.actions}>
-        {product && (
+        {id && (
           <Button
             label="Delete"
             name="Delete product"
@@ -109,10 +159,8 @@ export function ProductForm({ product, onClose }: { product?: Product; onClose: 
           label="Save"
           name="Save product"
           kind="primary"
-          disabled={draft.name.trim() === ""}
-          onPress={() => {
-            save().catch(showError);
-          }}
+          disabled={busy || draft.name.trim() === ""}
+          onPress={run(save)}
         />
       </View>
     </Sheet>
@@ -132,6 +180,9 @@ function Number({ label, value, onChange }: { label: string; value: string; onCh
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  identity: { flexDirection: "row", alignItems: "center", gap: 8 },
+  picture: { width: 44, height: 44, borderRadius: 8 },
+  fill: { flex: 1 },
   number: { flex: 1, minWidth: 90, gap: 4 },
   label: { color: color.muted, fontSize: 14 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 10 },
