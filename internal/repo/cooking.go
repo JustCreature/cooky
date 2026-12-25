@@ -86,7 +86,7 @@ func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, now time.Time
 
 // UpdateTimer changes a timer of the active session. Reading and writing happen in one
 // transaction, so taps on two screens cannot overwrite each other.
-func (r *Cooking) UpdateTimer(ctx context.Context, id int64, change func(domain.Timer) (domain.Timer, error)) error {
+func (r *Cooking) UpdateTimer(ctx context.Context, id int64, now time.Time, change func(domain.Timer) (domain.Timer, error)) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -104,22 +104,23 @@ func (r *Cooking) UpdateTimer(ctx context.Context, id int64, change func(domain.
 	if t, err = change(t); err != nil {
 		return err
 	}
-	if err := saveTimer(ctx, tx, t); err != nil {
+	if err := saveTimer(ctx, tx, t, now); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer) error {
+func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer, now time.Time) error {
 	var ends any
 	if t.EndsAt != nil {
 		ends = t.EndsAt.UTC()
 	}
-	// A new end time deserves a new alert.
+	// A timer that runs again deserves a new alert. One that stays in overtime does not.
+	again := t.EndsAt != nil && t.EndsAt.After(now)
 	_, err := tx.ExecContext(ctx, `UPDATE session_timers SET
-		notified_telegram = CASE WHEN ends_at IS ? THEN notified_telegram ELSE 0 END,
+		notified_telegram = CASE WHEN ? THEN 0 ELSE notified_telegram END,
 		adjust_sec = ?, ends_at = ?, paused_remaining_sec = ?, actual_sec = ?, status = ? WHERE id = ?`,
-		ends, t.AdjustSec, ends, t.PausedRemainingSec, t.ActualSec, t.Status, t.ID)
+		again, t.AdjustSec, ends, t.PausedRemainingSec, t.ActualSec, t.Status, t.ID)
 	if err != nil {
 		return fmt.Errorf("save timer: %w", err)
 	}
@@ -151,7 +152,7 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		return err
 	}
 	for _, t := range s.Timers {
-		if err := saveTimer(ctx, tx, t); err != nil {
+		if err := saveTimer(ctx, tx, t, now); err != nil {
 			return err
 		}
 	}

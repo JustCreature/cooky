@@ -58,6 +58,8 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	kitchen, err := app.New(ctx, cfg, conn, web, time.Now)
 	if err != nil {
 		return err
@@ -65,7 +67,7 @@ func run(ctx context.Context, args []string) error {
 
 	switch command {
 	case "":
-		return serve(ctx, cfg.Addr, kitchen)
+		return serve(ctx, stop, cfg.Addr, kitchen)
 	case "backup":
 		path, err := kitchen.System.Backup(ctx)
 		if err != nil {
@@ -78,7 +80,8 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 
-func serve(ctx context.Context, addr string, kitchen *app.App) error {
+// serve runs until ctx ends or the port fails. Then it calls stop, which ends all other work of the kitchen.
+func serve(ctx context.Context, stop context.CancelFunc, addr string, kitchen *app.App) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           kitchen.Handler,
@@ -90,13 +93,12 @@ func serve(ctx context.Context, addr string, kitchen *app.App) error {
 	srv.RegisterOnShutdown(kitchen.Hub.Close)
 
 	background := make(chan struct{})
-	jobs, stopJobs := context.WithCancel(ctx)
 	go func() {
 		defer close(background)
-		kitchen.Run(jobs)
+		kitchen.Run(ctx)
 	}()
 	defer func() { // the database closes after this
-		stopJobs()
+		stop()
 		<-background
 	}()
 

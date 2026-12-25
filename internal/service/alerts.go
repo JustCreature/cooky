@@ -35,12 +35,12 @@ func (s *Alerts) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		if time.Now().Before(waitUntil) {
+		if s.now().Before(waitUntil) {
 			continue
 		}
 		if err := s.send(ctx); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "timer alert failed, will retry", "err", err)
-			waitUntil = time.Now().Add(alertRetry)
+			waitUntil = s.now().Add(alertRetry)
 		}
 	}
 }

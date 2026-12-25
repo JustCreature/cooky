@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/service"
@@ -19,6 +20,7 @@ import (
 
 const (
 	retryDelay = 5 * time.Second
+	maxReplies = 4 // at a time, because Gemini rejects bursts
 
 	help = `Hi! Tell me what you want to cook and I will put the recipe on the kitchen screen:
 "I want to cook ramen"
@@ -46,6 +48,7 @@ func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home
 func (b *Bot) Run(ctx context.Context) {
 	var replies sync.WaitGroup
 	defer replies.Wait()
+	slots := make(chan struct{}, maxReplies)
 	var offset int64
 	for ctx.Err() == nil {
 		updates, err := b.telegram.Updates(ctx, offset)
@@ -62,7 +65,15 @@ func (b *Bot) Run(ctx context.Context) {
 				continue
 			}
 			// A recipe can take a minute; the other person should not have to wait for it.
-			replies.Go(func() { b.answer(ctx, *update.Message) })
+			// After an outage many messages arrive at once, and all but a few wait here for their turn.
+			replies.Go(func() {
+				select {
+				case slots <- struct{}{}:
+					defer func() { <-slots }()
+					b.answer(ctx, *update.Message)
+				case <-ctx.Done():
+				}
+			})
 		}
 	}
 }
@@ -115,7 +126,7 @@ func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 }
 
 func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
-	intent, err := b.understand(ctx, strings.TrimSpace(m.Text))
+	intent, err := b.understand(ctx, m.Text)
 	if err != nil {
 		return "", err
 	}
@@ -140,18 +151,32 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 
 // understand handles commands itself and lets Gemini interpret everything else.
 func (b *Bot) understand(ctx context.Context, text string) (domain.Intent, error) {
-	command, rest, _ := strings.Cut(text, " ")
-	rest = strings.TrimSpace(rest)
+	command, rest := splitCommand(text)
 	switch {
 	case command == "/cook" && rest != "":
 		return domain.Intent{Kind: domain.IntentRecipe, Text: rest}, nil
 	case command == "/task" && rest != "":
 		return domain.Intent{Kind: domain.IntentTask, Text: rest}, nil
-	case text == "" || strings.HasPrefix(text, "/"):
+	case command != "" || rest == "":
 		return domain.Intent{Kind: domain.IntentOther}, nil
 	default:
-		return b.assistant.Understand(ctx, text)
+		return b.assistant.Understand(ctx, rest)
 	}
+}
+
+// splitCommand separates a command such as "/cook" or "/cook@OurBot" from the text after it.
+// Without a command it returns only the text.
+func splitCommand(text string) (command, rest string) {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "/") {
+		return "", text
+	}
+	command = text
+	if end := strings.IndexFunc(text, unicode.IsSpace); end >= 0 {
+		command, rest = text[:end], strings.TrimSpace(text[end:])
+	}
+	command, _, _ = strings.Cut(command, "@")
+	return strings.ToLower(command), rest
 }
 
 func describe(r domain.Recipe) string {

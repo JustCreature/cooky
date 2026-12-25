@@ -29,6 +29,8 @@ type telegramFake struct {
 	inbox   []map[string]any
 	sent    []string
 	failing map[int64]bool // chats that cannot be reached
+	refused int            // messages to those chats
+	offset  int            // the bot has all updates before this one
 	hangUp  atomic.Bool    // drop connections without an answer
 }
 
@@ -48,6 +50,12 @@ func (f *telegramFake) fail(chats ...int64) {
 	for _, id := range chats {
 		f.failing[id] = true
 	}
+}
+
+func (f *telegramFake) progress() (offset, refused int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.offset, f.refused
 }
 
 func (f *telegramFake) messages() string {
@@ -73,6 +81,7 @@ func (f *telegramFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.failing[in.ChatID] {
+			f.refused++
 			reply(false, nil)
 			return
 		}
@@ -83,6 +92,7 @@ func (f *telegramFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(10 * time.Millisecond) // a very short long poll
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.offset = in.Offset
 	updates := []map[string]any{}
 	for _, u := range f.inbox {
 		if u["update_id"].(int) >= in.Offset {
@@ -160,6 +170,50 @@ func TestTasksFromTelegram(t *testing.T) {
 	k.waitForMessage(t, "Gemini is overloaded")
 }
 
+func TestCommandsMayHaveLineBreaksAndTheNameOfTheBot(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "/cook\nramen with\nsoft-boiled eggs")
+	k.waitForMessage(t, "Spicy Miso Ramen is on the kitchen screen")
+	if asked := k.remote.gemini.asked; !strings.Contains(asked, `ramen with\nsoft-boiled eggs`) || strings.Contains(asked, "/cook") {
+		t.Errorf("Gemini was asked %s", asked)
+	}
+	k.remote.telegram.receive(partnerA, " /Task@KitchenBot\tBuy foil")
+	k.waitForMessage(t, "Added to the kitchen tasks: Buy foil")
+	k.remote.telegram.receive(partnerA, "/task@KitchenBot")
+	k.waitForMessage(t, "to 101: Hi!")
+	if models := strings.Join(k.remote.gemini.models, ","); models != "first" {
+		t.Errorf("asked %s, want only the recipe model", models)
+	}
+}
+
+func TestManyMessagesAreAnsweredAFewAtATime(t *testing.T) {
+	const messages, atATime = 6, 4
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	k.remote.gemini.gate = make(chan struct{})
+	release := sync.OnceFunc(func() { close(k.remote.gemini.gate) })
+	defer release()
+	for range messages {
+		k.remote.telegram.receive(partnerA, "/cook ramen")
+	}
+	k.runJobs(t)
+	eventually(t, "the first recipes", func() bool { return k.remote.gemini.waiting.Load() == atATime })
+	eventually(t, "the bot to look for new messages", func() bool {
+		offset, _ := k.remote.telegram.progress()
+		return offset == messages+1
+	})
+	time.Sleep(50 * time.Millisecond) // more requests would arrive now
+	if n := k.remote.gemini.waiting.Load(); n != atATime {
+		t.Errorf("%d requests at the same time, want %d", n, atATime)
+	}
+	release()
+	eventually(t, "all answers", func() bool {
+		return strings.Count(k.remote.telegram.messages(), "is on the kitchen screen") == messages
+	})
+}
+
 func TestStrangersAreIgnored(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
@@ -174,6 +228,8 @@ func TestStrangersAreIgnored(t *testing.T) {
 	}
 }
 
+const alert = "to 101: ⏰ Spicy Miso Ramen: Simmer broth is done!"
+
 func TestTimerAlertIsSentOnce(t *testing.T) {
 	k := start(t)
 	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
@@ -181,7 +237,6 @@ func TestTimerAlertIsSentOnce(t *testing.T) {
 	k.remote.telegram.fail(partnerB) // one person blocked the bot
 	k.runJobs(t)
 
-	const alert = "to 101: ⏰ Spicy Miso Ramen: Simmer broth is done!"
 	k.clock.Advance(11 * time.Minute)
 	time.Sleep(1200 * time.Millisecond) // one check of the timers
 	if sent := k.remote.telegram.messages(); sent != "" {
@@ -197,6 +252,51 @@ func TestTimerAlertIsSentOnce(t *testing.T) {
 	if n := strings.Count(k.remote.telegram.messages(), alert); n != 2 {
 		t.Errorf("sent %d alerts, want 2", n)
 	}
+}
+
+func TestOvertimeDoesNotRepeatTheAlert(t *testing.T) {
+	k := start(t)
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.timer(t, 2, "start", 0)
+	k.clock.Advance(12*time.Minute + 1400*time.Millisecond) // the fraction changes the end time below
+	feed, stop := k.hub.Subscribe()
+	defer stop()
+	k.runJobs(t)
+	k.waitForMessage(t, alert)
+	<-feed // the alert is recorded
+
+	k.timer(t, 2, "adjust", -60)
+	time.Sleep(1200 * time.Millisecond) // one check of the timers
+	if n := strings.Count(k.remote.telegram.messages(), alert); n != 1 {
+		t.Errorf("%d alerts after removing a minute, want 1", n)
+	}
+	k.timer(t, 2, "pause", 0)
+	k.clock.Advance(10 * time.Second)
+	k.timer(t, 2, "start", 0)
+	time.Sleep(1200 * time.Millisecond)
+	if n := strings.Count(k.remote.telegram.messages(), alert); n != 1 {
+		t.Errorf("%d alerts after a break, want 1", n)
+	}
+}
+
+func TestFailedAlertIsSentLater(t *testing.T) {
+	k := start(t)
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.timer(t, 2, "start", 0)
+	k.clock.Advance(12 * time.Minute)
+	k.remote.telegram.fail(partnerA, partnerB)
+	k.runJobs(t)
+	eventually(t, "the first attempt", func() bool {
+		_, refused := k.remote.telegram.progress()
+		return refused == 2
+	})
+	k.remote.telegram.fail() // everyone can be reached again
+	time.Sleep(1200 * time.Millisecond)
+	if sent := k.remote.telegram.messages(); sent != "" {
+		t.Errorf("tried again without a break: %s", sent)
+	}
+	k.clock.Advance(10 * time.Second)
+	k.waitForMessage(t, alert)
 }
 
 func TestBotTokenStaysOutOfTheLog(t *testing.T) {
