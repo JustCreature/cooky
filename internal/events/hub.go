@@ -50,6 +50,13 @@ func (h *Hub) Publish(eventType string) {
 	}
 }
 
+// Watched tells whether any screen is connected.
+func (h *Hub) Watched() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs) > 0
+}
+
 // Close ends all subscriptions, which lets open streams finish during shutdown.
 func (h *Hub) Close() {
 	h.mu.Lock()

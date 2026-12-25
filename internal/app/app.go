@@ -17,6 +17,7 @@ import (
 	"github.com/JustCreature/cooky/internal/photos"
 	"github.com/JustCreature/cooky/internal/repo"
 	"github.com/JustCreature/cooky/internal/service"
+	"github.com/JustCreature/cooky/internal/spotify"
 	"github.com/JustCreature/cooky/internal/telegram"
 	"github.com/JustCreature/cooky/internal/weather"
 	"github.com/JustCreature/cooky/internal/youtube"
@@ -78,6 +79,10 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
 		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)
+	music := service.NewMusic(&spotify.Client{
+		HTTP: client, AccountsURL: cfg.SpotifyAccountsURL, APIURL: cfg.SpotifyURL, ClientID: cfg.SpotifyClientID,
+		RedirectURL: spotify.CallbackURL(cfg.PublicURL), File: cfg.SpotifyFile(), Now: now,
+	}, hub)
 	assistant := service.NewAssistant(ai, quick, video, recipes, cooking, fridge, media, ctx.Done())
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
@@ -91,7 +96,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 			notify = chat.Notify
 		}
 	}
-	jobs = append(jobs, media.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
+	jobs = append(jobs, media.Run, music.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{
 		jobs:   jobs,
@@ -99,7 +104,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Hub: hub, Web: web,
 		}),
 	}, nil
 }

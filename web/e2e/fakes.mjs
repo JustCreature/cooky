@@ -42,8 +42,35 @@ async function answerAsGemini(req, res) {
   res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] } }] }));
 }
 
+const songs = ["Feeling Good", "Sinnerman"];
+const player = { playing: false, song: 0, volume: 40, speaker: "tv" };
+const speakers = () =>
+  [["tv", "Living Room TV"], ["ipad", "iPad"]].map(([id, name]) => ({
+    id, name, type: "TV", is_active: id === player.speaker, volume_percent: player.volume, supports_volume: true,
+  }));
+
+async function answerAsSpotify(req, res, { pathname, searchParams }) {
+  let raw = "";
+  for await (const chunk of req) raw += chunk;
+  const command = `${req.method} ${pathname.replace("/v1/me/player", "")}`;
+  if (command === "GET /devices") return res.end(JSON.stringify({ devices: speakers() }));
+  if (command === "GET ") {
+    const item = { name: songs[player.song], duration_ms: 200_000, artists: [{ name: "Nina Simone" }], album: { images: [] } };
+    const device = speakers().find(({ is_active }) => is_active);
+    return res.end(JSON.stringify({ is_playing: player.playing, progress_ms: 0, device, item }));
+  }
+  if (command === "PUT /play") player.playing = true;
+  if (command === "PUT /pause") player.playing = false;
+  if (command === "POST /next") player.song = 1;
+  if (command === "PUT /volume") player.volume = Number(searchParams.get("volume_percent"));
+  if (command === "PUT ") player.speaker = JSON.parse(raw).device_ids[0];
+  res.statusCode = 204;
+  res.end();
+}
+
 createServer((req, res) => {
-  const { pathname } = new URL(req.url, "http://fake");
+  const url = new URL(req.url, "http://fake");
+  const { pathname, searchParams } = url;
   if (pathname === "/health") {
     res.end("ok");
   } else if (pathname === "/v1/forecast") {
@@ -51,6 +78,14 @@ createServer((req, res) => {
   } else if (pathname.startsWith("/seed/")) {
     res.setHeader("Content-Type", "image/webp");
     res.end(pixel);
+  } else if (pathname === "/authorize") {
+    res.statusCode = 302;
+    res.setHeader("Location", `${searchParams.get("redirect_uri")}?code=good&state=${searchParams.get("state")}`);
+    res.end();
+  } else if (pathname === "/api/token") {
+    res.end(JSON.stringify({ access_token: "access", refresh_token: "refresh", expires_in: 3600 }));
+  } else if (pathname.startsWith("/v1/me/player")) {
+    answerAsSpotify(req, res, url);
   } else if (pathname === "/oembed") {
     res.end(JSON.stringify({ title: "Miso Ramen", author_name: "J-Kitchen" }));
   } else if (pathname === "/api/v2/product/4012345678901.json") {

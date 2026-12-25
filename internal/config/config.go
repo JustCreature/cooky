@@ -28,6 +28,12 @@ type Config struct {
 	YouTubeURL  string
 	YTImageURL  string // YouTube preview pictures
 
+	SpotifyAccountsURL string
+	SpotifyURL         string
+
+	PublicURL       string // address of the app in the browser
+	SpotifyClientID string
+
 	YTDLP string // command that downloads reels
 
 	GeminiKey        string
@@ -49,24 +55,28 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("ALLOWED_TELEGRAM_USER_IDS: %w", err)
 	}
 	return Config{
-		Addr:             env("ADDR", "127.0.0.1:8080"),
-		DataDir:          env("DATA_DIR", "./data"),
-		Zone:             zone,
-		Latitude:         env("LATITUDE", "52.52"),
-		Longitude:        env("LONGITUDE", "13.405"),
-		WeatherURL:       env("WEATHER_URL", "https://api.open-meteo.com"),
-		PhotosURL:        env("PHOTOS_URL", "https://picsum.photos"),
-		GeminiURL:        env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
-		GeminiKey:        env("GEMINI_API_KEY", ""),
-		GeminiModels:     parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
-		GeminiFastModels: parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
-		FactsURL:         env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
-		YouTubeURL:       env("YOUTUBE_URL", "https://www.youtube.com"),
-		YTImageURL:       env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
-		YTDLP:            env("YT_DLP", "yt-dlp"),
-		TelegramURL:      env("TELEGRAM_URL", "https://api.telegram.org"),
-		TelegramToken:    env("TELEGRAM_BOT_TOKEN", ""),
-		TelegramUserIDs:  users,
+		Addr:               env("ADDR", "127.0.0.1:8080"),
+		DataDir:            env("DATA_DIR", "./data"),
+		Zone:               zone,
+		Latitude:           env("LATITUDE", "52.52"),
+		Longitude:          env("LONGITUDE", "13.405"),
+		WeatherURL:         env("WEATHER_URL", "https://api.open-meteo.com"),
+		PhotosURL:          env("PHOTOS_URL", "https://picsum.photos"),
+		GeminiURL:          env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
+		GeminiKey:          env("GEMINI_API_KEY", ""),
+		GeminiModels:       parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
+		GeminiFastModels:   parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
+		FactsURL:           env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
+		YouTubeURL:         env("YOUTUBE_URL", "https://www.youtube.com"),
+		YTImageURL:         env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
+		YTDLP:              env("YT_DLP", "yt-dlp"),
+		SpotifyAccountsURL: env("SPOTIFY_ACCOUNTS_URL", "https://accounts.spotify.com"),
+		SpotifyURL:         env("SPOTIFY_URL", "https://api.spotify.com"),
+		PublicURL:          env("PUBLIC_URL", "http://127.0.0.1:8080"),
+		SpotifyClientID:    env("SPOTIFY_CLIENT_ID", ""),
+		TelegramURL:        env("TELEGRAM_URL", "https://api.telegram.org"),
+		TelegramToken:      env("TELEGRAM_BOT_TOKEN", ""),
+		TelegramUserIDs:    users,
 	}, nil
 }
 
@@ -84,6 +94,9 @@ func (c Config) UploadDir() string { return filepath.Join(c.DataDir, "uploads") 
 
 // MediaDir is where downloaded reels are stored.
 func (c Config) MediaDir() string { return filepath.Join(c.DataDir, "media") }
+
+// SpotifyFile holds the Spotify sign-in. It is secret and not part of the backups.
+func (c Config) SpotifyFile() string { return filepath.Join(c.DataDir, "spotify.json") }
 
 // parseList reads a comma-separated list. Spaces around entries and empty entries are ignored.
 func parseList(list string) []string {

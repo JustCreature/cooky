@@ -1,43 +1,118 @@
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { api, change, type Schemas, unwrap } from "../api/client";
+import { useData } from "../api/useData";
 import { useConnected } from "../api/useLive";
 import { color, narrowWidth, radius } from "../theme";
+import { Button } from "../ui/controls";
 import { Icon, type IconName } from "../ui/Icon";
+import { showError } from "../ui/toast";
+import { SpeakerSheet } from "./SpeakerSheet";
 
-/** Music strip. The controls stay disabled until Spotify is connected in Stage 3. */
+type Command = "play" | "pause" | "next" | "previous";
+
+/** Music strip. The server asks Spotify what plays; every screen only shows the answer. */
 export function TopBar() {
   const narrow = useWindowDimensions().width < narrowWidth;
-  const connected = useConnected();
+  const live = useConnected();
+  const [choosing, setChoosing] = useState(false);
+  const { data: music } = useData("music", () => unwrap(api.GET("/api/music")));
+  const connected = music?.connected ?? false;
+  const control = (command: Command) => () => {
+    change("music", api.POST("/api/music/control/{command}", { params: { path: { command } } })).catch(showError);
+  };
   return (
     <View role="banner" style={styles.bar}>
       <View style={styles.art}>
-        <Icon name="media" color={color.muted} />
+        {music?.artwork ? (
+          <Image source={{ uri: music.artwork }} style={StyleSheet.absoluteFill} />
+        ) : (
+          <Icon name="media" color={color.muted} />
+        )}
       </View>
       <View style={styles.track}>
-        <Text numberOfLines={1} style={styles.title}>Nothing playing</Text>
-        <Text numberOfLines={1} style={styles.subtitle}>Spotify is not connected</Text>
+        <Text numberOfLines={1} style={styles.title}>{music?.title ?? "Nothing playing"}</Text>
+        <Text numberOfLines={1} style={styles.subtitle}>{music ? describe(music) : ""}</Text>
       </View>
-      <Control icon="previous" label="Previous track" />
-      <Control icon="play" label="Play" />
-      <Control icon="next" label="Next track" />
-      {!narrow && (
-        <View style={styles.volume}>
-          <Icon name="volume" color={color.muted} size={18} />
-          <View style={styles.slider} />
-        </View>
+      {music?.configured && !connected ? (
+        <Button label="Connect Spotify" onPress={() => window.location.assign("/api/music/login")} />
+      ) : (
+        <>
+          <Control icon="previous" label="Previous track" disabled={!connected} onPress={control("previous")} />
+          <Control
+            icon={music?.playing ? "pause" : "play"}
+            label={music?.playing ? "Pause" : "Play"}
+            disabled={!connected}
+            onPress={control(music?.playing ? "pause" : "play")}
+          />
+          <Control icon="next" label="Next track" disabled={!connected} onPress={control("next")} />
+          {!narrow && <Volume value={music?.speaker.volume ?? 0} disabled={!connected || !music?.speaker.has_volume} />}
+          <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setChoosing(true)} />
+        </>
       )}
-      <Control icon="cast" label="Choose speaker" />
       <View role="status" style={styles.status}>
-        <View style={[styles.dot, { backgroundColor: connected ? color.green : color.red }]} />
-        <Text style={styles.subtitle}>{connected ? "Live" : "Offline"}</Text>
+        <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
+        <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>
       </View>
+      {choosing && <SpeakerSheet onClose={() => setChoosing(false)} />}
     </View>
   );
 }
 
-function Control({ icon, label }: { icon: IconName; label: string }) {
+function describe({ configured, connected, artist, speaker }: Schemas["Music"]): string {
+  if (!configured) return "Spotify is not set up";
+  if (!connected) return "Spotify is not connected";
+  return [artist, speaker.name].filter(Boolean).join(" · ") || "Choose a speaker to start";
+}
+
+/** Sends the volume when the finger rests, because Spotify limits the number of requests. */
+function Volume({ value, disabled }: { value: number; disabled: boolean }) {
+  const [moved, setMoved] = useState<number>(); // undefined unless someone is changing it
+  const timer = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const move = (percent: number) => {
+    setMoved(percent);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      change("music", api.PUT("/api/music/volume", { body: { percent } }))
+        .catch(showError)
+        .finally(() => setMoved((current) => (current === percent ? undefined : current)));
+    }, 300);
+  };
   return (
-    <Pressable role="button" aria-label={label} disabled style={styles.control}>
+    <View style={[styles.volume, disabled && styles.disabled]}>
+      <Icon name="volume" color={color.muted} size={18} />
+      <input
+        type="range"
+        aria-label="Volume"
+        min={0}
+        max={100}
+        value={moved ?? value}
+        disabled={disabled}
+        onChange={(event) => move(Number(event.target.value))}
+        style={{ flex: 1, minWidth: 0, height: 44, margin: 0, accentColor: color.accent }}
+      />
+    </View>
+  );
+}
+
+interface ControlProps {
+  icon: IconName;
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}
+
+function Control({ icon, label, disabled, onPress }: ControlProps) {
+  return (
+    <Pressable
+      role="button"
+      aria-label={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.control, (disabled || pressed) && styles.disabled]}
+    >
       <Icon name={icon} color={color.text} size={20} />
     </Pressable>
   );
@@ -58,6 +133,7 @@ const styles = StyleSheet.create({
   art: {
     width: 40,
     height: 40,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: color.control,
@@ -73,10 +149,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: color.control,
     borderRadius: radius.control,
-    opacity: 0.45,
   },
-  volume: { flexDirection: "row", alignItems: "center", gap: 8, width: 130, opacity: 0.45 },
-  slider: { flex: 1, height: 4, borderRadius: 2, backgroundColor: color.muted },
+  disabled: { opacity: 0.45 },
+  volume: { flexDirection: "row", alignItems: "center", gap: 8, width: 130 },
   status: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 62 },
   dot: { width: 8, height: 8, borderRadius: 4 },
 });

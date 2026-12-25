@@ -28,6 +28,7 @@ type Deps struct {
 	Uploads   *service.Uploads
 	Macros    *service.Macros
 	Media     *service.Media
+	Music     *service.Music
 	Hub       *events.Hub
 	Web       http.Handler // serves everything outside /api/
 }
@@ -69,6 +70,7 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	registerShopping(api, d.Fridge)
 	registerMacros(api, d.Macros)
 	registerMedia(api, d.Media, d.Assistant)
+	registerMusic(api, d.Music)
 	registerStream(api, d.Hub)
 	return api
 }

@@ -8,6 +8,7 @@ const paths = {
   media: "M9 18V6l11-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z",
   previous: "M6 5v14M19 5 9 12l10 7z",
   play: "M7 4l13 8-13 8z",
+  pause: "M8 5v14M16 5v14",
   next: "M18 5v14M5 5l10 7-10 7z",
   volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
   cast: "M4 6h16v10h-4M8 16H4V6M8 20l4-5 4 5z",
