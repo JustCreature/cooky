@@ -21,12 +21,15 @@ Rules:
 - 3 to 10 steps in cooking order. "title" is a short name such as "Simmer broth"; "text" has the full instructions with amounts.
 - "est_timer_sec" is the waiting or cooking time that deserves a kitchen timer, and 0 for steps such as chopping.
 - "est_total_sec" is the realistic total time including preparation.
-- Use g or ml where possible, pcs for countable items, and tbsp or tsp only for small amounts.`
+- Use g or ml where possible, pcs for countable items, and tbsp or tsp only for small amounts.
+- When an ingredient is one of the products listed as being in the kitchen, use exactly that product name.`
 
 	intentRules = `Classify a message that someone sent to their kitchen assistant.
 - "recipe": they want to cook or eat something. "text" is the wish, with every detail they mentioned.
 - "task": they want to remember or do a chore. "text" is the chore as a short instruction, such as "Take out the compost".
-- "other": anything else, including reports about finished shopping. "text" is empty.
+- "shopping": they report what they bought, ask to put things on the shopping list, or say that food is running out. "text" repeats the message.
+- "list": they ask what is on the shopping list. "text" is empty.
+- "other": anything else. "text" is empty.
 Keep the language of the message.`
 
 	chatRules = household + " You are the sous-chef during cooking. Hands are messy and time is short: " +
@@ -44,13 +47,14 @@ type Assistant struct {
 	quick    *gemini.Client
 	recipes  *Recipes
 	cooking  *Cooking
+	fridge   *Fridge
 	stopping <-chan struct{}
 }
 
 // NewAssistant returns an Assistant service. The quick client uses small models for
 // decisions that someone is waiting for. Closing the stopping channel ends recipes in progress.
-func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, stopping <-chan struct{}) *Assistant {
-	return &Assistant{gemini: g, quick: quick, recipes: recipes, cooking: cooking, stopping: stopping}
+func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, stopping <-chan struct{}) *Assistant {
+	return &Assistant{gemini: g, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, stopping: stopping}
 }
 
 // CreateRecipe writes a recipe for a wish such as "I want to cook ramen", stores it and
@@ -59,8 +63,12 @@ func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, s
 func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (domain.Recipe, error) {
 	ctx, cancel := detach(ctx, s.stopping)
 	defer cancel()
+	kitchen, err := s.kitchen(ctx)
+	if err != nil {
+		return domain.Recipe{}, err
+	}
 	var draft domain.RecipeDraft
-	if err := s.gemini.JSON(ctx, recipeRules, wish, recipeSchema(), &draft); err != nil {
+	if err := s.gemini.JSON(ctx, recipeRules+"\n\n"+kitchen, wish, recipeSchema(), &draft); err != nil {
 		return domain.Recipe{}, err
 	}
 	draft.SourceType, draft.SourceURL = source, ""
@@ -92,13 +100,10 @@ func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (doma
 // Understand finds out what a chat message asks for.
 func (s *Assistant) Understand(ctx context.Context, message string) (domain.Intent, error) {
 	var intent domain.Intent
-	err := s.quick.JSON(ctx, intentRules, message, map[string]any{
-		"type": "object", "required": []string{"kind", "text"},
-		"properties": map[string]any{
-			"kind": map[string]any{"type": "string", "enum": []string{domain.IntentRecipe, domain.IntentTask, domain.IntentOther}},
-			"text": map[string]any{"type": "string"},
-		},
-	}, &intent)
+	err := s.quick.JSON(ctx, intentRules, message, object(map[string]any{
+		"kind": choice(domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentOther),
+		"text": text(),
+	}, "kind", "text"), &intent)
 	return intent, err
 }
 
@@ -133,7 +138,12 @@ func (s *Assistant) situation(ctx context.Context, recipeID int64) (string, erro
 	if err != nil {
 		return "", err
 	}
+	kitchen, err := s.kitchen(ctx)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
+	b.WriteString(kitchen)
 	fmt.Fprintf(&b, "Recipe: %s (%d servings)\nIngredients:\n", recipe.Title, recipe.Servings)
 	for _, i := range recipe.Ingredients {
 		fmt.Fprintf(&b, "- %s %s\n", i.Name, i.Quantity())
@@ -159,21 +169,14 @@ func (s *Assistant) situation(ctx context.Context, recipeID int64) (string, erro
 }
 
 func recipeSchema() map[string]any {
-	text := map[string]any{"type": "string"}
 	integer := map[string]any{"type": "integer"}
-	object := func(properties map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": properties, "required": required}
-	}
-	list := func(items map[string]any) map[string]any { return map[string]any{"type": "array", "items": items} }
 	return object(map[string]any{
-		"title": text, "servings": integer, "est_total_sec": integer,
+		"title": text(), "servings": integer, "est_total_sec": integer,
 		"ingredients": list(object(map[string]any{
-			"name": text, "amount": map[string]any{"type": "number"},
-			"unit":           map[string]any{"type": "string", "enum": units},
-			"store_category": map[string]any{"type": "string", "enum": categories},
+			"name": text(), "amount": map[string]any{"type": "number"}, "unit": choice(units...), "store_category": choice(categories...),
 		}, "name", "amount", "unit", "store_category")),
 		"steps": list(object(map[string]any{
-			"title": text, "text": text, "est_timer_sec": integer,
+			"title": text(), "text": text(), "est_timer_sec": integer,
 		}, "title", "text", "est_timer_sec")),
 	}, "title", "servings", "est_total_sec", "ingredients", "steps")
 }

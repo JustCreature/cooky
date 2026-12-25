@@ -145,24 +145,17 @@ func (s *Scanner) lookUp(ctx context.Context, barcode string) (domain.ScanResult
 }
 
 func (s *Scanner) ask(ctx context.Context, rules, question string, photo ...gemini.Attachment) (domain.ScanResult, error) {
-	number, text := map[string]any{"type": "number"}, map[string]any{"type": "string"}
+	number := map[string]any{"type": "number"}
 	var answer struct {
 		domain.ProductDraft
 		Found bool `json:"found"`
 	}
-	err := s.gemini.JSON(ctx, rules, question, map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"found": map[string]any{"type": "boolean"}, "name": text, "barcode": text,
-			"category":     map[string]any{"type": "string", "enum": categories},
-			"default_unit": map[string]any{"type": "string", "enum": []string{"g", "ml", "pcs"}},
-			"kcal_100g":    number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number,
-		},
-		"required": []string{
-			"found", "name", "barcode", "category", "default_unit",
-			"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece",
-		},
-	}, &answer, photo...)
+	err := s.gemini.JSON(ctx, rules, question, object(map[string]any{
+		"found": map[string]any{"type": "boolean"}, "name": text(), "barcode": text(),
+		"category": choice(categories...), "default_unit": choice("g", "ml", "pcs"),
+		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number,
+	}, "found", "name", "barcode", "category", "default_unit",
+		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece"), &answer, photo...)
 	if err != nil {
 		return domain.ScanResult{}, err
 	}

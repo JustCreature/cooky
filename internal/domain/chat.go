@@ -14,13 +14,21 @@ type ChatMessage struct {
 
 // Intent kinds.
 const (
-	IntentRecipe = "recipe"
-	IntentTask   = "task"
-	IntentOther  = "other"
+	IntentRecipe   = "recipe"
+	IntentTask     = "task"
+	IntentShopping = "shopping" // something was bought, is needed or ran out
+	IntentList     = "list"     // what is on the shopping list?
+	IntentOther    = "other"
 )
 
 // Intent is what someone wants from a chat message.
 type Intent struct {
 	Kind string `json:"kind"`
 	Text string `json:"text"`
+}
+
+// ShoppingUpdate says what a chat message changed.
+type ShoppingUpdate struct {
+	Bought, Added, Stock []string
+	Left                 []string // still on the list, without the new items
 }

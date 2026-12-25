@@ -22,7 +22,8 @@ type geminiFake struct {
 	broken map[string]int // model name to HTTP status
 	asked  string
 	models []string
-	gate   chan struct{} // when set, answers wait until it is closed
+	script map[string]string // answers for requests that contain a text, before the general answer
+	gate   chan struct{}     // when set, answers wait until it is closed
 
 	waiting atomic.Int32 // requests at the gate
 }
@@ -30,7 +31,17 @@ type geminiFake struct {
 func (g *geminiFake) set(answer string, broken map[string]int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.answer, g.broken, g.models = answer, broken, nil
+	g.answer, g.broken, g.models, g.script = answer, broken, nil, nil
+}
+
+// when makes Gemini give this answer to requests that contain the text.
+func (g *geminiFake) when(part, answer string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.script == nil {
+		g.script = map[string]string{}
+	}
+	g.script[part] = answer
 }
 
 func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,8 +62,14 @@ func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":"no"}}`, status)
 		return
 	}
+	answer := g.answer
+	for part, scripted := range g.script {
+		if strings.Contains(g.asked, part) {
+			answer = scripted
+		}
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{
-		"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": g.answer}}},
+		"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": answer}}},
 	}}})
 }
 
@@ -142,6 +159,8 @@ func TestStoppingTheServerEndsRecipesInProgress(t *testing.T) {
 
 func TestAskKnowsTheRecipeAndTheCurrentStep(t *testing.T) {
 	k := start(t)
+	k.addProduct(t, product("Tofu", "have"))
+	k.addProduct(t, product("Miso", "out"))
 	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
 	k.cook(t, recipe)
 	k.timer(t, 1, "done", 0)
@@ -156,7 +175,7 @@ func TestAskKnowsTheRecipeAndTheCurrentStep(t *testing.T) {
 		t.Errorf("answer = %q", answer["text"])
 	}
 	prompt := call[map[string]string](t, k, http.MethodGet, path+"/prompt", nil)["text"]
-	for _, want := range []string{"Spicy Miso Ramen", "Ramen noodles 200 g", "Step 1 is done", "Step 2 is in progress"} {
+	for _, want := range []string{"Spicy Miso Ramen", "Ramen noodles 200 g", "Step 1 is done", "Step 2 is in progress", "In the kitchen: Tofu.", "Out of stock: Miso."} {
 		if !strings.Contains(k.remote.gemini.asked, want) {
 			t.Errorf("Gemini was not told %q", want)
 		}
