@@ -46,3 +46,54 @@ test("obeys after the wake word only", async ({ page, request }) => {
   await hear("Computer, next step!");
   await expect(finished).toBeVisible();
 });
+
+test("does not listen for the wake word during tap to talk", async ({ page }) => {
+  await page.addInitScript(() => {
+    const log: string[] = [];
+    class Recognition {
+      start() {
+        log.push("listen");
+      }
+      abort() {
+        if (log.at(-1) === "listen") log.push("stop");
+      }
+    }
+    Object.assign(window, { SpeechRecognition: Recognition, log });
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (wanted) => {
+      log.push("record");
+      return open(wanted);
+    };
+  });
+  const log = () => page.evaluate(() => (window as unknown as { log: string[] }).log.join(" "));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Voice control" }).click();
+  await page.getByRole("button", { name: "Always listen" }).click();
+  await expect.poll(log).toBe("listen");
+  await page.getByRole("button", { name: "Tap and talk" }).click();
+  await page.waitForTimeout(2000); // Chrome plays beeps into its pretend microphone, which starts slowly
+  expect(await log()).toBe("listen stop record");
+  await page.getByRole("button", { name: /tap when you are done/ }).click();
+  await expect(page.getByRole("status", { name: "Answer" })).toContainText("Add some water.");
+  await expect.poll(log, { timeout: 10_000 }).toBe("listen stop record listen"); // after the answer was spoken
+});
+
+test("turns off a microphone that is allowed after the dialog was closed", async ({ page }) => {
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (wanted) => {
+      const stream = await open(wanted);
+      await new Promise((resolve) => Object.assign(window, { allow: resolve, stream })); // someone thinks about the question
+      return stream;
+    };
+  });
+  const microphone = () => page.evaluate(() => (window as unknown as { stream?: MediaStream }).stream?.getTracks()[0]?.readyState);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Voice control" }).click();
+  await page.getByRole("button", { name: "Tap and talk" }).click();
+  await expect(page.getByRole("button", { name: "Starting…" })).toBeDisabled();
+  await expect.poll(microphone).toBe("live");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
+  await expect.poll(microphone).toBe("ended");
+});

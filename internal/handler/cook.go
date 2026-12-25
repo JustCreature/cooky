@@ -172,6 +172,7 @@ func registerCooking(api huma.API, svc *service.Cooking) {
 		Summary: "Start, pause, finish, reset or adjust a step timer", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *timerInput) (*struct{}, error) {
-		return nil, svc.ControlTimer(ctx, in.ID, in.Body.Action, in.Body.DeltaSec)
+		_, err := svc.ControlTimer(ctx, in.ID, in.Body.Action, in.Body.DeltaSec)
+		return nil, err
 	})
 }

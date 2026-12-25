@@ -130,17 +130,20 @@ func (s *Cooking) changed(err error) error {
 	return err
 }
 
-// ControlTimer applies one of the domain timer actions.
-func (s *Cooking) ControlTimer(ctx context.Context, timerID int64, action string, deltaSec int) error {
+// ControlTimer applies one of the domain timer actions and returns the timer as it is afterwards.
+func (s *Cooking) ControlTimer(ctx context.Context, timerID int64, action string, deltaSec int) (domain.Timer, error) {
 	now := s.now()
+	var changed domain.Timer
 	err := s.repo.UpdateTimer(ctx, timerID, now, func(t domain.Timer) (domain.Timer, error) {
-		return t.Apply(action, deltaSec, now)
+		var err error
+		changed, err = t.Apply(action, deltaSec, now)
+		return changed, err
 	})
 	if err != nil {
-		return err
+		return changed, err
 	}
 	s.hub.Publish(TopicCooking)
-	return nil
+	return changed, nil
 }
 
 // Finish ends the active session. Timers that were started but not stopped end now.

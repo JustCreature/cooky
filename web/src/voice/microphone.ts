@@ -84,10 +84,21 @@ export function listen(onSentence: (text: string) => void, onRefused: () => void
     active = false;
     onRefused();
   };
-  recognition.onend = () => {
-    if (active) timer = window.setTimeout(() => recognition.start(), 500);
+  const start = () => {
+    try {
+      recognition.start();
+    } catch {
+      startLater(); // the browser has not finished the last round yet
+    }
   };
-  recognition.start();
+  const startLater = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(start, 500);
+  };
+  recognition.onend = () => {
+    if (active) startLater();
+  };
+  start();
   return () => {
     active = false;
     window.clearTimeout(timer);
@@ -95,15 +106,36 @@ export function listen(onSentence: (text: string) => void, onRefused: () => void
   };
 }
 
+/** Safari only speaks after a tap made it speak. Answers come seconds later, so the first tap on the page says nothing aloud. */
+export function unlockSpeech(): () => void {
+  const unlock = () => window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
+  const options = { capture: true, once: true };
+  window.addEventListener("click", unlock, options);
+  return () => window.removeEventListener("click", unlock, options);
+}
+
+let speaking: SpeechSynthesisUtterance | undefined; // Safari never reports the end of a speech that nobody refers to
+
 /** Reads a text aloud and resolves when it is finished. */
 export function speak(text: string, language: string): Promise<void> {
   return new Promise((resolve) => {
-    if (!("speechSynthesis" in window) || text === "") return resolve();
+    const synthesis = window.speechSynthesis;
+    if (!synthesis || text === "") return resolve();
     const speech = new SpeechSynthesisUtterance(text);
+    const done = () => {
+      window.clearTimeout(timer);
+      if (speaking === speech) speaking = undefined;
+      resolve();
+    };
+    const timer = window.setTimeout(done, 2000 + text.length * 100); // some browsers forget to report the end
     speech.lang = language;
-    speech.onend = speech.onerror = () => resolve();
-    window.setTimeout(resolve, 2000 + text.length * 100); // some browsers forget to report the end
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(speech);
+    speech.onend = speech.onerror = done;
+    speaking = speech;
+    if (synthesis.speaking || synthesis.pending) {
+      synthesis.cancel();
+      window.setTimeout(() => synthesis.speak(speech), 0); // cancel can also stop what starts in the same moment
+    } else {
+      synthesis.speak(speech);
+    }
   });
 }
