@@ -102,6 +102,10 @@ test("logs the finished meal for both people and updates the fridge", async ({ p
 
   const grams = page.getByLabel("Grams of Ramen noodles");
   await expect(grams).toHaveValue("200");
+  await grams.fill("0");
+  await grams.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Tap ✕ if Ramen noodles was not used");
+  await expect(grams).toHaveValue("200");
   await grams.fill("400");
   await grams.press("Enter");
   await expect(page.getByText("Total 1400 kcal")).toBeVisible();
@@ -118,4 +122,31 @@ test("logs the finished meal for both people and updates the fridge", async ({ p
   await ranOut.getByRole("button", { name: "Done" }).click();
   await page.getByRole("tab", { name: "Macros" }).click();
   await expect(page.getByRole("group", { name: "Dinner" })).toContainText("840 kcal");
+});
+
+test("shows nutrition entered while cooking and asks about what was used in the end", async ({ page, request }) => {
+  const add = async (name: string, kcal: number, source: string) => {
+    const data = { name, source, category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: kcal, protein_100g: 0, fat_100g: 0, carbs_100g: 0 };
+    const { id } = (await (await request.post("/api/fridge/products", { data })).json()) as { id: number };
+    return { path: `/api/fridge/products/${id}`, id, data };
+  };
+  const noodles = await add("Ramen noodles", 0, "shopping"); // nobody has entered its nutrition yet
+  const tofu = await add("Tofu", 144, "manual");
+  const id = await addRecipe(request, "Miso Ramen");
+  await request.post("/api/cooking/start", { data: { recipe_id: id } });
+  await page.goto(`/#cook/${id}`);
+  await expect(page.getByText("No nutrition yet")).toBeVisible();
+  await request.put(noodles.path, { data: { ...noodles.data, kcal_100g: 350, source: "manual" } });
+  await expect(page.getByText("Total 700 kcal")).toBeVisible();
+
+  // Another screen changes the dish while this one is finishing it.
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByText("The dish has 700 kcal")).toBeVisible();
+  await request.delete(noodles.path);
+  await request.post("/api/cooking/used", { data: { product_id: tofu.id, amount: 100 } });
+  await expect(page.getByText("The dish has 844 kcal")).toBeVisible();
+  await page.getByRole("button", { name: "Finish without logging" }).click();
+  const ranOut = page.getByRole("dialog", { name: "Is anything low or out?" });
+  await expect(ranOut).toContainText("Tofu");
+  await expect(ranOut).not.toContainText("Ramen noodles");
 });

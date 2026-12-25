@@ -11,8 +11,10 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { dayKey } from "../../ui/time";
 import { showError } from "../../ui/toast";
-import { setStock, stocks } from "../fridge/products";
+import { type Product, setStock, stocks } from "../fridge/products";
 import { type Meal, meals } from "../macros/AddFoodSheet";
+import { formatDate } from "../macros/stats";
+import { mealOf } from "./meal";
 import { totalKcal } from "./UsedCard";
 
 interface FinishSheetProps {
@@ -23,33 +25,35 @@ interface FinishSheetProps {
 
 /** Ends the session, logs the meal for both people, and then asks what ran out. */
 export function FinishSheet({ session, estimate, onClose }: FinishSheetProps) {
-  const [finished, setFinished] = useState(false);
-  return finished ? (
-    <RanOut session={session} onClose={onClose} />
-  ) : (
-    <LogMeal session={session} estimate={estimate} onClose={onClose} onFinished={() => (session.used.length > 0 ? setFinished(true) : onClose())} />
-  );
-}
-
-function mealNow(): Meal {
-  const hour = new Date().getHours();
-  if (hour < 11) return "breakfast";
-  return hour < 16 ? "lunch" : "dinner";
+  const { data: products } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
+  const [usedIds, setUsedIds] = useState<number[]>(); // kept from the moment of finishing, because then the session is gone
+  const onFinished = () => {
+    const ids = session.used.flatMap(({ product_id }) => product_id ?? []);
+    // Products that were deleted while cooking have no stock to ask for.
+    if (products?.some(({ id }) => ids.includes(id))) setUsedIds(ids);
+    else onClose();
+  };
+  if (!usedIds) return <LogMeal session={session} estimate={estimate} onClose={onClose} onFinished={onFinished} />;
+  return <RanOut products={products?.filter(({ id }) => usedIds.includes(id)) ?? []} onClose={onClose} />;
 }
 
 function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
   const { data: people } = useData("macros", () => unwrap(api.GET("/api/household")));
-  const [meal, setMeal] = useState(mealNow);
+  const [chosen, setChosen] = useState<Meal>();
   const [mine, setMine] = useState(50);
   const [busy, setBusy] = useState(false);
-  const took = elapsed(session, useServerNow());
+  const now = useServerNow();
+  const took = elapsed(session, now);
+  const today = dayKey(new Date(now));
+  const { date, meal: usual } = mealOf(new Date(session.started_at), new Date(now));
+  const meal = chosen ?? usual;
   const total = totalKcal(session);
   const [me, partner] = [people?.[0]?.display_name ?? "You", people?.[1]?.display_name ?? "Wife"];
   const share = (percent: number) => `${percent}% (${Math.round((total * percent) / 100)} kcal)`;
 
   const finish = (log: boolean) => () => {
     setBusy(true);
-    const body = { outcome: "completed" as const, meal: log ? { date: dayKey(new Date()), meal, me_percent: mine } : undefined };
+    const body = { outcome: "completed" as const, meal: log ? { date, meal, me_percent: mine } : undefined };
     change("cooking", api.POST("/api/cooking/finish", { body }))
       .then(onFinished)
       .catch((error: unknown) => {
@@ -78,7 +82,8 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
             <Text style={styles.mine}>{`${me} ${share(mine)}`}</Text>
             <Text style={styles.text}>{`${partner} ${share(100 - mine)}`}</Text>
           </View>
-          <Pills label="Meal" options={meals} value={meal} onChange={setMeal} />
+          <Pills label="Meal" options={meals} value={meal} onChange={setChosen} />
+          {date !== today && <Text style={styles.text}>{`Goes into the diary of ${formatDate(date, { weekday: "long", month: "short", day: "numeric" })}`}</Text>}
         </>
       ) : (
         <Text style={styles.text}>To log this meal, first add the products you used.</Text>
@@ -91,12 +96,10 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
   );
 }
 
-function RanOut({ session, onClose }: { session: Session; onClose: () => void }) {
-  const { data: products } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
-  const used = products?.filter((product) => session.used.some(({ product_id }) => product_id === product.id));
+function RanOut({ products, onClose }: { products: Product[]; onClose: () => void }) {
   return (
     <Sheet title="Is anything low or out?" onClose={onClose}>
-      {used?.map((product) => (
+      {products.map((product) => (
         <View key={product.id} style={styles.row}>
           <Text style={[styles.text, styles.name]}>{product.name}</Text>
           <Pills label={`Stock of ${product.name}`} options={stocks} value={product.stock_status} onChange={(value) => setStock(product, value)} />

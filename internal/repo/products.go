@@ -120,7 +120,23 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {
 		return err
 	}
+	if err := refreshUsed(ctx, tx, id, d); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// refreshUsed recalculates what a product adds to the dish on the stove, because its nutrition is often entered after
+// cooking started. Finished sessions and the diary keep what was known at the time.
+func refreshUsed(ctx context.Context, tx *sql.Tx, id int64, d domain.ProductDraft) error {
+	perGram := d.In(1)
+	if _, err := tx.ExecContext(ctx, `UPDATE session_ingredients
+		SET kcal = grams_used * ?, protein = grams_used * ?, fat = grams_used * ?, carbs = grams_used * ?
+		WHERE product_id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`,
+		perGram.Kcal, perGram.Protein, perGram.Fat, perGram.Carbs, id); err != nil {
+		return fmt.Errorf("refresh used product: %w", err)
+	}
+	return nil
 }
 
 // SetStock changes how much of a product is left.

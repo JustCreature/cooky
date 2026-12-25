@@ -3,7 +3,9 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -62,6 +64,64 @@ func TestMealIsNotLoggedByAccident(t *testing.T) {
 	}
 }
 
+func TestNutritionEnteredWhileCooking(t *testing.T) {
+	k := start(t)
+	bought := product("Ramen noodles", "have")
+	bought["source"] = "shopping" // nobody has entered its nutrition yet
+	bought["kcal_100g"], bought["protein_100g"], bought["fat_100g"], bought["carbs_100g"] = 0, 0, 0, 0
+	noodles := k.addProduct(t, bought)
+	path := fmt.Sprintf("/api/fridge/products/%d", noodles.ID)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	k.cook(t, recipe)
+	used := k.active(t).Session.Used
+	if len(used) != 1 || used[0].Grams != 200 || used[0].Kcal != 0 {
+		t.Fatalf("used = %+v", used)
+	}
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/cooking/used/%d", used[0].ID), map[string]any{"grams": 250})
+
+	feed, stop := k.hub.Subscribe()
+	defer stop()
+	call[any](t, k, http.MethodPut, path, product("Ramen noodles", "have")) // 144 kcal, P 15
+	if used = k.active(t).Session.Used; used[0].Grams != 250 || used[0].Kcal != 360 || used[0].Protein != 37.5 {
+		t.Errorf("used after entering the nutrition = %+v", used)
+	}
+	var topics []string
+	for len(topics) < 2 {
+		select {
+		case event := <-feed:
+			topics = append(topics, event.Type)
+		case <-time.After(time.Second):
+			t.Fatalf("published %v, want fridge and cooking", topics)
+		}
+	}
+	if !slices.Contains(topics, "cooking") {
+		t.Errorf("published %v, the screens do not reload the dish", topics)
+	}
+
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{
+		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "me_percent": 100},
+	})
+	other := product("Ramen noodles", "have")
+	other["kcal_100g"] = 350
+	call[any](t, k, http.MethodPut, path, other)
+	if got := k.diary(t); got != "me dinner Spicy Miso Ramen 100% 360" {
+		t.Errorf("the diary changed later: %s", got)
+	}
+	var kcal float64
+	if err := k.conn.QueryRowContext(t.Context(), "SELECT sum(kcal) FROM session_ingredients").Scan(&kcal); err != nil || kcal != 360 {
+		t.Errorf("the finished session has %v kcal (%v), want 360", kcal, err)
+	}
+}
+
+func TestUsedAmountIsMoreThanNothing(t *testing.T) {
+	k, recipe := ramenKitchen(t)
+	k.cook(t, recipe)
+	path := fmt.Sprintf("/api/cooking/used/%d", k.active(t).Session.Used[0].ID)
+	if code, body := k.send(t, http.MethodPatch, path, map[string]any{"grams": 0}); code != 422 {
+		t.Errorf("0 g = %d %s, want 422", code, body)
+	}
+}
+
 func TestWhatCanWeCook(t *testing.T) {
 	k, recipe := ramenKitchen(t) // 25 minutes, but the noodles are low
 	fromFridge := func() bool {
@@ -83,4 +143,12 @@ func TestWhatCanWeCook(t *testing.T) {
 	k.remote.gemini.set(`{"kind":"ideas","text":"","max_minutes":20,"from_fridge":false}`, nil)
 	k.remote.telegram.receive(partnerA, "under 20 min?")
 	k.waitForMessage(t, "None of our recipes fits")
+
+	call[any](t, k, http.MethodPost, "/api/recipes", map[string]any{
+		"title": "Pancakes", "servings": 2, "est_total_sec": 0, "ingredients": []any{},
+		"steps": []map[string]any{{"title": "Bake", "text": "Bake until golden.", "est_timer_sec": 0}},
+	})
+	k.remote.gemini.set(`{"kind":"ideas","text":"","max_minutes":0,"from_fridge":false}`, nil)
+	k.remote.telegram.receive(partnerA, "any ideas?")
+	k.waitForMessage(t, "You could cook:\n• Pancakes\n• Spicy Miso Ramen, 25 min")
 }

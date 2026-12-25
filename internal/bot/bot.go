@@ -181,7 +181,10 @@ func (b *Bot) ideas(ctx context.Context, want domain.Intent) (string, error) {
 	var s strings.Builder
 	s.WriteString("You could cook:\n")
 	for _, r := range recipes[:min(len(recipes), 10)] {
-		fmt.Fprintf(&s, "• %s, %d min", r.Title, r.EstTotalSec/60)
+		s.WriteString("• " + r.Title)
+		if minutes := (r.EstTotalSec + 30) / 60; minutes > 0 { // recipes entered by hand may have no estimate
+			fmt.Fprintf(&s, ", %d min", minutes)
+		}
 		if r.FromFridge {
 			s.WriteString(" (everything is at home)")
 		}

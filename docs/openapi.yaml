@@ -96,9 +96,9 @@ components:
       additionalProperties: false
       properties:
         grams:
+          exclusiveMinimum: 0
           format: double
           maximum: 10000
-          minimum: 0
           type: number
       required:
         - grams
