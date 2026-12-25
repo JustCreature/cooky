@@ -9,7 +9,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const memoryColumns = "n.id, n.content_text, coalesce(n.event_date, '')"
+const memoryColumns = "n.id, n.content_text, coalesce(n.event_date, ''), coalesce(n.photo_path, '')"
 
 // Memories stores notes about the past and the story of each day.
 type Memories struct{ db *sql.DB }
@@ -17,7 +17,7 @@ type Memories struct{ db *sql.DB }
 // NewMemories returns a Memories repo.
 func NewMemories(db *sql.DB) *Memories { return &Memories{db: db} }
 
-func memoryFields(m *domain.Memory) []any { return []any{&m.ID, &m.Text, &m.EventDate} }
+func memoryFields(m *domain.Memory) []any { return []any{&m.ID, &m.Text, &m.EventDate, &m.Photo} }
 
 // List returns all memories, the latest events first and those without a date last.
 func (r *Memories) List(ctx context.Context) ([]domain.Memory, error) {
@@ -33,12 +33,18 @@ func (r *Memories) Create(ctx context.Context, m domain.Memory) (domain.Memory, 
 }
 
 func createMemory(ctx context.Context, db rowQuerier, m *domain.Memory) error {
-	err := db.QueryRowContext(ctx, "INSERT INTO memory_notes (content_text, event_date) VALUES (?, nullif(?, '')) RETURNING id",
-		m.Text, m.EventDate).Scan(&m.ID)
+	err := db.QueryRowContext(ctx, `INSERT INTO memory_notes (source_type, content_text, event_date, photo_path)
+		VALUES (iif(?3 = '', 'text', 'photo'), ?1, nullif(?2, ''), nullif(?3, '')) RETURNING id`, m.Text, m.EventDate, m.Photo).Scan(&m.ID)
 	if err != nil {
 		return fmt.Errorf("save memory: %w", err)
 	}
 	return nil
+}
+
+// Get returns one memory.
+func (r *Memories) Get(ctx context.Context, id int64) (domain.Memory, error) {
+	var m domain.Memory
+	return m, found(r.db.QueryRowContext(ctx, "SELECT "+memoryColumns+" FROM memory_notes n WHERE n.id = ?", id).Scan(memoryFields(&m)...))
 }
 
 // Delete removes a memory together with the days it was shown.

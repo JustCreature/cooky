@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { Image, StyleSheet, Text } from "react-native";
 
 import { api, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Note } from "../../ui/controls";
+import { pictureUrl } from "../fridge/products";
 import { formatDay, MemoriesSheet } from "./MemoriesSheet";
 
 export function MemoryCard({ day }: { day: string }) {
@@ -19,6 +20,7 @@ export function MemoryCard({ day }: { day: string }) {
       </CardHeader>
       {memory ? (
         <>
+          {memory.photo && <Image source={{ uri: pictureUrl(memory.photo) }} resizeMode="cover" style={styles.photo} />}
           <Text style={styles.story} numberOfLines={8}>{memory.story}</Text>
           {memory.event_date && <Text style={styles.date}>{formatDay(memory.event_date)}</Text>}
         </>
@@ -31,6 +33,7 @@ export function MemoryCard({ day }: { day: string }) {
 }
 
 const styles = StyleSheet.create({
+  photo: { width: "100%", height: 120, borderRadius: 10 },
   story: { color: color.text, fontSize: 17, lineHeight: 25 },
   date: { color: color.muted, fontSize: 14 },
 });
