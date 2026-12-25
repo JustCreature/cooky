@@ -103,8 +103,8 @@ func barcodeTaken(err error) error {
 	return err
 }
 
-// Update replaces everything people can enter about a product. Its nutrition is no longer unknown after that.
-func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft) error {
+// Update replaces everything people can enter about a product.
+func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, source string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -112,10 +112,9 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft) 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		source = CASE source WHEN 'shopping' THEN 'manual' ELSE source END, image_path = nullif(?, ''),
-		updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		source = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Image, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, source, d.Image, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {

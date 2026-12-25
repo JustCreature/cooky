@@ -93,7 +93,7 @@ func TestTakenBarcodeIsAConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := products.Update(t.Context(), id, draft); !errors.Is(err, domain.ErrConflict) {
+	if err := products.Update(t.Context(), id, draft, domain.SourceManual); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("update = %v, want a conflict", err)
 	}
 }

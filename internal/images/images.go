@@ -25,7 +25,10 @@ func Decode(data []byte) (image.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: this is not a JPEG, PNG or WebP picture", domain.ErrInvalid)
 	}
-	if size.Width*size.Height > maxPixels {
+	if size.Width <= 0 || size.Height <= 0 {
+		return nil, fmt.Errorf("%w: the picture is empty", domain.ErrInvalid)
+	}
+	if int64(size.Width)*int64(size.Height) > maxPixels { // int has 32 bits on a 32-bit Raspberry Pi OS
 		return nil, fmt.Errorf("%w: the picture is too large", domain.ErrInvalid)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))

@@ -30,7 +30,7 @@ type App struct {
 	jobs []func(context.Context)
 }
 
-// Run does the background work until ctx ends: timer alerts and the Telegram bot.
+// Run does the background work until ctx ends: timer alerts, the Telegram bot and cleaning up.
 func (a *App) Run(ctx context.Context) {
 	var running sync.WaitGroup
 	for _, job := range a.jobs {
@@ -45,7 +45,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	hub := events.NewHub()
 	client := &http.Client{Timeout: 10 * time.Second}
 
-	system := service.NewSystem(repo.NewSystem(db), cfg.BackupDir())
+	systemRepo := repo.NewSystem(db)
+	system := service.NewSystem(systemRepo, cfg.BackupDir())
 	home := service.NewHome(repo.NewHome(db), hub, cfg.Zone, now)
 	ambient := service.NewAmbient(
 		&weather.Client{HTTP: client, BaseURL: cfg.WeatherURL, Latitude: cfg.Latitude, Longitude: cfg.Longitude},
@@ -55,7 +56,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
 	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
-	uploads := service.NewUploads(cfg.UploadDir())
+	uploads := service.NewUploads(cfg.UploadDir(), systemRepo, now)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, hub)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
 
@@ -72,7 +73,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
 	var notify func(context.Context, string) error
-	var jobs []func(context.Context)
+	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge)
 		jobs = append(jobs, chat.Run)

@@ -112,85 +112,6 @@ components:
         - type
         - title
       type: object
-    CreateProductInputBody:
-      additionalProperties: false
-      properties:
-        barcode:
-          pattern: ^[0-9]{8,14}$
-          type: string
-        carbs_100g:
-          format: double
-          maximum: 100
-          minimum: 0
-          type: number
-        category:
-          enum:
-            - produce
-            - pantry
-            - dairy
-            - protein
-            - bakery
-            - frozen
-            - other
-          type: string
-        default_unit:
-          enum:
-            - g
-            - ml
-            - pcs
-          type: string
-        fat_100g:
-          format: double
-          maximum: 100
-          minimum: 0
-          type: number
-        grams_per_piece:
-          description: Required when default_unit is pcs
-          format: double
-          maximum: 10000
-          minimum: 0.1
-          type: number
-        image:
-          description: Name of an uploaded picture
-          pattern: ^[0-9a-f]{32}\.jpg$
-          type: string
-        kcal_100g:
-          format: double
-          maximum: 950
-          minimum: 0
-          type: number
-        name:
-          maxLength: 120
-          minLength: 1
-          type: string
-        protein_100g:
-          format: double
-          maximum: 100
-          minimum: 0
-          type: number
-        source:
-          default: manual
-          enum:
-            - manual
-            - "off"
-            - gemini
-          type: string
-        stock_status:
-          enum:
-            - have
-            - low
-            - out
-          type: string
-      required:
-        - name
-        - category
-        - stock_status
-        - default_unit
-        - kcal_100g
-        - protein_100g
-        - fat_100g
-        - carbs_100g
-      type: object
     ErrorDetail:
       additionalProperties: false
       properties:
@@ -458,6 +379,87 @@ components:
         - id
         - source
         - updated_at
+        - name
+        - category
+        - stock_status
+        - default_unit
+        - kcal_100g
+        - protein_100g
+        - fat_100g
+        - carbs_100g
+      type: object
+    ProductBody:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+        carbs_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        default_unit:
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+        fat_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        grams_per_piece:
+          description: Required when default_unit is pcs
+          format: double
+          maximum: 10000
+          minimum: 0.1
+          type: number
+        image:
+          description: Name of an uploaded picture
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
+        kcal_100g:
+          format: double
+          maximum: 950
+          minimum: 0
+          type: number
+        name:
+          maxLength: 120
+          minLength: 1
+          type: string
+        protein_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        source:
+          default: manual
+          description: Where the nutrition comes from; shopping means that it is not known yet
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - gemini
+          type: string
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+      required:
         - name
         - category
         - stock_status
@@ -1195,7 +1197,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateProductInputBody"
+              $ref: "#/components/schemas/ProductBody"
         required: true
       responses:
         "201":
@@ -1272,7 +1274,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ProductDraft"
+              $ref: "#/components/schemas/ProductBody"
         required: true
       responses:
         "204":
@@ -1346,7 +1348,7 @@ paths:
         - Fridge
   /api/fridge/scan:
     post:
-      description: Returns a suggestion and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
+      description: Returns a suggestion and saves no product. Uses Open Food Facts first and Gemini when that is not enough.
       operationId: scan-photo
       requestBody:
         content:

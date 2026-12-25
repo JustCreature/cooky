@@ -4,6 +4,7 @@ package foodfacts
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,9 +16,9 @@ import (
 )
 
 const (
-	imageHost = "images.openfoodfacts.org"
-	maxImage  = 5 << 20
-	fields    = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,product_quantity_unit"
+	domainName = "openfoodfacts.org" // pictures are on "images." or "static."
+	maxBytes   = 5 << 20
+	fields     = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,product_quantity_unit"
 )
 
 // Client looks up products.
@@ -112,18 +113,22 @@ func category(tags []string) string {
 
 // Picture downloads a product picture. Only addresses of Open Food Facts are accepted.
 func (c *Client) Picture(ctx context.Context, address string) ([]byte, error) {
-	target, err := url.Parse(address)
-	if err != nil {
-		return nil, fmt.Errorf("open food facts: %w", err)
-	}
+	return c.get(ctx, address)
+}
+
+// trusted refuses addresses that do not belong to Open Food Facts.
+func (c *Client) trusted(target *url.URL) error {
 	base, err := url.Parse(c.BaseURL)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if target.Host != base.Host && (target.Scheme != "https" || target.Host != imageHost) {
-		return nil, fmt.Errorf("open food facts: unexpected picture host %q", target.Host)
+	if target.Scheme == base.Scheme && target.Host == base.Host {
+		return nil
 	}
-	return c.get(ctx, address)
+	if target.Scheme == "https" && (target.Host == domainName || strings.HasSuffix(target.Host, "."+domainName)) {
+		return nil
+	}
+	return fmt.Errorf("unexpected host %q", target.Host)
 }
 
 func (c *Client) get(ctx context.Context, address string) ([]byte, error) {
@@ -131,8 +136,18 @@ func (c *Client) get(ctx context.Context, address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := c.trusted(req.URL); err != nil {
+		return nil, fmt.Errorf("open food facts: %w", err)
+	}
+	client := *c.HTTP // the original is shared with other services
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("too many redirects")
+		}
+		return c.trusted(next.URL)
+	}
 	req.Header.Set("User-Agent", "KitchenHub/1.0") // they block clients without a name
-	res, err := c.HTTP.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("open food facts: %w", err)
 	}
@@ -143,9 +158,12 @@ func (c *Client) get(ctx context.Context, address string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("open food facts: %s", res.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxImage))
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("open food facts: %w", err)
+	}
+	if len(data) > maxBytes {
+		return nil, fmt.Errorf("open food facts: answer is larger than %d bytes", maxBytes)
 	}
 	return data, nil
 }

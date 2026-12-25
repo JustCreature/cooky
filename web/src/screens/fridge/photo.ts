@@ -6,10 +6,15 @@ export function choosePhoto(): Promise<File | undefined> {
     // Web only: a native build needs the camera module of Expo here.
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = "image/*";
-    input.setAttribute("capture", "environment");
-    input.onchange = () => resolve(input.files?.[0]);
-    input.oncancel = () => resolve(undefined);
+    input.accept = "image/*"; // with "capture", the iPad would open the camera without offering the library
+    input.hidden = true;
+    const done = (file?: File) => {
+      input.remove();
+      resolve(file);
+    };
+    input.onchange = () => done(input.files?.[0]);
+    input.oncancel = () => done();
+    document.body.append(input); // Safari may throw away a detached input while the camera is open
     input.click();
   });
 }

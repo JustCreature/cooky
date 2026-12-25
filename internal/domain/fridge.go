@@ -50,6 +50,10 @@ type Product struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// HasNutrition reports whether the nutrition is known. Unlike in a draft, 0 kcal is then a fact, as for water:
+// someone has checked every product except those that came from the shopping list.
+func (p Product) HasNutrition() bool { return p.Source != "" && p.Source != SourceShopping }
+
 // ShoppingItem is something to buy.
 type ShoppingItem struct {
 	ID            int64  `json:"id"`

@@ -46,7 +46,7 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, source s
 }
 
 // UpdateProduct replaces the details of a product.
-func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft) error {
+func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, source string) error {
 	d, err := s.checked(ctx, d, id)
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err != nil {
 		return err
 	}
-	if err := s.changed(s.products.Update(ctx, id, d)); err != nil {
+	if err := s.changed(s.products.Update(ctx, id, d, source)); err != nil {
 		return err
 	}
 	if before.Image != d.Image {
