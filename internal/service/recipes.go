@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -27,6 +28,15 @@ func NewRecipes(r *repo.Recipes, products *repo.Products, hub *events.Hub) *Reci
 
 // List returns all recipes, newest first.
 func (s *Recipes) List(ctx context.Context) ([]domain.RecipeSummary, error) { return s.repo.List(ctx) }
+
+// Ideas returns the recipes that fit a time limit (0 means none) and, if asked, only need what is at home.
+func (s *Recipes) Ideas(ctx context.Context, maxMinutes int, fromFridge bool) ([]domain.RecipeSummary, error) {
+	all, err := s.repo.List(ctx)
+	return slices.DeleteFunc(all, func(r domain.RecipeSummary) bool {
+		tooLong := maxMinutes > 0 && (r.EstTotalSec == 0 || r.EstTotalSec > maxMinutes*60)
+		return tooLong || fromFridge && !r.FromFridge
+	}), err
+}
 
 // Get returns one complete recipe.
 func (s *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {

@@ -92,6 +92,17 @@ components:
         - role
         - text
       type: object
+    CorrectUsedInputBody:
+      additionalProperties: false
+      properties:
+        grams:
+          format: double
+          maximum: 10000
+          minimum: 0
+          type: number
+      required:
+        - grams
+      type: object
     CreateItemInputBody:
       additionalProperties: false
       properties:
@@ -216,6 +227,9 @@ components:
     FinishInputBody:
       additionalProperties: false
       properties:
+        meal:
+          $ref: "#/components/schemas/MealLog"
+          description: Also log the dish in the food diary
         outcome:
           enum:
             - completed
@@ -414,6 +428,30 @@ components:
         - protein
         - fat
         - carbs
+      type: object
+    MealLog:
+      additionalProperties: false
+      properties:
+        date:
+          format: date
+          type: string
+        me_percent:
+          description: The rest goes to the other person
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
+        meal:
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+      required:
+        - date
+        - meal
+        - me_percent
       type: object
     NewEntry:
       additionalProperties: false
@@ -793,6 +831,9 @@ components:
         est_total_sec:
           format: int64
           type: integer
+        from_fridge:
+          description: Every ingredient is at home
+          type: boolean
         has_nutrition:
           description: The fridge knows the calories of at least one ingredient, so a part of the dish can be logged
           type: boolean
@@ -841,6 +882,7 @@ components:
         - servings
         - est_total_sec
         - has_nutrition
+        - from_fridge
       type: object
     RecipeDraft:
       additionalProperties: false
@@ -892,6 +934,9 @@ components:
         est_total_sec:
           format: int64
           type: integer
+        from_fridge:
+          description: Every ingredient is at home
+          type: boolean
         has_nutrition:
           description: The fridge knows the calories of at least one ingredient, so a part of the dish can be logged
           type: boolean
@@ -922,6 +967,7 @@ components:
         - servings
         - est_total_sec
         - has_nutrition
+        - from_fridge
       type: object
     ScanResult:
       additionalProperties: false
@@ -968,6 +1014,11 @@ components:
           items:
             $ref: "#/components/schemas/Timer"
           type: array
+        used:
+          description: Fridge products that went into the dish
+          items:
+            $ref: "#/components/schemas/Used"
+          type: array
       required:
         - id
         - recipe_id
@@ -975,6 +1026,7 @@ components:
         - status
         - started_at
         - timers
+        - used
       type: object
     ShoppingItem:
       additionalProperties: false
@@ -1159,6 +1211,71 @@ components:
       required:
         - name
       type: object
+    UseInputBody:
+      additionalProperties: false
+      properties:
+        amount:
+          exclusiveMinimum: 0
+          format: double
+          maximum: 10000
+          type: number
+        product_id:
+          format: int64
+          type: integer
+        unit:
+          default: g
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+      required:
+        - product_id
+        - amount
+      type: object
+    Used:
+      additionalProperties: false
+      properties:
+        carbs:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        fat:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        grams:
+          format: double
+          type: number
+        id:
+          format: int64
+          type: integer
+        kcal:
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        name:
+          type: string
+        product_id:
+          format: int64
+          type: integer
+        protein:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+      required:
+        - id
+        - name
+        - grams
+        - kcal
+        - protein
+        - fat
+        - carbs
+      type: object
     Weather:
       additionalProperties: false
       properties:
@@ -1332,6 +1449,112 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: Start, pause, finish, reset or adjust a step timer
+      tags:
+        - Cooking
+  /api/cooking/used:
+    post:
+      operationId: use-product
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UseInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Record a product that goes into the dish
+      tags:
+        - Cooking
+  /api/cooking/used/{id}:
+    delete:
+      operationId: remove-used-product
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Remove a product that was not used
+      tags:
+        - Cooking
+    patch:
+      operationId: correct-used-product
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorrectUsedInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Correct how much of a product was used
       tags:
         - Cooking
   /api/events:

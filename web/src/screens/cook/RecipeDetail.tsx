@@ -3,7 +3,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
-import { finishCooking, startCooking, useCooking, useServerNow } from "../../cooking/CookingContext";
+import { abandonCooking, startCooking, useCooking, useServerNow } from "../../cooking/CookingContext";
 import { elapsed, formatSeconds, type Session } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color } from "../../theme";
@@ -12,13 +12,15 @@ import { Button, Card, CardHeader, Note } from "../../ui/controls";
 import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { AskDrawer } from "./AskDrawer";
+import { FinishSheet } from "./FinishSheet";
 import { StepCard } from "./StepCard";
+import { UsedCard } from "./UsedCard";
 
 type Recipe = Schemas["Recipe"];
 
 export function RecipeDetail({ id }: { id: number }) {
   const { data: recipe, error } = useData(
-    "recipes",
+    "recipes fridge",
     () => unwrap(api.GET("/api/recipes/{id}", { params: { path: { id } } })),
     id,
   );
@@ -42,9 +44,12 @@ export function RecipeDetail({ id }: { id: number }) {
         <FullRecipe recipe={recipe} />
       ) : (
         <View style={[styles.columns, roomy && styles.row]}>
-          <Card style={roomy ? styles.ingredients : undefined}>
-            <Ingredients recipe={recipe} />
-          </Card>
+          <View style={[styles.steps, roomy && styles.ingredients]}>
+            <Card>
+              <Ingredients recipe={recipe} />
+            </Card>
+            {session && <UsedCard session={session} />}
+          </View>
           <View style={[styles.steps, roomy && styles.fill]}>
             {recipe.steps.map((step) => (
               <StepCard key={step.step_num} step={step} timer={session?.timers.find((timer) => timer.step_num === step.step_num)} />
@@ -65,6 +70,7 @@ interface HeaderProps {
 
 function Header({ recipe, session, reading, onToggle }: HeaderProps) {
   const [asking, setAsking] = useState(false);
+  const [finishing, setFinishing] = useState<Session>();
   const params = { path: { id: recipe.id } };
   const [starting, run] = useBusy();
   const copy = async () => {
@@ -80,7 +86,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
     open("cook");
   };
   const abandon = () => {
-    if (window.confirm("Stop cooking without finishing?")) finishCooking("abandoned");
+    if (window.confirm("Stop cooking without finishing?")) abandonCooking();
   };
   return (
     <Card>
@@ -95,7 +101,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
       </View>
       <View style={styles.actions}>
         {session ? (
-          <Button label="Finish" kind="primary" onPress={() => finishCooking("completed")} />
+          <Button label="Finish" kind="primary" onPress={() => setFinishing(session)} />
         ) : (
           <Button label="Start cooking" kind="primary" disabled={starting} onPress={() => run(() => startCooking(recipe.id))} />
         )}
@@ -130,6 +136,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
         )}
       </View>
       <AskDrawer recipe={recipe} visible={asking} onClose={() => setAsking(false)} />
+      {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} onClose={() => setFinishing(undefined)} />}
     </Card>
   );
 }
@@ -155,7 +162,20 @@ function Ingredients({ recipe }: { recipe: Recipe }) {
           {item.amount > 0 && <Text style={styles.amount}>{`${item.amount} ${item.unit}`}</Text>}
         </View>
       ))}
+      <Nutrition recipe={recipe} />
     </>
+  );
+}
+
+function Nutrition({ recipe }: { recipe: Recipe }) {
+  const { kcal, protein, missing } = recipe.nutrition;
+  if (kcal === 0) return null;
+  const share = (value: number) => Math.round(value / recipe.servings);
+  return (
+    <Text style={styles.meta}>
+      {`${share(kcal)} kcal · ${share(protein)} g protein per serving`}
+      {missing.length > 0 && `, without ${missing.join(", ")}`}
+    </Text>
   );
 }
 
@@ -179,7 +199,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   columns: { gap: 12 },
   row: { flexDirection: "row", alignItems: "flex-start" },
-  ingredients: { width: 250 },
+  ingredients: { width: 270 },
   steps: { gap: 10 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 16 },
   title: { color: color.text, fontSize: 26, fontWeight: "700" },

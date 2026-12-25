@@ -19,6 +19,8 @@ const filters = {
   Planned: (recipe: Summary) => recipe.status === "planned",
   Cooked: (recipe: Summary) => recipe.status === "cooked",
   Favorites: (recipe: Summary) => recipe.is_favorite,
+  "Under 20m": (recipe: Summary) => recipe.est_total_sec > 0 && recipe.est_total_sec <= 1200,
+  "From fridge": (recipe: Summary) => recipe.from_fridge,
 };
 type Filter = keyof typeof filters;
 
@@ -42,7 +44,7 @@ export function CookScreen({ recipeId }: { recipeId?: number }) {
 
 function Library({ selected }: { selected?: number }) {
   const [filter, setFilter] = useState<Filter>("All");
-  const { data, error } = useData("recipes", () => unwrap(api.GET("/api/recipes")));
+  const { data, error } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
   const recipes = data?.filter(filters[filter]);
   const sidebar = selected !== undefined;
   return (

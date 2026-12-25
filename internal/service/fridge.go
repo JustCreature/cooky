@@ -31,6 +31,11 @@ func NewFridge(products *repo.Products, shopping *repo.Shopping, uploads *Upload
 // Products returns all products by name.
 func (s *Fridge) Products(ctx context.Context) ([]domain.Product, error) { return s.products.List(ctx) }
 
+// Product returns one product.
+func (s *Fridge) Product(ctx context.Context, id int64) (domain.Product, error) {
+	return s.products.Get(ctx, id)
+}
+
 // AddProduct stores a new product.
 func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, source string) (domain.Product, error) {
 	d, err := s.checked(ctx, d, 0)

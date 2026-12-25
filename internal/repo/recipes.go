@@ -10,11 +10,15 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// The last column is true when an ingredient adds calories that the fridge knows. Same rules as nutrition() in the service.
+// The last two columns are true when an ingredient adds calories that the fridge knows (the same rules as nutrition()
+// in the service), and when every ingredient with an amount is at home. "To taste" lines do not count.
 const summaryColumns = `id, title, status, is_favorite, servings, est_total_sec, last_actual_sec,
 	EXISTS (SELECT 1 FROM recipe_ingredients i JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND p.source <> 'shopping' AND p.kcal_100g > 0
-		AND (i.unit <> 'pcs' OR p.grams_per_piece IS NOT NULL))`
+		AND (i.unit <> 'pcs' OR p.grams_per_piece IS NOT NULL)),
+	EXISTS (SELECT 1 FROM recipe_ingredients i WHERE i.recipe_id = recipes.id AND i.amount > 0)
+	AND NOT EXISTS (SELECT 1 FROM recipe_ingredients i LEFT JOIN fridge_products p ON p.id = i.product_id
+		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND coalesce(p.stock_status, 'out') <> 'have')`
 
 // Recipes stores recipes and their ingredients.
 type Recipes struct{ db *sql.DB }
@@ -23,7 +27,9 @@ type Recipes struct{ db *sql.DB }
 func NewRecipes(db *sql.DB) *Recipes { return &Recipes{db: db} }
 
 func summaryFields(r *domain.RecipeSummary) []any {
-	return []any{&r.ID, &r.Title, &r.Status, &r.IsFavorite, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition}
+	return []any{
+		&r.ID, &r.Title, &r.Status, &r.IsFavorite, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition, &r.FromFridge,
+	}
 }
 
 // List returns all recipes, newest first.

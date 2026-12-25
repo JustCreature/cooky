@@ -18,6 +18,7 @@ const (
 	IntentTask     = "task"
 	IntentShopping = "shopping" // something was bought, is needed or ran out
 	IntentList     = "list"     // what is on the shopping list?
+	IntentIdeas    = "ideas"    // which of our recipes fit?
 	IntentOther    = "other"
 )
 
@@ -25,6 +26,10 @@ const (
 type Intent struct {
 	Kind string `json:"kind"`
 	Text string `json:"text"`
+
+	// For IntentIdeas.
+	MaxMinutes int  `json:"max_minutes"` // 0 means no limit
+	FromFridge bool `json:"from_fridge"`
 }
 
 // ShoppingUpdate says what a chat message changed.
