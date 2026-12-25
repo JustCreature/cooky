@@ -36,6 +36,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that
+  something does.
 - When a fake server answers 404, log the requested path before theorising: the `genai` SDK calls `/v1/`, not `/v1beta/`.
 - Gemini models are often overloaded (503/429) or take 20-40 s. Always go through `internal/gemini`, which falls back.
   Use the fast models when someone is waiting, also for photos: reading a label took 1.5 s instead of over 60 s.

@@ -11,7 +11,7 @@ make laptop-stop     # stops and removes the service, keeps the data
 launchd starts the app when you log in and restarts it after a crash. The log is in `data/service.log`.
 The Mac stays awake while it is plugged in and **the lid is open**. With a closed lid it sleeps, and the iPad shows *Offline*.
 
-The service uses port 8080 and `./data`. For development next to it, run
+The service uses `ADDR` from `.env` (port 8080 by default) and `./data`. For development next to it, run
 `ADDR=127.0.0.1:8081 DATA_DIR=./data-dev ./bin/cooky`.
 
 Reels need `yt-dlp`: `brew install yt-dlp`. Instagram changes often, so upgrade it when downloads start to fail.

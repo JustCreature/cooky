@@ -77,7 +77,7 @@ backup: build ## Snapshot the database into data/backups
 	@$(LOAD_ENV); ./bin/cooky backup
 
 serve-https: ## Publish the local server to your tailnet over HTTPS
-	tailscale serve --bg http://127.0.0.1:8080
+	@$(LOAD_ENV); tailscale serve --bg "http://$${ADDR:-127.0.0.1:8080}"
 
 laptop-start: build ## Keep the app running on this Mac, also after a restart; run it again to update
 	./deploy/laptop.sh start
