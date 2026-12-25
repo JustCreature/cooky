@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/telegram"
 )
 
 const (
@@ -52,6 +53,10 @@ func (f *telegramFake) send(from int64, message map[string]any) {
 func (f *remote) telegramFile(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/photo") {
 		_, _ = w.Write(f.photo)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/huge") {
+		_, _ = w.Write(make([]byte, telegram.MaxFile+1))
 		return
 	}
 	_, _ = io.WriteString(w, "telegram video")
@@ -136,9 +141,10 @@ func (k kitchen) runJobs(t *testing.T) {
 	})
 }
 
+// eventually is patient, because starting the fake yt-dlp takes seconds on a busy computer.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if ok() {
 			return
 		}

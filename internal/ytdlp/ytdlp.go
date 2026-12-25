@@ -42,7 +42,7 @@ func (c *Client) Download(ctx context.Context, link, dir string) (Video, error) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	//nolint:gosec // the command comes from our configuration, and "--" keeps the link from being read as an option
-	cmd := exec.CommandContext(ctx, c.Command, "--no-playlist", "--no-progress", "--max-filesize", maxSize,
+	cmd := exec.CommandContext(ctx, c.Command, "--no-config", "--no-playlist", "--no-progress", "--max-filesize", maxSize,
 		"--format", "best[ext=mp4]/mp4", "--write-thumbnail", "--write-info-json",
 		"--output", filepath.Join(dir, "video.%(ext)s"), "--", link)
 	var problems bytes.Buffer

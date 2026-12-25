@@ -23,6 +23,8 @@ const (
 	MaxFile = 20 << 20
 )
 
+var errTooLarge = fmt.Errorf("%w: Telegram bots can only receive files up to 20 MB", domain.ErrInvalid)
+
 // Update is one incoming event.
 type Update struct {
 	ID      int64    `json:"update_id"`
@@ -96,10 +98,10 @@ func (c *Client) Send(ctx context.Context, chatID int64, text string) error {
 	return c.call(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text}, nil)
 }
 
-// Download opens a file. The caller closes it.
+// Download opens a file. The caller closes it. Reading fails when the file turns out to be larger than MaxFile.
 func (c *Client) Download(ctx context.Context, file File) (io.ReadCloser, error) {
 	if file.Size > MaxFile {
-		return nil, fmt.Errorf("%w: Telegram bots can only receive files up to 20 MB", domain.ErrInvalid)
+		return nil, errTooLarge
 	}
 	var found struct {
 		Path string `json:"file_path"`
@@ -119,7 +121,21 @@ func (c *Client) Download(ctx context.Context, file File) (io.ReadCloser, error)
 		_ = res.Body.Close()
 		return nil, fmt.Errorf("telegram file: %s", res.Status)
 	}
-	return res.Body, nil
+	return &limitedFile{ReadCloser: res.Body, left: MaxFile}, nil
+}
+
+// limitedFile fails where io.LimitReader would end, so that nobody mistakes a part for the whole file.
+type limitedFile struct {
+	io.ReadCloser
+	left int64
+}
+
+func (f *limitedFile) Read(p []byte) (int, error) {
+	n, err := f.ReadCloser.Read(p)
+	if f.left -= int64(n); f.left < 0 {
+		return n, errTooLarge
+	}
+	return n, err
 }
 
 // withoutURL removes the address from an error, because it contains the bot token.

@@ -127,7 +127,7 @@ function Actions({ drop }: { drop: Drop }) {
   return (
     <>
       <View style={styles.actions}>
-        <Button label={busy ? "Watching…" : "Turn into recipe"} name="Turn into recipe" icon="sparkles" kind="primary" disabled={busy} onPress={cook} />
+        <Button label={busy ? "Watching…" : "Turn into recipe"} name="Turn into recipe" icon="sparkles" kind="primary" disabled={busy || drop.download === "queued"} onPress={cook} />
         {url && <Button label="Open original" onPress={() => window.open(url, "_blank", "noopener")} />}
         <Button label="Delete" name="Delete video" kind="danger" onPress={remove} />
       </View>

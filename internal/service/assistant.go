@@ -79,6 +79,9 @@ func (s *Assistant) RecipeFromMedia(ctx context.Context, id int64) (domain.Recip
 	if err != nil {
 		return domain.Recipe{}, err
 	}
+	if drop.Download == domain.DownloadQueued { // a chat message instead of the video would lead to an invented recipe
+		return domain.Recipe{}, fmt.Errorf("%w: wait until the reel has finished downloading", domain.ErrConflict)
+	}
 	var video []gemini.Attachment
 	switch {
 	case drop.Platform == domain.PlatformYouTube:

@@ -21,7 +21,8 @@ export function ReelPlayer({ drop }: { drop: Drop }) {
   if (!drop.has_video) return <NotPlayable drop={drop} />;
   const skip = (seconds: number) => {
     const player = video.current;
-    if (player) player.currentTime = Math.min(Math.max(0, player.currentTime + seconds), player.duration || 0);
+    // The duration is NaN until the metadata has arrived. The browser keeps the position until then.
+    if (player) player.currentTime = Math.min(Math.max(0, player.currentTime + seconds), player.duration || Infinity);
   };
   const toggle = () => {
     const player = video.current;

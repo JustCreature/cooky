@@ -136,39 +136,38 @@ func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 	}
 }
 
+// handle runs explicit commands before it looks for links, so "/task check https://..." stays a task.
+// Only what is left goes to Gemini. New commands belong into the first switch.
 func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
-	if m.Video != nil || len(m.Photo) > 0 {
+	command, text := splitCommand(m.Text)
+	switch {
+	case m.Video != nil || len(m.Photo) > 0:
 		return b.receive(ctx, m)
+	case command == "/cook" && text != "":
+		return b.cook(ctx, m, text)
+	case command == "/task" && text != "":
+		return b.addTask(ctx, text)
+	case command == "/list":
+		return b.shoppingList(ctx)
+	case command != "" || text == "":
+		return help, nil
 	}
-	if link, rest := service.FindLink(m.Text); link != "" {
+	if link, rest := service.FindLink(text); link != "" {
 		drop, err := b.media.AddLink(ctx, link, rest, m.From.FirstName)
 		if err != nil {
 			return "", err
 		}
 		return drop.Title + " is on the Media tab.", nil
 	}
-	intent, err := b.understand(ctx, m.Text)
+	intent, err := b.assistant.Understand(ctx, text)
 	if err != nil {
 		return "", err
 	}
 	switch intent.Kind {
 	case domain.IntentTask:
-		task, err := b.home.Add(ctx, domain.HomeItem{Type: domain.ItemTask, Title: intent.Text})
-		if err != nil {
-			return "", err
-		}
-		return "Added to the kitchen tasks: " + task.Title, nil
+		return b.addTask(ctx, intent.Text)
 	case domain.IntentRecipe:
-		b.send(ctx, m.Chat.ID, "Writing the recipe, this can take a minute…")
-		recipe, err := b.assistant.CreateRecipe(ctx, intent.Text, "telegram")
-		if err != nil {
-			return "", err
-		}
-		list, err := b.fridge.ShoppingList(ctx)
-		if err != nil {
-			return "", err
-		}
-		return describe(recipe, list), nil
+		return b.cook(ctx, m, intent.Text)
 	case domain.IntentShopping:
 		update, err := b.assistant.UpdateShopping(ctx, m.Text)
 		if err != nil {
@@ -182,6 +181,39 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 	default:
 		return help, nil
 	}
+}
+
+func (b *Bot) addTask(ctx context.Context, title string) (string, error) {
+	task, err := b.home.Add(ctx, domain.HomeItem{Type: domain.ItemTask, Title: title})
+	if err != nil {
+		return "", err
+	}
+	return "Added to the kitchen tasks: " + task.Title, nil
+}
+
+// cook writes a recipe for a wish, or for the video that the wish links to.
+func (b *Bot) cook(ctx context.Context, m telegram.Message, wish string) (string, error) {
+	write := func() (domain.Recipe, error) { return b.assistant.CreateRecipe(ctx, wish, "telegram") }
+	if link, rest := service.FindLink(wish); link != "" { // Gemini cannot open links in a text
+		drop, err := b.media.AddLink(ctx, link, rest, m.From.FirstName)
+		if err != nil {
+			return "", err
+		}
+		if drop.Download != domain.DownloadNone {
+			return drop.Title + " is on the Media tab. Turn it into a recipe there when it has been downloaded.", nil
+		}
+		write = func() (domain.Recipe, error) { return b.assistant.RecipeFromMedia(ctx, drop.ID) }
+	}
+	b.send(ctx, m.Chat.ID, "Writing the recipe, this can take a minute…")
+	recipe, err := write()
+	if err != nil {
+		return "", err
+	}
+	list, err := b.fridge.ShoppingList(ctx)
+	if err != nil {
+		return "", err
+	}
+	return describe(recipe, list), nil
 }
 
 // receive saves a video, or a screenshot with the caption of a reel.
@@ -198,7 +230,7 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 			return "", err
 		}
 		defer func() { _ = file.Close() }()
-		video = io.LimitReader(file, telegram.MaxFile)
+		video = file
 		if m.Video.Thumbnail != nil {
 			thumbnail = *m.Video.Thumbnail
 		}
@@ -211,7 +243,7 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 			return "", err
 		}
 		defer func() { _ = file.Close() }()
-		if picture, err = io.ReadAll(io.LimitReader(file, telegram.MaxFile)); err != nil {
+		if picture, err = io.ReadAll(file); err != nil {
 			return "", fmt.Errorf("read picture: %w", err)
 		}
 	}
@@ -277,23 +309,6 @@ func summary(u domain.ShoppingUpdate) string {
 	}
 	add("Still needed: ", u.Left)
 	return strings.Join(lines, "\n")
-}
-
-// understand handles commands itself and lets Gemini interpret everything else.
-func (b *Bot) understand(ctx context.Context, text string) (domain.Intent, error) {
-	command, rest := splitCommand(text)
-	switch {
-	case command == "/cook" && rest != "":
-		return domain.Intent{Kind: domain.IntentRecipe, Text: rest}, nil
-	case command == "/task" && rest != "":
-		return domain.Intent{Kind: domain.IntentTask, Text: rest}, nil
-	case command == "/list":
-		return domain.Intent{Kind: domain.IntentList}, nil
-	case command != "" || rest == "":
-		return domain.Intent{Kind: domain.IntentOther}, nil
-	default:
-		return b.assistant.Understand(ctx, rest)
-	}
 }
 
 // splitCommand separates a command such as "/cook" or "/cook@OurBot" from the text after it.
