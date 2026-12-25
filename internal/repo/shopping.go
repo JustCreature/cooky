@@ -60,9 +60,11 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 		} else if _, err := tx.ExecContext(ctx, setStock, domain.StockHave, *p.ProductID); err != nil {
 			return fmt.Errorf("restock product: %w", err)
 		}
-		if err := mustAffect(tx.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 1, product_id = ? WHERE id = ?",
-			*p.ProductID, p.ItemID)); err != nil {
-			return err
+		for _, item := range p.ItemIDs {
+			if err := mustAffect(tx.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 1, product_id = ? WHERE id = ?",
+				*p.ProductID, item)); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

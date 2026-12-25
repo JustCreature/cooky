@@ -26,7 +26,7 @@ export const categories: readonly { value: Category; label: string; emoji: strin
 export const emojiOf = (category: Category) => categories.find(({ value }) => value === category)?.emoji ?? "🧺";
 
 /** Bought from the shopping list, and nobody has entered its nutrition yet. */
-export const lacksNutrition = (p: Draft) => p.kcal_100g + p.protein_100g + p.fat_100g + p.carbs_100g === 0;
+export const lacksNutrition = (p: Product) => p.source === "shopping";
 
 export function setStock(product: Product, stock_status: Stock) {
   const params = { path: { id: product.id } };

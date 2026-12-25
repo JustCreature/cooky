@@ -16,6 +16,9 @@ test("adds a product, filters it and runs out of it", async ({ page }) => {
   await form.getByLabel("Protein", { exact: true }).last().fill("12,6");
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByRole("alert")).toContainText("how much one piece weighs");
+  await form.getByLabel("Grams per piece").fill("60g");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("alert")).toContainText("Grams per piece: “60g” is not a number");
   await form.getByLabel("Grams per piece").fill("60");
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(form).toBeHidden();

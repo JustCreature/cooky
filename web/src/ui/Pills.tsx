@@ -4,6 +4,7 @@ import { color } from "../theme";
 
 interface PillsProps<T extends string> {
   label: string;
+  /** A tint is a colour like #22c55e. */
   options: readonly { value: T; label: string; tint?: string }[];
   value: T | undefined;
   onChange: (value: T) => void;
@@ -23,7 +24,8 @@ export function Pills<T extends string>({ label, options, value, onChange }: Pil
             aria-label={option.label}
             aria-checked={selected}
             onPress={() => onChange(option.value)}
-            style={[styles.pill, selected && { borderColor: tint, backgroundColor: color.accentSoft }]}
+            // 29 is an opacity of 16 %, like color.accentSoft.
+            style={[styles.pill, selected && { borderColor: tint, backgroundColor: `${tint}29` }]}
           >
             <Text style={[styles.text, selected && { color: tint }]}>{option.label}</Text>
           </Pressable>

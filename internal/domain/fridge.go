@@ -49,9 +49,9 @@ type ShoppingItem struct {
 	IsBought      bool   `json:"is_bought"`
 }
 
-// Purchase says which product a bought item restocks. Without ProductID a new product is created.
+// Purchase says which product bought items restock. Without ProductID a new product is created.
 type Purchase struct {
-	ItemID    int64
+	ItemIDs   []int64 // several when, for example, two recipes need eggs
 	ProductID *int64
 	Product   ProductDraft
 }

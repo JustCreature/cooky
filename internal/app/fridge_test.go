@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/repo"
+	"github.com/JustCreature/cooky/internal/service"
 )
 
 func product(name, stock string) map[string]any {
@@ -131,6 +133,10 @@ func TestBuyingSomethingNewCreatesAProduct(t *testing.T) {
 	if id := got.Ingredients[1].ProductID; id == nil || *id != products[0].ID {
 		t.Errorf("the recipe does not know the new product: %+v", got.Ingredients)
 	}
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", products[0].ID), product("Eggs", "have"))
+	if p := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[0]; p.Source != "manual" {
+		t.Errorf("source after entering the nutrition = %q, want manual", p.Source)
+	}
 
 	call[any](t, k, http.MethodPost, "/api/shopping/clear-bought", nil)
 	if list := k.shopping(t); len(list) != 1 || list[0].Name != "Foil" {
@@ -139,5 +145,47 @@ func TestBuyingSomethingNewCreatesAProduct(t *testing.T) {
 	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/shopping/%d", k.shopping(t)[0].ID), nil)
 	if code, _ := k.send(t, http.MethodPatch, "/api/shopping/99", map[string]any{"is_bought": true}); code != 404 {
 		t.Errorf("unknown item = %d, want 404", code)
+	}
+}
+
+func TestRenamingAProductConnectsWhatWaitedForIt(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, product("Eier", "out"))
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	call[any](t, k, http.MethodPost, "/api/shopping", map[string]any{"name": "Eggs"})
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", eggs.ID), product("eggs", "out"))
+
+	recipe = call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
+	if id := recipe.Ingredients[1].ProductID; id == nil || *id != eggs.ID {
+		t.Errorf("the recipe does not know the product: %+v", recipe.Ingredients)
+	}
+	if id := k.shopping(t)[0].ProductID; id == nil || *id != eggs.ID {
+		t.Errorf("the shopping list does not know the product: %+v", k.shopping(t))
+	}
+}
+
+// Several items are only bought at once from the chat, so this test calls the service.
+func TestBuyingTheSameNewThingTwice(t *testing.T) {
+	k := start(t)
+	fridge := service.NewFridge(repo.NewProducts(k.conn), repo.NewShopping(k.conn), k.hub)
+	for _, item := range []domain.ShoppingItem{{Name: "Eggs", Quantity: "2 pcs"}, {Name: "eggs", Quantity: "4 pcs"}, {Name: "Miso"}} {
+		if err := fridge.AddToList(t.Context(), item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []int64
+	for _, i := range k.shopping(t) {
+		ids = append(ids, i.ID)
+	}
+	if err := fridge.Buy(t.Context(), ids...); err != nil {
+		t.Fatal(err)
+	}
+	if got := k.stock(t); got != "Eggs have, Miso have" {
+		t.Errorf("stock = %q", got)
+	}
+	for _, i := range k.shopping(t) {
+		if !i.IsBought || i.ProductID == nil {
+			t.Errorf("item = %+v, want it bought and connected", i)
+		}
 	}
 }
