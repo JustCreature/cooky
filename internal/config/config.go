@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // the Raspberry Pi image may not ship time zones
@@ -19,12 +20,17 @@ type Config struct {
 	Longitude string
 
 	// Third-party addresses, replaced by fakes in tests.
-	WeatherURL string
-	PhotosURL  string
-	GeminiURL  string
+	WeatherURL  string
+	PhotosURL   string
+	GeminiURL   string
+	TelegramURL string
 
-	GeminiKey    string
-	GeminiModels []string // tried in order
+	GeminiKey        string
+	GeminiModels     []string // write recipes and answer questions, tried in order
+	GeminiFastModels []string // understand short messages, tried in order
+
+	TelegramToken   string
+	TelegramUserIDs []int64 // the only people the bot talks to
 }
 
 // Load reads the environment and falls back to local development defaults.
@@ -33,17 +39,25 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("TIMEZONE: %w", err)
 	}
+	users, err := parseIDs(env("ALLOWED_TELEGRAM_USER_IDS", ""))
+	if err != nil {
+		return Config{}, fmt.Errorf("ALLOWED_TELEGRAM_USER_IDS: %w", err)
+	}
 	return Config{
-		Addr:         env("ADDR", "127.0.0.1:8080"),
-		DataDir:      env("DATA_DIR", "./data"),
-		Zone:         zone,
-		Latitude:     env("LATITUDE", "52.52"),
-		Longitude:    env("LONGITUDE", "13.405"),
-		WeatherURL:   env("WEATHER_URL", "https://api.open-meteo.com"),
-		PhotosURL:    env("PHOTOS_URL", "https://picsum.photos"),
-		GeminiURL:    env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
-		GeminiKey:    env("GEMINI_API_KEY", ""),
-		GeminiModels: parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
+		Addr:             env("ADDR", "127.0.0.1:8080"),
+		DataDir:          env("DATA_DIR", "./data"),
+		Zone:             zone,
+		Latitude:         env("LATITUDE", "52.52"),
+		Longitude:        env("LONGITUDE", "13.405"),
+		WeatherURL:       env("WEATHER_URL", "https://api.open-meteo.com"),
+		PhotosURL:        env("PHOTOS_URL", "https://picsum.photos"),
+		GeminiURL:        env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
+		GeminiKey:        env("GEMINI_API_KEY", ""),
+		GeminiModels:     parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
+		GeminiFastModels: parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
+		TelegramURL:      env("TELEGRAM_URL", "https://api.telegram.org"),
+		TelegramToken:    env("TELEGRAM_BOT_TOKEN", ""),
+		TelegramUserIDs:  users,
 	}, nil
 }
 
@@ -65,6 +79,19 @@ func parseList(list string) []string {
 		}
 	}
 	return parts
+}
+
+// parseIDs reads a comma-separated list of numbers.
+func parseIDs(list string) ([]int64, error) {
+	var ids []int64
+	for _, part := range parseList(list) {
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 func env(key, fallback string) string {

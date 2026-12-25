@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +23,12 @@ Rules:
 - "est_total_sec" is the realistic total time including preparation.
 - Use g or ml where possible, pcs for countable items, and tbsp or tsp only for small amounts.`
 
+	intentRules = `Classify a message that someone sent to their kitchen assistant.
+- "recipe": they want to cook or eat something. "text" is the wish, with every detail they mentioned.
+- "task": they want to remember or do a chore. "text" is the chore as a short instruction, such as "Take out the compost".
+- "other": anything else, including reports about finished shopping. "text" is empty.
+Keep the language of the message.`
+
 	chatRules = household + " You are the sous-chef during cooking. Hands are messy and time is short: " +
 		"answer in at most four short sentences of plain text without Markdown."
 )
@@ -36,14 +41,16 @@ var (
 // Assistant uses Gemini to write recipes and to answer questions while cooking.
 type Assistant struct {
 	gemini   *gemini.Client
+	quick    *gemini.Client
 	recipes  *Recipes
 	cooking  *Cooking
 	stopping <-chan struct{}
 }
 
-// NewAssistant returns an Assistant service. Closing the stopping channel ends recipes in progress.
-func NewAssistant(g *gemini.Client, recipes *Recipes, cooking *Cooking, stopping <-chan struct{}) *Assistant {
-	return &Assistant{gemini: g, recipes: recipes, cooking: cooking, stopping: stopping}
+// NewAssistant returns an Assistant service. The quick client uses small models for
+// decisions that someone is waiting for. Closing the stopping channel ends recipes in progress.
+func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, stopping <-chan struct{}) *Assistant {
+	return &Assistant{gemini: g, quick: quick, recipes: recipes, cooking: cooking, stopping: stopping}
 }
 
 // CreateRecipe writes a recipe for a wish such as "I want to cook ramen", stores it and
@@ -82,6 +89,19 @@ func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (doma
 	return s.recipes.CreateWithShopping(ctx, draft)
 }
 
+// Understand finds out what a chat message asks for.
+func (s *Assistant) Understand(ctx context.Context, message string) (domain.Intent, error) {
+	var intent domain.Intent
+	err := s.quick.JSON(ctx, intentRules, message, map[string]any{
+		"type": "object", "required": []string{"kind", "text"},
+		"properties": map[string]any{
+			"kind": map[string]any{"type": "string", "enum": []string{domain.IntentRecipe, domain.IntentTask, domain.IntentOther}},
+			"text": map[string]any{"type": "string"},
+		},
+	}, &intent)
+	return intent, err
+}
+
 // Ask answers the last message of a conversation about a recipe.
 func (s *Assistant) Ask(ctx context.Context, recipeID int64, messages []domain.ChatMessage) (string, error) {
 	if len(messages) == 0 || messages[len(messages)-1].Role != domain.ChatUser {
@@ -116,7 +136,7 @@ func (s *Assistant) situation(ctx context.Context, recipeID int64) (string, erro
 	var b strings.Builder
 	fmt.Fprintf(&b, "Recipe: %s (%d servings)\nIngredients:\n", recipe.Title, recipe.Servings)
 	for _, i := range recipe.Ingredients {
-		fmt.Fprintf(&b, "- %s %s\n", i.Name, quantity(i))
+		fmt.Fprintf(&b, "- %s %s\n", i.Name, i.Quantity())
 	}
 	b.WriteString("Steps:\n")
 	for _, step := range recipe.Steps {
@@ -136,13 +156,6 @@ func (s *Assistant) situation(ctx context.Context, recipeID int64) (string, erro
 		}
 	}
 	return b.String(), nil
-}
-
-func quantity(i domain.Ingredient) string {
-	if i.Amount == 0 {
-		return ""
-	}
-	return strconv.FormatFloat(i.Amount, 'f', -1, 64) + " " + i.Unit
 }
 
 func recipeSchema() map[string]any {

@@ -163,3 +163,24 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 	}
 	return tx.Commit()
 }
+
+// DueTimers returns running timers of the active session that ended without an alert.
+func (r *Cooking) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTimer, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.DueTimer, error) {
+		var d domain.DueTimer
+		return d, rows.Scan(&d.ID, &d.Label, &d.RecipeTitle, &d.EndsAt)
+	}, `SELECT t.id, t.label, r.title, t.ends_at FROM session_timers t
+		JOIN cooking_sessions s ON s.id = t.session_id JOIN recipes r ON r.id = s.recipe_id
+		WHERE s.status = 'active' AND t.status = 'running' AND t.notified_telegram = 0 AND t.ends_at <= ?
+		ORDER BY t.ends_at`, now.UTC())
+}
+
+// MarkNotified records that an alert was sent, unless the timer was extended in the meantime.
+func (r *Cooking) MarkNotified(ctx context.Context, d domain.DueTimer) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE session_timers SET notified_telegram = 1 WHERE id = ? AND ends_at = ?",
+		d.ID, d.EndsAt.UTC())
+	if err != nil {
+		return fmt.Errorf("mark timer as notified: %w", err)
+	}
+	return nil
+}

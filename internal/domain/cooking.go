@@ -56,6 +56,14 @@ type Timer struct {
 	Status             string     `json:"status" enum:"idle,running,paused,done"`
 }
 
+// DueTimer is a timer that ended and needs an alert.
+type DueTimer struct {
+	ID          int64
+	Label       string
+	RecipeTitle string
+	EndsAt      time.Time
+}
+
 // Remaining is the time left in seconds, negative in overtime.
 func (t Timer) Remaining(now time.Time) int {
 	switch {

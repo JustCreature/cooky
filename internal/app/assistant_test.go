@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -161,4 +162,25 @@ func TestAskKnowsTheRecipeAndTheCurrentStep(t *testing.T) {
 	if !strings.Contains(k.remote.gemini.asked, "Too salty?") {
 		t.Error("the question did not reach Gemini")
 	}
+}
+
+func TestRecipeIsSavedWhenTheScreenDisconnects(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	k.remote.gemini.gate = make(chan struct{})
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, k.URL+"/api/recipes/generate", strings.NewReader(`{"wish":"ramen"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := k.Client().Do(req); err == nil {
+		_ = res.Body.Close()
+		t.Fatal("the request finished before the screen disconnected")
+	}
+	time.Sleep(50 * time.Millisecond) // let the server notice
+	close(k.remote.gemini.gate)
+	eventually(t, "the recipe", func() bool {
+		return len(call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil)) == 1
+	})
 }

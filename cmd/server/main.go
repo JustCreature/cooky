@@ -89,6 +89,17 @@ func serve(ctx context.Context, addr string, kitchen *app.App) error {
 	}
 	srv.RegisterOnShutdown(kitchen.Hub.Close)
 
+	background := make(chan struct{})
+	jobs, stopJobs := context.WithCancel(ctx)
+	go func() {
+		defer close(background)
+		kitchen.Run(jobs)
+	}()
+	defer func() { // the database closes after this
+		stopJobs()
+		<-background
+	}()
+
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	slog.Info("listening", "url", "http://"+addr)
