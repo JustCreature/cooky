@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	_ "time/tzdata" // the Raspberry Pi image may not ship time zones
 )
@@ -20,6 +21,10 @@ type Config struct {
 	// Third-party addresses, replaced by fakes in tests.
 	WeatherURL string
 	PhotosURL  string
+	GeminiURL  string
+
+	GeminiKey    string
+	GeminiModels []string // tried in order
 }
 
 // Load reads the environment and falls back to local development defaults.
@@ -29,13 +34,16 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("TIMEZONE: %w", err)
 	}
 	return Config{
-		Addr:       env("ADDR", "127.0.0.1:8080"),
-		DataDir:    env("DATA_DIR", "./data"),
-		Zone:       zone,
-		Latitude:   env("LATITUDE", "52.52"),
-		Longitude:  env("LONGITUDE", "13.405"),
-		WeatherURL: env("WEATHER_URL", "https://api.open-meteo.com"),
-		PhotosURL:  env("PHOTOS_URL", "https://picsum.photos"),
+		Addr:         env("ADDR", "127.0.0.1:8080"),
+		DataDir:      env("DATA_DIR", "./data"),
+		Zone:         zone,
+		Latitude:     env("LATITUDE", "52.52"),
+		Longitude:    env("LONGITUDE", "13.405"),
+		WeatherURL:   env("WEATHER_URL", "https://api.open-meteo.com"),
+		PhotosURL:    env("PHOTOS_URL", "https://picsum.photos"),
+		GeminiURL:    env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
+		GeminiKey:    env("GEMINI_API_KEY", ""),
+		GeminiModels: strings.Split(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash"), ","),
 	}, nil
 }
 

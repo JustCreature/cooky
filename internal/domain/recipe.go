@@ -52,3 +52,10 @@ type RecipeDraft struct {
 	SourceURL   string       `json:"source_url,omitempty" maxLength:"2000"`
 	SourceType  string       `json:"source_type,omitempty" enum:"telegram,youtube,instagram,manual"`
 }
+
+// ShoppingItem is something to buy.
+type ShoppingItem struct {
+	Name          string
+	Quantity      string
+	StoreCategory string
+}

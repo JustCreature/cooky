@@ -33,6 +33,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- When a fake server answers 404, log the requested path before theorising: the `genai` SDK calls `/v1/`, not `/v1beta/`.
+- Gemini models are often overloaded (503/429) or take 20-40 s. Always go through `internal/gemini`, which falls back.
 - The local shell is zsh with an `rtk` hook that can alter `grep`/`ls` output. In scripts write `${var}:x`, not
   `$var:x`, and use `/usr/bin/grep` or `awk` when the exact output matters.
 - An empty GitHub repo cannot take PRs: `main` needed one empty root commit first.

@@ -1,0 +1,116 @@
+// Package gemini is a small client for the Gemini API. When a model is overloaded or
+// over its quota, it tries the next one.
+package gemini
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"google.golang.org/genai"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// Models get slow under load; recipes regularly take more than half a minute.
+const timeoutPerModel = 75 * time.Second
+
+// Client talks to Gemini.
+type Client struct {
+	api    *genai.Client
+	models []string
+}
+
+// New returns a client that tries the models in order. Without a key every call returns
+// domain.ErrUnavailable, so the rest of the app works without Gemini.
+func New(ctx context.Context, key, baseURL string, models []string) (*Client, error) {
+	if key == "" {
+		return &Client{}, nil
+	}
+	api, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey: key, Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: baseURL},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create gemini client: %w", err)
+	}
+	return &Client{api: api, models: models}, nil
+}
+
+// JSON asks for an answer that follows the JSON schema and decodes it into out.
+func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out any) error {
+	text, err := c.generate(ctx, genai.Text(prompt), &genai.GenerateContentConfig{
+		SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
+		ResponseMIMEType:   "application/json",
+		ResponseJsonSchema: schema,
+	})
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(text), out); err != nil {
+		return fmt.Errorf("gemini returned invalid JSON: %w", err)
+	}
+	return nil
+}
+
+// Chat continues a conversation.
+func (c *Client) Chat(ctx context.Context, system string, messages []domain.ChatMessage) (string, error) {
+	contents := make([]*genai.Content, 0, len(messages))
+	for _, m := range messages {
+		role := genai.Role(genai.RoleUser)
+		if m.Role == domain.ChatAssistant {
+			role = genai.RoleModel
+		}
+		contents = append(contents, genai.NewContentFromText(m.Text, role))
+	}
+	return c.generate(ctx, contents, &genai.GenerateContentConfig{
+		SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
+	})
+}
+
+func (c *Client) generate(ctx context.Context, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {
+	if c.api == nil {
+		return "", fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
+	}
+	for _, model := range c.models {
+		text, err := c.try(ctx, model, contents, cfg)
+		if err == nil {
+			return text, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
+		if !worthRetrying(err) {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("%w: Gemini is overloaded, please try again in a minute", domain.ErrUnavailable)
+}
+
+func (c *Client) try(ctx context.Context, model string, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeoutPerModel)
+	defer cancel()
+	res, err := c.api.Models.GenerateContent(ctx, model, contents, cfg)
+	if err != nil {
+		return "", err
+	}
+	text := res.Text()
+	if text == "" {
+		return "", errEmpty
+	}
+	return text, nil
+}
+
+var errEmpty = errors.New("empty answer")
+
+// worthRetrying reports whether another model may succeed: overload, quota, a retired model or a timeout.
+func worthRetrying(err error) bool {
+	var api genai.APIError
+	if errors.As(err, &api) {
+		return api.Code == 404 || api.Code == 429 || api.Code >= 500
+	}
+	return errors.Is(err, errEmpty) || errors.Is(err, context.DeadlineExceeded)
+}

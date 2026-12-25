@@ -13,6 +13,27 @@ components:
       required:
         - now
       type: object
+    AnswerOutputBody:
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+      required:
+        - text
+      type: object
+    AskInputBody:
+      additionalProperties: false
+      properties:
+        messages:
+          description: The conversation so far, ending with the new question
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+          maxItems: 40
+          minItems: 1
+          type: array
+      required:
+        - messages
+      type: object
     BackupOutputBody:
       additionalProperties: false
       properties:
@@ -21,6 +42,22 @@ components:
           type: string
       required:
         - path
+      type: object
+    ChatMessage:
+      additionalProperties: false
+      properties:
+        role:
+          enum:
+            - user
+            - assistant
+          type: string
+        text:
+          maxLength: 8000
+          minLength: 1
+          type: string
+      required:
+        - role
+        - text
       type: object
     CreateItemInputBody:
       additionalProperties: false
@@ -104,6 +141,18 @@ components:
           type: string
       required:
         - outcome
+      type: object
+    GenerateInputBody:
+      additionalProperties: false
+      properties:
+        wish:
+          examples:
+            - I want to cook ramen
+          maxLength: 2000
+          minLength: 2
+          type: string
+      required:
+        - wish
       type: object
     HealthOutputBody:
       additionalProperties: false
@@ -901,6 +950,43 @@ paths:
       summary: Add a recipe
       tags:
         - Recipes
+  /api/recipes/generate:
+    post:
+      operationId: generate-recipe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+          description: Created
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Let Gemini write a recipe and fill the shopping list
+      tags:
+        - Assistant
   /api/recipes/{id}:
     delete:
       operationId: delete-recipe
@@ -1017,3 +1103,91 @@ paths:
       summary: Mark or unmark a favorite
       tags:
         - Recipes
+  /api/recipes/{id}/ask:
+    post:
+      operationId: ask-about-recipe
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AskInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnswerOutputBody"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Ask Gemini about a recipe; it knows the current step and timers
+      tags:
+        - Assistant
+  /api/recipes/{id}/prompt:
+    get:
+      operationId: get-recipe-prompt
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnswerOutputBody"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Prompt to paste into the Gemini app
+      tags:
+        - Assistant

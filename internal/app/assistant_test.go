@@ -1,0 +1,138 @@
+package app_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// geminiFake answers like the Gemini API and remembers the last request.
+type geminiFake struct {
+	mu     sync.Mutex
+	answer string
+	broken map[string]int // model name to HTTP status
+	asked  string
+	models []string
+}
+
+func (g *geminiFake) set(answer string, broken map[string]int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.answer, g.broken, g.models = answer, broken, nil
+}
+
+func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	model, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/models/"), ":")
+	g.models = append(g.models, model)
+	body, _ := io.ReadAll(r.Body)
+	g.asked = string(body)
+	w.Header().Set("Content-Type", "application/json")
+	if status := g.broken[model]; status != 0 {
+		w.WriteHeader(status)
+		_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":"no"}}`, status)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{
+		"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": g.answer}}},
+	}}})
+}
+
+func ramenJSON(t *testing.T) string {
+	t.Helper()
+	raw, err := json.Marshal(ramen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+var wish = map[string]any{"wish": "I want to cook ramen"}
+
+func TestGeneratedRecipeFillsTheShoppingList(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes/generate", wish)
+	if recipe.Title != "Spicy Miso Ramen" || len(recipe.Steps) != 3 || recipe.Steps[2].StepNum != 3 {
+		t.Errorf("recipe = %+v", recipe)
+	}
+	var list string
+	if err := k.conn.QueryRowContext(t.Context(),
+		"SELECT group_concat(name || ' ' || quantity_text, ', ') FROM shopping_items WHERE recipe_id = ? AND is_bought = 0", recipe.ID).
+		Scan(&list); err != nil {
+		t.Fatal(err)
+	}
+	if list != "Ramen noodles 200 g, Eggs 2 pcs" {
+		t.Errorf("shopping list = %q", list)
+	}
+}
+
+func TestGeminiFallsBackToTheNextModel(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), map[string]int{"first": 429})
+	call[domain.Recipe](t, k, http.MethodPost, "/api/recipes/generate", wish)
+	if last := k.remote.gemini.models[len(k.remote.gemini.models)-1]; last != "second" {
+		t.Errorf("answered by %q, want second", last)
+	}
+
+	k.remote.gemini.set("", map[string]int{"first": 429, "second": 429})
+	if code, body := k.do(t, http.MethodPost, "/api/recipes/generate", nil); code != 422 && code != 400 {
+		t.Errorf("without a wish = %d %v", code, body)
+	}
+	if code, body := k.send(t, http.MethodPost, "/api/recipes/generate", wish); code != 503 || !strings.Contains(string(body), "overloaded") {
+		t.Errorf("all models down = %d %s, want 503", code, body)
+	}
+}
+
+func TestUnusableAnswersCreateNothing(t *testing.T) {
+	k := start(t)
+	for name, answer := range map[string]string{
+		"not JSON": "Sure! Here is a recipe",
+		"no steps": `{"title":"Air","servings":2,"steps":[],"ingredients":[]}`,
+		"bad unit": `{"title":"Soup","servings":2,"steps":[{"title":"Cook"}],"ingredients":[{"name":"Stock","amount":2,"unit":"cups"}]}`,
+	} {
+		k.remote.gemini.set(answer, nil)
+		if code, body := k.send(t, http.MethodPost, "/api/recipes/generate", wish); code < 400 {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+	}
+	if list := call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil); len(list) != 0 {
+		t.Errorf("recipes = %+v, want none", list)
+	}
+}
+
+func TestAskKnowsTheRecipeAndTheCurrentStep(t *testing.T) {
+	k := start(t)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	k.cook(t, recipe)
+	k.timer(t, 1, "done", 0)
+	k.timer(t, 2, "start", 0)
+
+	k.remote.gemini.set("Add hot water.", nil)
+	path := fmt.Sprintf("/api/recipes/%d", recipe.ID)
+	answer := call[map[string]string](t, k, http.MethodPost, path+"/ask", map[string]any{"messages": []map[string]string{
+		{"role": "user", "text": "Hi"}, {"role": "assistant", "text": "Hello"}, {"role": "user", "text": "Too salty?"},
+	}})
+	if answer["text"] != "Add hot water." {
+		t.Errorf("answer = %q", answer["text"])
+	}
+	prompt := call[map[string]string](t, k, http.MethodGet, path+"/prompt", nil)["text"]
+	for _, want := range []string{"Spicy Miso Ramen", "Ramen noodles 200 g", "Step 1 is done", "Step 2 is in progress"} {
+		if !strings.Contains(k.remote.gemini.asked, want) {
+			t.Errorf("Gemini was not told %q", want)
+		}
+		if !strings.Contains(prompt, want) {
+			t.Errorf("copied prompt lacks %q", want)
+		}
+	}
+	if !strings.Contains(k.remote.gemini.asked, "Too salty?") {
+		t.Error("the question did not reach Gemini")
+	}
+}
