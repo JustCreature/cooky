@@ -1,0 +1,95 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/service"
+)
+
+type profilesOutput struct {
+	Body []domain.Profile `nullable:"false"`
+}
+
+type profileInput struct {
+	Person string `path:"person" enum:"me,wife"`
+	Body   struct {
+		DisplayName string        `json:"display_name" minLength:"1" maxLength:"40"`
+		Goals       domain.Macros `json:"goals"`
+	}
+}
+
+type dayInput struct {
+	Date string `query:"date" format:"date" required:"true"`
+}
+
+type dayOutput struct {
+	Body []domain.MacroEntry `nullable:"false"`
+}
+
+type periodInput struct {
+	From string `query:"from" format:"date" required:"true"`
+	To   string `query:"to" format:"date" required:"true"`
+}
+
+type totalsOutput struct {
+	Body []domain.DayTotal `nullable:"false"`
+}
+
+type logInput struct {
+	Body domain.NewEntry
+}
+
+func registerMacros(api huma.API, svc *service.Macros) {
+	tags := []string{"Macros"}
+
+	register(api, huma.Operation{
+		OperationID: "list-profiles", Method: http.MethodGet, Path: "/api/household", Tags: tags,
+		Summary: "Both people with their daily goals",
+	}, func(ctx context.Context, _ *struct{}) (*profilesOutput, error) {
+		list, err := svc.Profiles(ctx)
+		return &profilesOutput{Body: list}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "update-profile", Method: http.MethodPut, Path: "/api/household/{person}", Tags: tags,
+		Summary: "Change a name and daily goals", DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *profileInput) (*struct{}, error) {
+		return nil, svc.SaveProfile(ctx, domain.Profile{Person: in.Person, DisplayName: in.Body.DisplayName, Goals: in.Body.Goals})
+	})
+
+	register(api, huma.Operation{
+		OperationID: "get-diary", Method: http.MethodGet, Path: "/api/macros/diary", Tags: tags,
+		Summary: "Everything the household ate on a day",
+	}, func(ctx context.Context, in *dayInput) (*dayOutput, error) {
+		entries, err := svc.Day(ctx, in.Date)
+		return &dayOutput{Body: entries}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "log-food", Method: http.MethodPost, Path: "/api/macros/diary", Tags: tags,
+		Summary: "Log a product, a part of a recipe, or anything else by hand", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *logInput) (*struct{}, error) {
+		return nil, svc.Log(ctx, in.Body)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "delete-diary-entry", Method: http.MethodDelete, Path: "/api/macros/diary/{id}", Tags: tags,
+		Summary: "Remove a diary entry", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, svc.Remove(ctx, in.ID)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "get-totals", Method: http.MethodGet, Path: "/api/macros/totals", Tags: tags,
+		Summary:     "Sums per day and person",
+		Description: "For the calendar and the trend. Both dates are included; days without entries are missing.",
+	}, func(ctx context.Context, in *periodInput) (*totalsOutput, error) {
+		totals, err := svc.Totals(ctx, in.From, in.To)
+		return &totalsOutput{Body: totals}, err
+	})
+}

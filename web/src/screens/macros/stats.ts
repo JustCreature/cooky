@@ -1,0 +1,89 @@
+import type { Schemas } from "../../api/client";
+
+export type Macros = Schemas["Macros"];
+export type DayTotal = Schemas["DayTotal"];
+export type Profile = Schemas["Profile"];
+export type Person = Profile["person"];
+export type Status = "none" | "under" | "good" | "over";
+
+const msPerDay = 86_400_000;
+
+/** Moves a YYYY-MM-DD date. Works in UTC, so daylight saving cannot skip or repeat a day. */
+export const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * msPerDay).toISOString().slice(0, 10);
+
+/** Moves the first day of a month. */
+export function addMonths(month: string, count: number): string {
+  const date = new Date(`${month.slice(0, 7)}-01`);
+  date.setUTCMonth(date.getUTCMonth() + count);
+  return date.toISOString().slice(0, 10);
+}
+
+/** All days of a month in weeks from Monday to Sunday. Cells outside the month are undefined. */
+export function monthWeeks(month: string): (string | undefined)[][] {
+  const first = `${month.slice(0, 7)}-01`;
+  const offset = (new Date(first).getUTCDay() + 6) % 7;
+  const length = Math.round((Date.parse(addMonths(first, 1)) - Date.parse(first)) / msPerDay);
+  return Array.from({ length: Math.ceil((offset + length) / 7) }, (_, week) =>
+    Array.from({ length: 7 }, (_, day) => {
+      const index = week * 7 + day - offset;
+      return index >= 0 && index < length ? addDays(first, index) : undefined;
+    }),
+  );
+}
+
+export const formatDate = (date: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(date).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+
+/** Close to the goal is good: from 15% below to 5% above it. */
+export function status(kcal: number | undefined, goal: number): Status {
+  if (!kcal) return "none";
+  if (kcal > goal * 1.05) return "over";
+  return kcal < goal * 0.85 ? "under" : "good";
+}
+
+export function sum(items: Macros[]): Macros {
+  const total = { kcal: 0, protein: 0, fat: 0, carbs: 0 };
+  for (const item of items) {
+    total.kcal += item.kcal;
+    total.protein += item.protein;
+    total.fat += item.fat;
+    total.carbs += item.carbs;
+  }
+  return total;
+}
+
+/** Share of the calories that come from carbs, fat and protein. Whole percent that add up to 100. */
+export function ratio({ carbs, fat, protein }: Macros): { carbs: number; fat: number; protein: number } {
+  const total = carbs * 4 + fat * 9 + protein * 4;
+  if (total === 0) return { carbs: 0, fat: 0, protein: 0 };
+  const c = Math.round((carbs * 400) / total);
+  const f = Math.round((fat * 900) / total);
+  return { carbs: c, fat: f, protein: Math.max(0, 100 - c - f) };
+}
+
+export interface Trend {
+  days: { date: string; kcal: number }[];
+  /** Averages count only days with entries, because an empty day usually means that nobody logged. */
+  averageKcal: number;
+  averageProtein: number;
+  /** Days on target in a row up to the last day. A last day that is not finished yet does not break it. */
+  streak: number;
+}
+
+export function trend(totals: DayTotal[], person: Person, goal: number, last: string, length: number): Trend {
+  const byDate = new Map(totals.filter((day) => day.person === person).map((day) => [day.date, day]));
+  const dates = Array.from({ length }, (_, index) => addDays(last, index - length + 1));
+  const logged = dates.flatMap((date) => byDate.get(date) ?? []);
+  const onTarget = (date: string) => status(byDate.get(date)?.kcal, goal) === "good";
+  let streak = onTarget(last) ? 1 : 0;
+  if (streak === 1 || status(byDate.get(last)?.kcal, goal) !== "over") {
+    for (let date = addDays(last, -1); onTarget(date); date = addDays(date, -1)) streak++;
+  }
+  const total = sum(logged);
+  return {
+    days: dates.map((date) => ({ date, kcal: byDate.get(date)?.kcal ?? 0 })),
+    averageKcal: logged.length > 0 ? total.kcal / logged.length : 0,
+    averageProtein: logged.length > 0 ? total.protein / logged.length : 0,
+    streak,
+  };
+}

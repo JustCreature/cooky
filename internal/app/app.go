@@ -70,6 +70,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		return nil, err
 	}
 	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, ctx.Done())
+	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
 	var notify func(context.Context, string) error
@@ -89,7 +90,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Hub: hub, Web: web,
 		}),
 	}, nil
 }

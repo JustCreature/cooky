@@ -6,6 +6,7 @@ import { ComingSoon } from "./screens/ComingSoon";
 import { CookScreen } from "./screens/cook/CookScreen";
 import { FridgeScreen } from "./screens/fridge/FridgeScreen";
 import { HomeScreen } from "./screens/home/HomeScreen";
+import { MacrosScreen } from "./screens/macros/MacrosScreen";
 import { Background } from "./shell/Background";
 import { BottomNav } from "./shell/BottomNav";
 import { type TabId, useRoute } from "./shell/tabs";
@@ -13,8 +14,7 @@ import { TopBar } from "./shell/TopBar";
 import { color } from "./theme";
 import { Toast } from "./ui/toast";
 
-const comingSoon: Record<Exclude<TabId, "home" | "cook" | "fridge">, { title: string; text: string }> = {
-  macros: { title: "Macros", text: "The food diary arrives in Stage 2." },
+const comingSoon: Record<Exclude<TabId, "home" | "cook" | "fridge" | "macros">, { title: string; text: string }> = {
   media: { title: "Media & Drops", text: "YouTube and Reels arrive in Stage 3." },
 };
 
@@ -44,6 +44,7 @@ function Screen({ tab, id }: { tab: TabId; id?: number }) {
   if (tab === "home") return <HomeScreen />;
   if (tab === "cook") return <CookScreen recipeId={id} />;
   if (tab === "fridge") return <FridgeScreen />;
+  if (tab === "macros") return <MacrosScreen />;
   return <ComingSoon {...comingSoon[tab]} />;
 }
 

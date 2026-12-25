@@ -1,0 +1,78 @@
+package repo
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// Macros stores the food diary and the goals of each person.
+type Macros struct{ db *sql.DB }
+
+// NewMacros returns a Macros repo.
+func NewMacros(db *sql.DB) *Macros { return &Macros{db: db} }
+
+// Profiles returns the household, "me" first.
+func (r *Macros) Profiles(ctx context.Context) ([]domain.Profile, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.Profile, error) {
+		var p domain.Profile
+		return p, rows.Scan(&p.Person, &p.DisplayName, &p.Goals.Kcal, &p.Goals.Protein, &p.Goals.Fat, &p.Goals.Carbs)
+	}, `SELECT person, display_name, kcal_goal, protein_goal_g, fat_goal_g, carbs_goal_g FROM household_profiles ORDER BY person`)
+}
+
+// SaveProfile changes the name and goals of a person.
+func (r *Macros) SaveProfile(ctx context.Context, p domain.Profile) error {
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE household_profiles
+		SET display_name = ?, kcal_goal = ?, protein_goal_g = ?, fat_goal_g = ?, carbs_goal_g = ? WHERE person = ?`,
+		p.DisplayName, int(p.Goals.Kcal), int(p.Goals.Protein), int(p.Goals.Fat), int(p.Goals.Carbs), p.Person))
+}
+
+// Day returns everything the household ate on a day, in the order it was logged.
+func (r *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.MacroEntry, error) {
+		var e domain.MacroEntry
+		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs)
+	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs
+		FROM macro_logs WHERE log_date = ? ORDER BY id`, date)
+}
+
+// Totals sums up each day from one date to another, both included. Days without entries are missing.
+func (r *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.DayTotal, error) {
+		var d domain.DayTotal
+		return d, rows.Scan(&d.Date, &d.Person, &d.Kcal, &d.Protein, &d.Fat, &d.Carbs)
+	}, `SELECT log_date, person, sum(kcal), sum(protein), sum(fat), sum(carbs) FROM macro_logs
+		WHERE log_date BETWEEN ? AND ? GROUP BY log_date, person ORDER BY log_date, person`, from, to)
+}
+
+// Add stores diary entries, all or none.
+func (r *Macros) Add(ctx context.Context, entries ...domain.MacroEntry) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := insertEntries(ctx, tx, entries); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertEntries(ctx context.Context, tx *sql.Tx, entries []domain.MacroEntry) error {
+	for _, e := range entries {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO macro_logs
+			(log_date, person, meal_type, entry_name, session_id, product_id, grams_or_portion, kcal, protein, fat, carbs)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			e.Date, e.Person, e.Meal, e.Name, e.SessionID, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs); err != nil {
+			return fmt.Errorf("log food: %w", err)
+		}
+	}
+	return nil
+}
+
+// Delete removes a diary entry.
+func (r *Macros) Delete(ctx context.Context, id int64) error {
+	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM macro_logs WHERE id = ?", id))
+}

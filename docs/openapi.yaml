@@ -112,6 +112,45 @@ components:
         - type
         - title
       type: object
+    DayTotal:
+      additionalProperties: false
+      properties:
+        carbs:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        date:
+          format: date
+          type: string
+        fat:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        kcal:
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        person:
+          enum:
+            - me
+            - wife
+          type: string
+        protein:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+      required:
+        - date
+        - person
+        - kcal
+        - protein
+        - fat
+        - carbs
+      type: object
     ErrorDetail:
       additionalProperties: false
       properties:
@@ -288,6 +327,183 @@ components:
         - amount
         - unit
         - store_category
+      type: object
+    MacroEntry:
+      additionalProperties: false
+      properties:
+        amount:
+          examples:
+            - 150 g
+          type: string
+        carbs:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        date:
+          format: date
+          type: string
+        fat:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        id:
+          format: int64
+          type: integer
+        kcal:
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        meal:
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+        name:
+          type: string
+        person:
+          enum:
+            - me
+            - wife
+          type: string
+        protein:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+      required:
+        - id
+        - date
+        - person
+        - meal
+        - name
+        - kcal
+        - protein
+        - fat
+        - carbs
+      type: object
+    Macros:
+      additionalProperties: false
+      properties:
+        carbs:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        fat:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        kcal:
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        protein:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+      required:
+        - kcal
+        - protein
+        - fat
+        - carbs
+      type: object
+    NewEntry:
+      additionalProperties: false
+      properties:
+        amount:
+          description: With product_id
+          format: double
+          maximum: 10000
+          minimum: 0
+          type: number
+        date:
+          format: date
+          type: string
+        macros:
+          $ref: "#/components/schemas/Macros"
+          description: With name
+        meal:
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+        name:
+          description: For food that is neither a product nor a recipe
+          maxLength: 120
+          type: string
+        percent:
+          description: "With recipe_id: the eaten part of the whole dish"
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        person:
+          enum:
+            - me
+            - wife
+          type: string
+        product_id:
+          format: int64
+          type: integer
+        recipe_id:
+          format: int64
+          type: integer
+        unit:
+          default: g
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+      required:
+        - date
+        - person
+        - meal
+      type: object
+    Nutrition:
+      additionalProperties: false
+      properties:
+        carbs:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        fat:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        kcal:
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        missing:
+          description: Ingredients without nutrition data; the totals do not include them
+          items:
+            type: string
+          type: array
+        protein:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+      required:
+        - missing
+        - kcal
+        - protein
+        - fat
+        - carbs
       type: object
     PhotoInputBody:
       additionalProperties: false
@@ -541,6 +757,36 @@ components:
         - fat_100g
         - carbs_100g
       type: object
+    Profile:
+      additionalProperties: false
+      properties:
+        display_name:
+          type: string
+        goals:
+          $ref: "#/components/schemas/Macros"
+        person:
+          enum:
+            - me
+            - wife
+          type: string
+      required:
+        - person
+        - display_name
+        - goals
+      type: object
+    ProfileInputBody:
+      additionalProperties: false
+      properties:
+        display_name:
+          maxLength: 40
+          minLength: 1
+          type: string
+        goals:
+          $ref: "#/components/schemas/Macros"
+      required:
+        - display_name
+        - goals
+      type: object
     Recipe:
       additionalProperties: false
       properties:
@@ -560,6 +806,9 @@ components:
           description: How long it took last time
           format: int64
           type: integer
+        nutrition:
+          $ref: "#/components/schemas/Nutrition"
+          description: Of the whole dish, calculated from the fridge products
         servings:
           format: int64
           type: integer
@@ -581,6 +830,7 @@ components:
       required:
         - steps
         - ingredients
+        - nutrition
         - id
         - title
         - status
@@ -1579,6 +1829,189 @@ paths:
       summary: Current local weather
       tags:
         - Home
+  /api/household:
+    get:
+      operationId: list-profiles
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/Profile"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Both people with their daily goals
+      tags:
+        - Macros
+  /api/household/{person}:
+    put:
+      operationId: update-profile
+      parameters:
+        - in: path
+          name: person
+          required: true
+          schema:
+            enum:
+              - me
+              - wife
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Change a name and daily goals
+      tags:
+        - Macros
+  /api/macros/diary:
+    get:
+      operationId: get-diary
+      parameters:
+        - explode: false
+          in: query
+          name: date
+          required: true
+          schema:
+            format: date
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/MacroEntry"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Everything the household ate on a day
+      tags:
+        - Macros
+    post:
+      operationId: log-food
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewEntry"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Log a product, a part of a recipe, or anything else by hand
+      tags:
+        - Macros
+  /api/macros/diary/{id}:
+    delete:
+      operationId: delete-diary-entry
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Remove a diary entry
+      tags:
+        - Macros
+  /api/macros/totals:
+    get:
+      description: For the calendar and the trend. Both dates are included; days without entries are missing.
+      operationId: get-totals
+      parameters:
+        - explode: false
+          in: query
+          name: from
+          required: true
+          schema:
+            format: date
+            type: string
+        - explode: false
+          in: query
+          name: to
+          required: true
+          schema:
+            format: date
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/DayTotal"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Sums per day and person
+      tags:
+        - Macros
   /api/recipes:
     get:
       operationId: list-recipes

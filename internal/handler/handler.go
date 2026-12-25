@@ -26,6 +26,7 @@ type Deps struct {
 	Fridge    *service.Fridge
 	Scanner   *service.Scanner
 	Uploads   *service.Uploads
+	Macros    *service.Macros
 	Hub       *events.Hub
 	Web       http.Handler // serves everything outside /api/
 }
@@ -65,6 +66,7 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	registerFridge(api, d.Fridge)
 	registerScanner(api, d.Scanner, d.Uploads)
 	registerShopping(api, d.Fridge)
+	registerMacros(api, d.Macros)
 	registerStream(api, d.Hub)
 	return api
 }

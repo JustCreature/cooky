@@ -30,7 +30,40 @@ func (s *Recipes) List(ctx context.Context) ([]domain.RecipeSummary, error) { re
 
 // Get returns one complete recipe.
 func (s *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
-	return s.repo.Get(ctx, id)
+	recipe, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return recipe, err
+	}
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return recipe, err
+	}
+	recipe.Nutrition = nutrition(recipe.Ingredients, products)
+	return recipe, nil
+}
+
+func nutrition(ingredients []domain.Ingredient, products []domain.Product) domain.Nutrition {
+	known := make(map[int64]domain.Product, len(products))
+	for _, p := range products {
+		known[p.ID] = p
+	}
+	total := domain.Nutrition{Missing: []string{}}
+	for _, i := range ingredients {
+		if i.Amount == 0 { // "to taste"
+			continue
+		}
+		var product domain.Product
+		if i.ProductID != nil {
+			product = known[*i.ProductID]
+		}
+		grams, ok := product.Grams(i.Amount, i.Unit)
+		if !ok || !product.HasNutrition() {
+			total.Missing = append(total.Missing, i.Name)
+			continue
+		}
+		total.Macros = total.Plus(product.In(grams))
+	}
+	return total
 }
 
 // Create adds a recipe to the library.
@@ -80,7 +113,7 @@ func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (
 	if len(shopping) > 0 {
 		s.hub.Publish(TopicFridge)
 	}
-	return s.repo.Get(ctx, id)
+	return s.Get(ctx, id)
 }
 
 // SetFavorite marks or unmarks a favorite.
