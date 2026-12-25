@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -83,10 +84,14 @@ func (s *Uploads) RemoveUnused(ctx context.Context) error {
 
 // Save shrinks a picture, stores it and returns its name.
 func (s *Uploads) Save(data []byte) (string, error) {
-	img, err := images.Decode(data)
+	img, err := images.DecodePhoto(data)
 	if err != nil {
 		return "", err
 	}
+	return s.saveImage(img)
+}
+
+func (s *Uploads) saveImage(img image.Image) (string, error) {
 	small, err := images.JPEG(img, thumbnail)
 	if err != nil {
 		return "", err

@@ -29,6 +29,7 @@ const estimate = {
 function structured(schema) {
   if (schema.properties.found) return estimate;
   if (schema.properties.story) return { story: "Remember the goose?" };
+  if (schema.properties.writing) return { text: "A menu at the sea", writing: "Fish 12", date: "" };
   return recipe;
 }
 

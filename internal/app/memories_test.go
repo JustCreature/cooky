@@ -194,3 +194,41 @@ func TestMemoriesFromFilesAndTelegram(t *testing.T) {
 		t.Errorf("memories = %q", got)
 	}
 }
+
+func TestPhotoMemories(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.when("Describe this photo", `{"text":"Two people at a market.","writing":"Fresh figs 3 EUR","date":"2019-08-04"}`)
+	library := filepath.Join(k.dir, "memories", "Italy")
+	if err := os.MkdirAll(library, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"2018-06-01.jpg": photo(t, ""), ".hidden.jpg": photo(t, ""), "broken.png": []byte("x")} {
+		if err := os.WriteFile(filepath.Join(library, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k.runJobs(t)
+	memories := func() []domain.Memory { return call[[]domain.Memory](t, k, http.MethodGet, "/api/memories", nil) }
+	eventually(t, "the library", func() bool { return len(memories()) == 1 })
+	m := memories()[0]
+	if m.EventDate != "2018-06-01" || m.Text != "Two people at a market.\nWriting on the photo: Fresh figs 3 EUR" || m.Photo == "" {
+		t.Errorf("from the library = %+v", m)
+	}
+
+	added := call[domain.Memory](t, k, http.MethodPost, "/api/memories/photo", map[string]any{"photo": photo(t, "")})
+	if added.EventDate != "2019-08-04" {
+		t.Errorf("the date on the photo was not used: %+v", added)
+	}
+	k.remote.telegram.send(partnerA, map[string]any{"caption": "/memory Our first garden", "photo": []any{map[string]any{"file_id": "photo"}}})
+	k.waitForMessage(t, "to 101: I will remember that.")
+	if own := memories()[2]; own.Text != "Our first garden" || own.Photo == "" {
+		t.Errorf("own text = %+v", own)
+	}
+
+	for _, m := range memories() {
+		call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/memories/%d", m.ID), nil)
+	}
+	if files, _ := os.ReadDir(filepath.Join(k.dir, "uploads")); len(files) != 0 {
+		t.Errorf("%d pictures are left", len(files))
+	}
+}

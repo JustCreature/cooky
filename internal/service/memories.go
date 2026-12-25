@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/images"
 	"github.com/JustCreature/cooky/internal/repo"
 )
 
@@ -28,6 +30,7 @@ const (
 	maxMemoryFile = maxMemory * utf8.UTFMax
 	importPause   = 10 * time.Minute
 	storyRetry    = 15 * time.Minute
+	photoPause    = 6 * time.Second
 	storyRequests = `You tell a couple their "Memory of the Day" on the kitchen screen. Retell their note as a short, warm story with a wink:
 2 to 4 sentences, addressed to them as "you", in the language of the note. Use your own words instead of repeating the note,
 and end with a playful remark about it. The joke may comment on the facts but not add any: invent no names, places, events or details. If the note has a date, you may say how long ago it was.`
@@ -37,20 +40,21 @@ var fileDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 
 // Memories keeps notes about the past and tells one of them every day.
 type Memories struct {
-	repo   *repo.Memories
-	gemini *gemini.Client
-	dir    string // text files to import
-	hub    *events.Hub
-	zone   *time.Location
-	now    func() time.Time
+	repo    *repo.Memories
+	gemini  *gemini.Client
+	uploads *Uploads
+	dir     string // files to import
+	hub     *events.Hub
+	zone    *time.Location
+	now     func() time.Time
 
 	mu      sync.Mutex // one screen lets Gemini write the story, the others wait for it
 	retryAt time.Time  // when to ask Gemini again after a failure
 }
 
-// NewMemories returns a Memories service that imports text files from dir.
-func NewMemories(r *repo.Memories, g *gemini.Client, dir string, hub *events.Hub, zone *time.Location, now func() time.Time) *Memories {
-	return &Memories{repo: r, gemini: g, dir: dir, hub: hub, zone: zone, now: now}
+// NewMemories returns a Memories service that imports files from dir.
+func NewMemories(r *repo.Memories, g *gemini.Client, uploads *Uploads, dir string, hub *events.Hub, zone *time.Location, now func() time.Time) *Memories {
+	return &Memories{repo: r, gemini: g, uploads: uploads, dir: dir, hub: hub, zone: zone, now: now}
 }
 
 // List returns all memories.
@@ -83,9 +87,14 @@ func validMemory(m domain.Memory) (domain.Memory, error) {
 
 // Delete removes a memory.
 func (s *Memories) Delete(ctx context.Context, id int64) error {
+	m, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.uploads.Remove(ctx, m.Photo)
 	s.hub.Publish(TopicMemories)
 	return nil
 }
@@ -132,7 +141,7 @@ func (s *Memories) tell(ctx context.Context, m domain.Memory, day string) (strin
 	return strings.TrimSpace(answer.Story), err
 }
 
-// Run imports new text files until ctx ends.
+// Run imports new files until ctx ends.
 func (s *Memories) Run(ctx context.Context) {
 	for {
 		if err := s.importFiles(ctx); err != nil && ctx.Err() == nil {
@@ -146,50 +155,124 @@ func (s *Memories) Run(ctx context.Context) {
 	}
 }
 
-// importFiles reads every .txt and .md file once. A name like "2024-07-31 beach.txt" sets the date.
+// importFiles reads every text and picture once, also in subdirectories. A name like "2024-07-31 beach.txt" sets the date.
 func (s *Memories) importFiles(ctx context.Context) error {
-	files, err := os.ReadDir(s.dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	known, err := s.repo.Imported(ctx)
 	if err != nil {
 		return err
 	}
 	added := false
-	for _, file := range files {
-		name := file.Name()
-		ext := strings.ToLower(filepath.Ext(name))
-		if !file.Type().IsRegular() || (ext != ".txt" && ext != ".md") || slices.Contains(known, name) {
-			continue
+	defer func() {
+		if added {
+			s.hub.Publish(TopicMemories)
 		}
-		info, err := file.Info()
-		if err != nil {
+	}()
+	return filepath.WalkDir(s.dir, func(path string, file fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // the directory is optional
+		}
+		if err != nil || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		name, err := filepath.Rel(s.dir, path)
+		if err != nil || !file.Type().IsRegular() || strings.HasPrefix(file.Name(), ".") || slices.Contains(known, name) {
 			return err
 		}
-		if info.Size() > maxMemoryFile {
-			slog.WarnContext(ctx, "memory file skipped, it is too large", "file", name, "bytes", info.Size())
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(s.dir, name)) //nolint:gosec // the path comes from our own directory listing
-		if err != nil {
-			return err
-		}
-		m, err := validMemory(domain.Memory{Text: string(data), EventDate: fileDate.FindString(name)})
-		if err != nil {
+		m, err := s.readFile(ctx, path)
+		if errors.Is(err, domain.ErrInvalid) {
 			slog.WarnContext(ctx, "memory file skipped", "file", name, "err", err)
-			continue
+			return nil
+		}
+		if err != nil || m.Text == "" {
+			return err // Gemini is busy or has no key: the next round continues here
 		}
 		if _, err := s.repo.Import(ctx, name, m); err != nil {
+			s.uploads.Remove(ctx, m.Photo)
 			return err
 		}
 		added = true
+		if m.Photo == "" {
+			return nil
+		}
+		s.hub.Publish(TopicMemories) // a large library takes hours, so show every photo at once
+		select {                     // free keys allow only a few requests per minute
+		case <-ctx.Done():
+		case <-time.After(photoPause):
+		}
+		return nil
+	})
+}
+
+// readFile returns an empty memory for files of other kinds.
+func (s *Memories) readFile(ctx context.Context, path string) (domain.Memory, error) {
+	picture := false
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".txt", ".md":
+	case ".jpg", ".jpeg", ".png", ".webp":
+		picture = true
+	default:
+		return domain.Memory{}, nil
 	}
-	if added {
-		s.hub.Publish(TopicMemories)
+	data, err := os.ReadFile(path) //nolint:gosec // the path comes from our own directory listing
+	if err != nil {
+		return domain.Memory{}, err
 	}
-	return nil
+	m := domain.Memory{EventDate: fileDate.FindString(filepath.Base(path))}
+	if !picture {
+		m.Text = string(data)
+		return validMemory(m)
+	}
+	return s.look(ctx, m, data)
+}
+
+// AddPhoto stores a memory with a picture. Gemini describes the picture when there is no text.
+func (s *Memories) AddPhoto(ctx context.Context, m domain.Memory, photo []byte) (domain.Memory, error) {
+	m, err := s.look(ctx, m, photo)
+	if err != nil {
+		return m, err
+	}
+	if m, err = s.Add(ctx, m); err != nil {
+		s.uploads.Remove(ctx, m.Photo)
+	}
+	return m, err
+}
+
+const photoRequest = `Describe this photo for a household's diary, so that a story can be written from it later.
+- "text": 1 to 3 plain sentences: the place, what is happening, and what stands out. Say "someone" or "two people" and never guess who they are.
+- "writing": all readable writing on the photo, for example a sign, a menu or a handwritten note. Empty if there is none.
+- "date": the day as YYYY-MM-DD, only if it is written on the photo. Otherwise empty.`
+
+// look saves the picture and fills in what the memory does not say yet.
+func (s *Memories) look(ctx context.Context, m domain.Memory, data []byte) (domain.Memory, error) {
+	photo, err := images.DecodePhoto(data)
+	if err != nil {
+		return m, err
+	}
+	if m.EventDate == "" && !photo.Taken.IsZero() {
+		m.EventDate = photo.Taken.Format(time.DateOnly)
+	}
+	if strings.TrimSpace(m.Text) == "" {
+		var seen struct{ Text, Writing, Date string }
+		large, err := images.JPEG(photo, 1600)
+		if err != nil {
+			return m, err
+		}
+		schema := object(map[string]any{"text": text(), "writing": text(), "date": text()}, "text", "writing", "date")
+		err = s.gemini.JSON(ctx, "You look at the private photos of a household.", photoRequest, schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large})
+		if err != nil {
+			return m, err
+		}
+		m.Text = strings.TrimSpace(seen.Text)
+		if seen.Writing != "" {
+			m.Text += "\nWriting on the photo: " + seen.Writing
+		}
+		if _, err := time.Parse(time.DateOnly, seen.Date); err == nil && m.EventDate == "" {
+			m.EventDate = seen.Date
+		}
+	}
+	if m, err = validMemory(m); err != nil {
+		return m, err
+	}
+	m.Photo, err = s.uploads.saveImage(photo)
+	return m, err
 }

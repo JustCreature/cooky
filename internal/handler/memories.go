@@ -32,6 +32,14 @@ type addMemoryInput struct {
 	}
 }
 
+type addPhotoMemoryInput struct {
+	Body struct {
+		Photo     []byte `json:"photo" minLength:"1" doc:"JPEG, PNG or WebP picture, base64 encoded"`
+		Text      string `json:"text,omitempty" maxLength:"20000"`
+		EventDate string `json:"event_date,omitempty" format:"date"`
+	}
+}
+
 func registerMemories(api huma.API, svc *service.Memories) {
 	tags := []string{"Memories"}
 
@@ -61,6 +69,15 @@ func registerMemories(api huma.API, svc *service.Memories) {
 		Summary: "Add a memory", DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *addMemoryInput) (*memoryOutput, error) {
 		m, err := svc.Add(ctx, domain.Memory{Text: in.Body.Text, EventDate: in.Body.EventDate})
+		return &memoryOutput{Body: m}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "add-photo-memory", Method: http.MethodPost, Path: "/api/memories/photo", Tags: tags,
+		Summary: "Add a memory with a photo; without a text, Gemini describes it", DefaultStatus: http.StatusCreated,
+		Errors: []int{http.StatusServiceUnavailable}, MaxBodyBytes: maxPhoto,
+	}, func(ctx context.Context, in *addPhotoMemoryInput) (*memoryOutput, error) {
+		m, err := svc.AddPhoto(ctx, domain.Memory{Text: in.Body.Text, EventDate: in.Body.EventDate}, in.Body.Photo)
 		return &memoryOutput{Body: m}, err
 	})
 

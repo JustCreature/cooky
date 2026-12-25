@@ -36,7 +36,7 @@ Out of ideas? "What can we cook in under 20 min with what we have?"
 
 Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
 
-Shortcuts: /cook ramen, /task take out the compost, /list, /memory we danced in the rain`
+Shortcuts: /cook ramen, /task take out the compost, /list, /memory we danced in the rain (also as the caption of a photo)`
 )
 
 // Bot answers the people on the allowlist and ignores everyone else.
@@ -256,6 +256,12 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 		if picture, err = io.ReadAll(file); err != nil {
 			return "", fmt.Errorf("read picture: %w", err)
 		}
+	}
+	if note, ok := strings.CutPrefix(m.Caption, "/memory"); ok && m.Video == nil {
+		if _, err := b.memories.AddPhoto(ctx, domain.Memory{Text: note}, picture); err != nil {
+			return "", err
+		}
+		return "I will remember that.", nil
 	}
 	drop, err := b.media.AddFile(ctx, video, picture, m.Caption, m.From.FirstName)
 	if err != nil {

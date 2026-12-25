@@ -15,8 +15,18 @@ test("tells a memory of the day", async ({ page }) => {
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByText("Remember the goose?")).toBeVisible();
 
+  await page.getByRole("button", { name: "All memories" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add photo" }).click();
+  await (await chooser).setFiles("e2e/barcode.png");
+  const memories = page.getByRole("dialog", { name: "Memories" });
+  await expect(memories).toContainText("A menu at the sea");
+  await expect(memories.locator("img")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "All memories" }).click();
   await page.getByRole("button", { name: "Delete memory: The goose burned" }).click();
+  await page.getByRole("button", { name: "Delete memory: A menu at the sea" }).click();
   await expect(page.getByText("No memories yet")).toBeVisible();
 });

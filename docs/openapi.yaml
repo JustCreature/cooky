@@ -38,6 +38,23 @@ components:
       required:
         - text
       type: object
+    AddPhotoMemoryInputBody:
+      additionalProperties: false
+      properties:
+        event_date:
+          format: date
+          type: string
+        photo:
+          contentEncoding: base64
+          description: JPEG, PNG or WebP picture, base64 encoded
+          minLength: 1
+          type: string
+        text:
+          maxLength: 20000
+          type: string
+      required:
+        - photo
+      type: object
     AddShoppingInputBody:
       additionalProperties: false
       properties:
@@ -158,6 +175,9 @@ components:
         id:
           format: int64
           type: integer
+        photo:
+          description: Name of an uploaded picture
+          type: string
         story:
           type: string
         text:
@@ -563,6 +583,9 @@ components:
         id:
           format: int64
           type: integer
+        photo:
+          description: Name of an uploaded picture
+          type: string
         text:
           type: string
       required:
@@ -2692,6 +2715,43 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Add a memory
+      tags:
+        - Memories
+  /api/memories/photo:
+    post:
+      operationId: add-photo-memory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddPhotoMemoryInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Memory"
+          description: Created
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Add a memory with a photo; without a text, Gemini describes it
       tags:
         - Memories
   /api/memories/today:

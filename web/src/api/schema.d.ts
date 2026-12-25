@@ -550,6 +550,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/memories/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a memory with a photo; without a text, Gemini describes it */
+        post: operations["add-photo-memory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/memories/today": {
         parameters: {
             query?: never;
@@ -920,6 +937,13 @@ export interface components {
             event_date?: string;
             text: string;
         };
+        AddPhotoMemoryInputBody: {
+            /** Format: date */
+            event_date?: string;
+            /** @description JPEG, PNG or WebP picture, base64 encoded */
+            photo: string;
+            text?: string;
+        };
         AddShoppingInputBody: {
             name: string;
             quantity?: string;
@@ -970,6 +994,8 @@ export interface components {
             event_date?: string;
             /** Format: int64 */
             id: number;
+            /** @description Name of an uploaded picture */
+            photo?: string;
             story: string;
             text: string;
         };
@@ -1157,6 +1183,8 @@ export interface components {
             event_date?: string;
             /** Format: int64 */
             id: number;
+            /** @description Name of an uploaded picture */
+            photo?: string;
             text: string;
         };
         Music: {
@@ -3170,6 +3198,57 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-photo-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddPhotoMemoryInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
