@@ -63,6 +63,7 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err := s.changed(s.products.Update(ctx, id, d, source)); err != nil {
 		return err
 	}
+	s.hub.Publish(TopicCooking) // the dish on the stove may contain it
 	if before.Image != d.Image {
 		s.uploads.Remove(ctx, before.Image)
 	}

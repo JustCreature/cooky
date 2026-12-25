@@ -61,7 +61,7 @@ type useInput struct {
 type correctUsedInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		Grams float64 `json:"grams" minimum:"0" maximum:"10000"`
+		Grams float64 `json:"grams" exclusiveMinimum:"0" maximum:"10000"`
 	}
 }
 

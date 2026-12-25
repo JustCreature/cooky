@@ -7,7 +7,7 @@ import type { Session } from "../../cooking/timers";
 import { color } from "../../theme";
 import { Chooser } from "../../ui/Chooser";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
-import { parseAmount } from "../../ui/numbers";
+import { parseAmount, readAmount } from "../../ui/numbers";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
 
@@ -36,11 +36,15 @@ export function UsedCard({ session }: { session: Session }) {
 function Line({ used }: { used: Used }) {
   const [text, setText] = useState<string>(); // undefined while nobody is typing
   const params = { path: { id: used.id } };
-  const save = () => {
-    const grams = parseAmount(text ?? "");
-    setText(undefined);
+  const save = async () => {
+    setText(undefined); // also after a mistake: the amount that still counts comes back
+    const grams = readAmount(text ?? "", used.name);
+    if (grams === 0) throw new Error(`Tap ✕ if ${used.name} was not used`);
     if (grams === undefined || grams === used.grams) return;
-    change("cooking", api.PATCH("/api/cooking/used/{id}", { params, body: { grams } })).catch(showError);
+    await change("cooking", api.PATCH("/api/cooking/used/{id}", { params, body: { grams } }));
+  };
+  const onSave = () => {
+    save().catch(showError);
   };
   return (
     <View style={styles.row}>
@@ -53,8 +57,8 @@ function Line({ used }: { used: Used }) {
         inputMode="decimal"
         value={text ?? String(Math.round(used.grams * 10) / 10)}
         onChangeText={setText}
-        onBlur={save}
-        onSubmitEditing={save}
+        onBlur={onSave}
+        onSubmitEditing={onSave}
         style={styles.grams}
       />
       <Text style={styles.detail}>g</Text>
