@@ -25,6 +25,19 @@ components:
       required:
         - url
       type: object
+    AddMemoryInputBody:
+      additionalProperties: false
+      properties:
+        event_date:
+          format: date
+          type: string
+        text:
+          maxLength: 20000
+          minLength: 1
+          type: string
+      required:
+        - text
+      type: object
     AddShoppingInputBody:
       additionalProperties: false
       properties:
@@ -134,6 +147,25 @@ components:
       required:
         - type
         - title
+      type: object
+    DailyMemory:
+      additionalProperties: false
+      properties:
+        event_date:
+          description: When it happened
+          format: date
+          type: string
+        id:
+          format: int64
+          type: integer
+        story:
+          type: string
+        text:
+          type: string
+      required:
+        - story
+        - id
+        - text
       type: object
     DayTotal:
       additionalProperties: false
@@ -511,6 +543,22 @@ components:
         - download
         - sender
         - created_at
+      type: object
+    Memory:
+      additionalProperties: false
+      properties:
+        event_date:
+          description: When it happened
+          format: date
+          type: string
+        id:
+          format: int64
+          type: integer
+        text:
+          type: string
+      required:
+        - id
+        - text
       type: object
     Music:
       additionalProperties: false
@@ -1299,6 +1347,13 @@ components:
           type: integer
       required:
         - action
+      type: object
+    TodaysMemoryOutputBody:
+      additionalProperties: false
+      properties:
+        memory:
+          $ref: "#/components/schemas/DailyMemory"
+          description: Missing when there are no memories yet
       type: object
     UpdateItemInputBody:
       additionalProperties: false
@@ -2585,6 +2640,104 @@ paths:
       summary: The stored video file; supports range requests
       tags:
         - Media
+  /api/memories:
+    get:
+      operationId: list-memories
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/Memory"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: All memories, the latest events first
+      tags:
+        - Memories
+    post:
+      operationId: add-memory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddMemoryInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Memory"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a memory
+      tags:
+        - Memories
+  /api/memories/today:
+    get:
+      operationId: get-memory-of-the-day
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TodaysMemoryOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: A short story from one of the memories, the same all day
+      tags:
+        - Memories
+  /api/memories/{id}:
+    delete:
+      operationId: delete-memory
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Delete a memory
+      tags:
+        - Memories
   /api/music:
     get:
       operationId: get-music

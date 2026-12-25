@@ -35,6 +35,13 @@ You need Spotify Premium.
 Spotify ends the sign-in after six months; then press the button again. The sign-in is stored in
 `data/spotify.json`, which is not part of the backups.
 
+## Memories
+
+Add memories on the Home screen, send `/memory …` to the bot, or put `.txt` and `.md` files into `data/memories`.
+Each file becomes one memory; a name like `2024-07-31 beach.txt` sets the date. Files are read once, within ten minutes.
+Gemini gets the text of one memory a day to write the story. With a free Google AI Studio key,
+Google may use what you send to improve its products, so leave out what nobody else should read.
+
 ## On the iPad
 
 Install [Tailscale](https://tailscale.com) on the laptop and the iPad, then run `make serve-https`.

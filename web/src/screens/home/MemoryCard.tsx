@@ -1,0 +1,36 @@
+import { useState } from "react";
+import { StyleSheet, Text } from "react-native";
+
+import { api, unwrap } from "../../api/client";
+import { useData } from "../../api/useData";
+import { color } from "../../theme";
+import { Button, Card, CardHeader, Note } from "../../ui/controls";
+import { formatDay, MemoriesSheet } from "./MemoriesSheet";
+
+export function MemoryCard({ day }: { day: string }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useData("memories", () => unwrap(api.GET("/api/memories/today")), day);
+  if (!data) return null; // a slow Gemini must not hold up the screen
+  const { memory } = data;
+  return (
+    <Card>
+      <CardHeader icon="sparkles" title="Memory of the Day">
+        <Button label="All" name="All memories" onPress={() => setOpen(true)} />
+      </CardHeader>
+      {memory ? (
+        <>
+          <Text style={styles.story} numberOfLines={8}>{memory.story}</Text>
+          {memory.event_date && <Text style={styles.date}>{formatDay(memory.event_date)}</Text>}
+        </>
+      ) : (
+        <Note>Write down a few memories, and one of them comes back every day.</Note>
+      )}
+      {open && <MemoriesSheet onClose={() => setOpen(false)} />}
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  story: { color: color.text, fontSize: 17, lineHeight: 25 },
+  date: { color: color.muted, fontSize: 14 },
+});

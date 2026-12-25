@@ -57,7 +57,9 @@ test-web: web/node_modules
 	$(NPM) test
 
 e2e: build ## Run Playwright against the real binary
-	$(NPM) run e2e
+	@$(NPM) run e2e -- --shard=1/2 & first=$$!; \
+	E2E_PORT=18190 $(NPM) run e2e -- --shard=2/2; second=$$?; \
+	wait $$first && exit $$second
 
 openapi: web/node_modules ## Regenerate the API spec and TypeScript types after API changes
 	go run ./cmd/server openapi > docs/openapi.yaml.tmp

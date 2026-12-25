@@ -6,6 +6,7 @@ import { color, compactWidth } from "../../theme";
 import { Note } from "../../ui/controls";
 import { clockTime, dayKey, longDate, useMinute } from "../../ui/time";
 import { CalendarCard } from "./CalendarCard";
+import { MemoryCard } from "./MemoryCard";
 import { TasksCard } from "./TasksCard";
 
 export function HomeScreen() {
@@ -20,10 +21,12 @@ export function HomeScreen() {
           <Text style={styles.date}>{longDate(now)}</Text>
           <WeatherChip now={now} />
         </View>
+        {!compact && <View style={styles.memory}><MemoryCard day={dayKey(now)} /></View>}
       </View>
       <View style={[styles.cards, !compact && styles.column]}>
         {data && <CalendarCard events={data.events} />}
         {data && <TasksCard tasks={data.tasks} />}
+        {compact && <MemoryCard day={dayKey(now)} />}
         {!data && error && <Note>Could not load the calendar and tasks: {error}</Note>}
       </View>
     </View>
@@ -51,6 +54,7 @@ const styles = StyleSheet.create({
   cards: { gap: 14 },
   clock: { color: color.text, fontSize: 132, lineHeight: 140, fontWeight: "700", fontVariant: ["tabular-nums"], ...shadow },
   smallClock: { fontSize: 84, lineHeight: 92 },
+  memory: { marginTop: 24 },
   meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 14 },
   date: { color: color.text, fontSize: 24, fontWeight: "600", ...shadow },
   weather: {
