@@ -307,6 +307,8 @@ components:
     HomeItem:
       additionalProperties: false
       properties:
+        all_day:
+          type: boolean
         due_at:
           description: Always set for calendar events
           format: date-time
@@ -315,6 +317,9 @@ components:
           format: int64
           type: integer
         is_completed:
+          type: boolean
+        read_only:
+          description: From a calendar that is managed elsewhere; the id is 0
           type: boolean
         title:
           type: string

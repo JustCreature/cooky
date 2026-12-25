@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up Kitchen Hub every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

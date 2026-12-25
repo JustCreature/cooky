@@ -18,16 +18,18 @@ export function CalendarCard({ events }: { events: Schemas["HomeItem"][] }) {
       {adding && <EventForm onSaved={() => setAdding(false)} />}
       {events.length === 0 && <Note>Nothing planned today</Note>}
       {events.map((event) => (
-        <View key={event.id} style={styles.row}>
-          <Text style={styles.time}>{event.due_at && clockTime(new Date(event.due_at))}</Text>
+        <View key={`${event.id} ${event.due_at} ${event.title}`} style={styles.row}>
+          <Text style={styles.time}>{event.all_day ? "All day" : event.due_at && clockTime(new Date(event.due_at))}</Text>
           <Text style={styles.title}>{event.title}</Text>
-          <Button
-            label="✕"
-            name={`Delete ${event.title}`}
-            onPress={() => {
-              change("home", api.DELETE("/api/home/items/{id}", { params: { path: { id: event.id } } })).catch(showError);
-            }}
-          />
+          {!event.read_only && (
+            <Button
+              label="✕"
+              name={`Delete ${event.title}`}
+              onPress={() => {
+                change("home", api.DELETE("/api/home/items/{id}", { params: { path: { id: event.id } } })).catch(showError);
+              }}
+            />
+          )}
         </View>
       ))}
     </Card>

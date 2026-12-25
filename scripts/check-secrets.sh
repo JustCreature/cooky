@@ -8,6 +8,7 @@ cat > "$patterns" <<'PATTERNS'
 AQ\.[A-Za-z0-9_-]{30,}
 AIza[A-Za-z0-9_-]{30,}
 [0-9]{8,10}:[A-Za-z0-9_-]{35}
+private-[0-9a-f]{20,}/basic\.ics
 -----BEGIN [A-Z ]*PRIVATE KEY-----
 PATTERNS
 if [ -f .env ]; then

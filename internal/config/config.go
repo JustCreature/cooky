@@ -34,6 +34,8 @@ type Config struct {
 	PublicURL       string // address of the app in the browser
 	SpotifyClientID string
 
+	CalendarURLs []string // secret iCal addresses
+
 	YTDLP string // command that downloads reels
 
 	GeminiKey        string
@@ -74,6 +76,7 @@ func Load() (Config, error) {
 		SpotifyURL:         env("SPOTIFY_URL", "https://api.spotify.com"),
 		PublicURL:          env("PUBLIC_URL", "http://127.0.0.1:8080"),
 		SpotifyClientID:    env("SPOTIFY_CLIENT_ID", ""),
+		CalendarURLs:       parseList(env("CALENDAR_URLS", "")),
 		TelegramURL:        env("TELEGRAM_URL", "https://api.telegram.org"),
 		TelegramToken:      env("TELEGRAM_BOT_TOKEN", ""),
 		TelegramUserIDs:    users,
