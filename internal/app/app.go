@@ -86,7 +86,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		RedirectURL: spotify.CallbackURL(cfg.PublicURL), File: cfg.SpotifyFile(), Now: now,
 	}, hub)
 	memories := service.NewMemories(repo.NewMemories(db), quick, uploads, cfg.MemoryDir(), hub, cfg.Zone, now)
-	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, hub)
+	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, hub, ctx.Done())
 	assistant := service.NewAssistant(ai, quick, video, recipes, cooking, fridge, media, ctx.Done())
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)

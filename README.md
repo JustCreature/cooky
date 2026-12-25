@@ -25,8 +25,8 @@ make run                # http://127.0.0.1:8080
 
 ## At the supermarket
 
-Walk through your supermarket once and send the bot one photo per aisle with the caption `/aisle REWE`, each after the reply to
-the one before. From then on `/list REWE` and the *REWE* button above the shopping list sort the list in walking order.
+Walk through your supermarket once and send the bot one photo per aisle with the caption `/aisle REWE`, or all of them as an
+album in walking order. From then on `/list REWE` and the *REWE* button above the shopping list sort the list in walking order.
 You can also add, move and delete aisles on the Fridge tab under *Stores*.
 
 ## Spotify

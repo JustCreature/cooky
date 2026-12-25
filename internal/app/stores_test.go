@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -83,6 +85,72 @@ func TestShoppingInWalkingOrder(t *testing.T) {
 	}
 }
 
+func TestLongAisleNames(t *testing.T) {
+	k := start(t)
+	store := call[domain.Store](t, k, http.MethodPost, "/api/stores", map[string]any{"name": "REWE"}).ID
+	for sign, want := range map[string]string{
+		"4 Nudeln, Reis, Couscous und Soßen aus aller Welt, Öl, Essig und Gewürze": "4 Nudeln, Reis, Couscous und Soßen aus aller Welt, Öl, Essig",
+		strings.Repeat("ß", 70): strings.Repeat("ß", 60),
+	} {
+		k.remote.gemini.set(fmt.Sprintf(`{"name":%q,"goods":"","found":true}`, sign), nil)
+		path := fmt.Sprintf("/api/stores/%d/aisles", store)
+		if aisle := call[domain.Aisle](t, k, http.MethodPost, path, map[string]any{"photo": photo(t, "")}); aisle.Name != want {
+			t.Errorf("name = %q, want %q", aisle.Name, want)
+		}
+	}
+}
+
+func TestRoutesWhileGeminiIsThinking(t *testing.T) {
+	k := start(t)
+	k.need(t, "Lemon")
+	// addFruit adds an aisle and makes Gemini put the lemon there.
+	addFruit := func(store int64, name string) {
+		k.addAisle(t, store, map[string]any{"name": name})
+		for _, s := range call[[]domain.Store](t, k, http.MethodGet, "/api/stores", nil) {
+			if s.ID == store {
+				k.remote.gemini.when(name, fmt.Sprintf(`{"places":[{"item":1,"aisle":%d}]}`, s.Aisles[len(s.Aisles)-1].ID))
+			}
+		}
+	}
+	edeka := call[domain.Store](t, k, http.MethodPost, "/api/stores", map[string]any{"name": "Edeka"}).ID
+	rewe := call[domain.Store](t, k, http.MethodPost, "/api/stores", map[string]any{"name": "REWE"}).ID
+	addFruit(edeka, "Green corner")
+	addFruit(rewe, "Fruit")
+	if got := k.route(t, edeka); got != "Green corner: Lemon" {
+		t.Fatalf("Edeka = %q", got)
+	}
+
+	k.remote.gemini.gate = make(chan struct{})
+	release := sync.OnceFunc(func() { close(k.remote.gemini.gate) })
+	defer release()
+	screens := make(chan string, 2)
+	for range cap(screens) {
+		go func() { screens <- k.route(t, rewe) }()
+	}
+	eventually(t, "the question", func() bool { return k.remote.gemini.waiting.Load() > 0 })
+	time.Sleep(50 * time.Millisecond) // the other screen would ask now
+	if n := k.remote.gemini.waiting.Load(); n != 1 {
+		t.Errorf("%d questions at the same time, want 1", n)
+	}
+	if got := k.route(t, edeka); got != "Green corner: Lemon" { // everything is known, so this does not wait
+		t.Errorf("Edeka = %q", got)
+	}
+
+	// The answer will be about the old map, so Gemini has to be asked again.
+	old := call[[]domain.Store](t, k, http.MethodGet, "/api/stores", nil)[1].Aisles[0].ID
+	addFruit(rewe, "Citrus hall")
+	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/stores/%d/aisles/%d", rewe, old), nil)
+	release()
+	for range cap(screens) {
+		if got := <-screens; got != "Citrus hall: Lemon" {
+			t.Errorf("REWE = %q", got)
+		}
+	}
+	if n := len(k.remote.gemini.models); n != 3 {
+		t.Errorf("%d questions, want one for Edeka and two for REWE", n)
+	}
+}
+
 func TestStoreMapFromTelegram(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
@@ -91,12 +159,63 @@ func TestStoreMapFromTelegram(t *testing.T) {
 	k.remote.telegram.send(partnerA, map[string]any{"caption": "/aisle Edeka", "photo": picture})
 	k.waitForMessage(t, "to 101: Edeka, stop 1: Dairy")
 	k.need(t, "Milk")
+	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.telegram.receive(partnerA, "/list Edeka")
+	k.waitForMessage(t, "to 101: Somewhere else\n• Milk\n\nGemini is busy")
 	k.remote.gemini.set(`{"places":[{"item":1,"aisle":1}]}`, nil)
-	k.remote.telegram.receive(partnerA, "/list edeka")
+	k.remote.telegram.receive(partnerA, "/list\nedeka")
 	k.waitForMessage(t, "to 101: Dairy\n• Milk")
 	k.remote.telegram.receive(partnerA, "/list")
 	k.waitForMessage(t, "to 101: Shopping list:\n• Milk")
 	k.remote.gemini.set(`{"name":"","goods":"","found":false}`, nil)
 	k.remote.telegram.send(partnerA, map[string]any{"caption": "/aisle Edeka", "photo": picture})
 	k.waitForMessage(t, "does not show an aisle")
+}
+
+func TestAislesFromTelegramKeepTheirOrder(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(`{"name":"Shelf","goods":"","found":true}`, nil)
+	k.remote.gemini.gate = make(chan struct{})
+	release := sync.OnceFunc(func() { close(k.remote.gemini.gate) })
+	defer release()
+	picture := []any{map[string]any{"file_id": "photo"}}
+	k.remote.telegram.send(partnerA, map[string]any{"caption": "/aisle@KitchenBot\nREWE", "photo": picture, "media_group_id": "7"})
+	for range 3 { // only the first photo of an album has the caption
+		k.remote.telegram.send(partnerA, map[string]any{"photo": picture, "media_group_id": "7"})
+	}
+	k.remote.telegram.send(partnerB, map[string]any{"caption": "/aisle Edeka", "photo": picture})
+	k.remote.telegram.receive(partnerB, "/task Buy bags")
+	k.runJobs(t)
+	k.waitForMessage(t, "Buy bags") // more aisles than replies at a time do not block other messages
+	eventually(t, "the first photo", func() bool { return k.remote.gemini.waiting.Load() > 0 })
+	time.Sleep(50 * time.Millisecond) // the other photos would arrive now
+	if n := k.remote.gemini.waiting.Load(); n != 1 {
+		t.Errorf("%d photos at the same time, want 1", n)
+	}
+	release()
+	k.waitForMessage(t, "Edeka, stop 1")
+	var got []string
+	for _, line := range strings.Split(k.remote.telegram.messages(), "\n") {
+		if _, reply, ok := strings.Cut(line, ": "); ok && strings.Contains(reply, "Shelf") {
+			got = append(got, strings.TrimSuffix(reply, ": Shelf. Send the next aisle when you get there."))
+		}
+	}
+	if want := "REWE, stop 1; REWE, stop 2; REWE, stop 3; REWE, stop 4; Edeka, stop 1"; strings.Join(got, "; ") != want {
+		t.Errorf("replies = %q", got)
+	}
+}
+
+func TestStoreIsOnlyCreatedForAnAisle(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	photo := map[string]any{"caption": "/aisle Edeka", "photo": []any{map[string]any{"file_id": "photo"}}}
+	k.remote.gemini.set(`{"name":"","goods":"","found":false}`, nil)
+	k.remote.telegram.send(partnerA, photo)
+	k.waitForMessage(t, "does not show an aisle")
+	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.telegram.send(partnerA, photo)
+	k.waitForMessage(t, "Gemini is overloaded")
+	if stores := call[[]domain.Store](t, k, http.MethodGet, "/api/stores", nil); len(stores) != 0 {
+		t.Errorf("stores = %+v, want none", stores)
+	}
 }
