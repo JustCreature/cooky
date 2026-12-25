@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +27,7 @@ const TopicMemories = "memories"
 const (
 	maxMemory     = 20_000 // characters
 	maxMemoryFile = maxMemory * utf8.UTFMax
+	maxPhotoFile  = 32 << 20 // bytes, enough for a JPEG with the most pixels that the images package accepts
 	importPause   = 10 * time.Minute
 	storyRetry    = 15 * time.Minute
 	photoPause    = 6 * time.Second
@@ -157,9 +157,13 @@ func (s *Memories) Run(ctx context.Context) {
 
 // importFiles reads every text and picture once, also in subdirectories. A name like "2024-07-31 beach.txt" sets the date.
 func (s *Memories) importFiles(ctx context.Context) error {
-	known, err := s.repo.Imported(ctx)
+	names, err := s.repo.Imported(ctx)
 	if err != nil {
 		return err
+	}
+	known := make(map[string]bool, len(names))
+	for _, name := range names {
+		known[name] = true
 	}
 	added := false
 	defer func() {
@@ -174,14 +178,27 @@ func (s *Memories) importFiles(ctx context.Context) error {
 		if err != nil || ctx.Err() != nil {
 			return errors.Join(err, ctx.Err())
 		}
+		if strings.HasPrefix(file.Name(), ".") {
+			if file.IsDir() {
+				return fs.SkipDir // trash, thumbnails and the like
+			}
+			return nil
+		}
 		name, err := filepath.Rel(s.dir, path)
-		if err != nil || !file.Type().IsRegular() || strings.HasPrefix(file.Name(), ".") || slices.Contains(known, name) {
+		if err != nil || !file.Type().IsRegular() || known[name] {
 			return err
 		}
-		m, err := s.readFile(ctx, path)
+		info, err := file.Info()
+		if err != nil {
+			return err
+		}
+		m, err := s.readFile(ctx, path, info.Size())
 		if errors.Is(err, domain.ErrInvalid) {
 			slog.WarnContext(ctx, "memory file skipped", "file", name, "err", err)
-			return nil
+			if s.now().Sub(info.ModTime()) < importPause {
+				return nil // it may still be copied, so the next round looks again
+			}
+			return s.repo.Skip(ctx, name)
 		}
 		if err != nil || m.Text == "" {
 			return err // Gemini is busy or has no key: the next round continues here
@@ -204,14 +221,17 @@ func (s *Memories) importFiles(ctx context.Context) error {
 }
 
 // readFile returns an empty memory for files of other kinds.
-func (s *Memories) readFile(ctx context.Context, path string) (domain.Memory, error) {
-	picture := false
+func (s *Memories) readFile(ctx context.Context, path string, size int64) (domain.Memory, error) {
+	picture, limit := false, int64(maxMemoryFile)
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".txt", ".md":
 	case ".jpg", ".jpeg", ".png", ".webp":
-		picture = true
+		picture, limit = true, maxPhotoFile
 	default:
 		return domain.Memory{}, nil
+	}
+	if size > limit {
+		return domain.Memory{}, fmt.Errorf("%w: the file has %d bytes, the limit is %d", domain.ErrInvalid, size, limit)
 	}
 	data, err := os.ReadFile(path) //nolint:gosec // the path comes from our own directory listing
 	if err != nil {

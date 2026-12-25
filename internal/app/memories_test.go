@@ -1,7 +1,9 @@
 package app_test
 
 import (
+	"bytes"
 	"fmt"
+	"image"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -219,7 +221,7 @@ func TestPhotoMemories(t *testing.T) {
 	if added.EventDate != "2019-08-04" {
 		t.Errorf("the date on the photo was not used: %+v", added)
 	}
-	k.remote.telegram.send(partnerA, map[string]any{"caption": "/memory Our first garden", "photo": []any{map[string]any{"file_id": "photo"}}})
+	k.remote.telegram.send(partnerA, map[string]any{"caption": " /memory\nOur first garden", "photo": []any{map[string]any{"file_id": "photo"}}})
 	k.waitForMessage(t, "to 101: I will remember that.")
 	if own := memories()[2]; own.Text != "Our first garden" || own.Photo == "" {
 		t.Errorf("own text = %+v", own)
@@ -230,5 +232,106 @@ func TestPhotoMemories(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(filepath.Join(k.dir, "uploads")); len(files) != 0 {
 		t.Errorf("%d pictures are left", len(files))
+	}
+}
+
+// library writes files into the memories directory, as if they had been there for an hour.
+func (k kitchen) library(t *testing.T, files map[string][]byte) {
+	t.Helper()
+	for name, data := range files {
+		path := filepath.Join(k.dir, "memories", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		k.touch(t, name, time.Hour)
+	}
+}
+
+func (k kitchen) touch(t *testing.T, name string, age time.Duration) {
+	t.Helper()
+	changed := k.clock.Now().Add(-age)
+	if err := os.Chtimes(filepath.Join(k.dir, "memories", name), changed, changed); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (k kitchen) readFiles(t *testing.T) string {
+	t.Helper()
+	var names string
+	if err := k.conn.QueryRowContext(t.Context(),
+		"SELECT coalesce(group_concat(name, ' '), '') FROM (SELECT name FROM memory_files ORDER BY name)").Scan(&names); err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+func TestUnusableMemoryFilesAreReadOnce(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.when("Describe this photo", `{"text":"","writing":"","date":""}`)
+	k.library(t, map[string][]byte{
+		".trash/deleted.txt": []byte("We want to forget this"), "blank.jpg": photo(t, ""), "broken.png": []byte("x"), "empty.txt": []byte(" "),
+		"half.jpg": photo(t, "")[:500], "huge.jpg": nil, "huge.txt": []byte("Long ago" + strings.Repeat("\n", 80_000)), "last.txt": []byte("We adopted a cactus"),
+	})
+	if err := os.Truncate(filepath.Join(k.dir, "memories", "huge.jpg"), 33<<20); err != nil {
+		t.Fatal(err)
+	}
+	k.touch(t, "huge.jpg", time.Hour)
+	k.touch(t, "half.jpg", time.Second) // still being copied
+	k.runJobs(t)
+	eventually(t, "the last file", func() bool { return strings.HasSuffix(k.readFiles(t), "last.txt") })
+	if got := k.readFiles(t); got != "blank.jpg broken.png empty.txt huge.jpg huge.txt last.txt" {
+		t.Errorf("files that are not read again = %q", got)
+	}
+	if n := k.remote.gemini.questions(); n != 1 {
+		t.Errorf("Gemini saw %d photos, want only the blank one", n)
+	}
+
+	k.library(t, map[string][]byte{"later.txt": []byte("The cactus died")})
+	k.runJobs(t) // the next round
+	eventually(t, "the later file", func() bool { return strings.Contains(k.readFiles(t), "later.txt") })
+	if n := k.remote.gemini.questions(); n != 1 {
+		t.Errorf("Gemini was asked again about the blank photo")
+	}
+	if list := call[[]domain.Memory](t, k, http.MethodGet, "/api/memories", nil); len(list) != 2 {
+		t.Errorf("memories = %+v", list)
+	}
+}
+
+func TestPhotosWaitForGemini(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.library(t, map[string][]byte{"beach.jpg": photo(t, "")})
+	k.runJobs(t)
+	eventually(t, "the first try", func() bool { return k.remote.gemini.questions() == 1 })
+	k.remote.gemini.set(`{"text":"Sand everywhere","writing":"","date":""}`, nil)
+	k.runJobs(t) // the next round
+	eventually(t, "the photo", func() bool { return k.readFiles(t) == "beach.jpg" })
+}
+
+func TestPhotoKeepsTheDateAndRotationOfTheCamera(t *testing.T) {
+	k := start(t)
+	taken, err := os.ReadFile("../../web/e2e/camera.jpg") // 40x30 pixels, taken on 1 June 2018 with an upright phone
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := call[domain.Memory](t, k, http.MethodPost, "/api/memories/photo", map[string]any{"photo": taken, "text": "Sand in the pasta"})
+	if m.EventDate != "2018-06-01" {
+		t.Errorf("date = %q", m.EventDate)
+	}
+	_, stored := k.send(t, http.MethodGet, "/api/uploads/"+m.Photo, nil)
+	if size, _, err := image.DecodeConfig(bytes.NewReader(stored)); err != nil || size.Width != 30 || size.Height != 40 {
+		t.Errorf("stored picture = %dx%d, %v", size.Width, size.Height, err)
+	}
+}
+
+func TestPhotoThatGeminiRefuses(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(blocked, nil)
+	code, body := k.send(t, http.MethodPost, "/api/memories/photo", map[string]any{"photo": photo(t, "")})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "refuses") {
+		t.Errorf("answer = %d %s", code, body)
 	}
 }

@@ -1,4 +1,5 @@
 const longestSide = 1600;
+const maxOriginal = 8 * 1024 * 1024; // bytes: base64 adds a third, and the server takes requests of 12 MB
 
 /** Lets people take or choose a photo. Returns undefined when they change their mind. */
 export function choosePhoto(): Promise<File | undefined> {
@@ -17,6 +18,21 @@ export function choosePhoto(): Promise<File | undefined> {
     document.body.append(input); // Safari may throw away a detached input while the camera is open
     input.click();
   });
+}
+
+/**
+ * Returns a photo as base64 with everything the camera wrote into it, such as the date.
+ * Pictures that the server does not take, like HEIC, are converted by toBase64 and lose that.
+ */
+export async function originalBase64(file: File): Promise<string> {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > maxOriginal) return toBase64(file);
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new Error("This picture cannot be opened"));
+    reader.readAsDataURL(file);
+  });
+  return url.slice(url.indexOf(",") + 1);
 }
 
 /** Shrinks a photo in the browser, turns it upright and returns it as base64 encoded JPEG. */

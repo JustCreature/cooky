@@ -72,7 +72,15 @@ func (r *Memories) Import(ctx context.Context, file string, m domain.Memory) (bo
 	return true, tx.Commit()
 }
 
-// Imported returns the names of the files that were imported.
+// Skip remembers a file that cannot become a memory, so that it is not read again.
+func (r *Memories) Skip(ctx context.Context, file string) error {
+	if _, err := r.db.ExecContext(ctx, "INSERT INTO memory_files (name) VALUES (?) ON CONFLICT DO NOTHING", file); err != nil {
+		return fmt.Errorf("skip memory file: %w", err)
+	}
+	return nil
+}
+
+// Imported returns the names of the files that were imported or skipped.
 func (r *Memories) Imported(ctx context.Context) ([]string, error) {
 	return collect(ctx, r.db, func(rows *sql.Rows) (string, error) {
 		var name string

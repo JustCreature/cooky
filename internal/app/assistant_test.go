@@ -44,6 +44,13 @@ func (g *geminiFake) when(part, answer string) {
 	g.script[part] = answer
 }
 
+// questions returns how often any model was asked since the last call of set.
+func (g *geminiFake) questions() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.models)
+}
+
 func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.gate != nil {
 		g.waiting.Add(1)
@@ -68,10 +75,17 @@ func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer = scripted
 		}
 	}
+	if answer == blocked {
+		_, _ = io.WriteString(w, `{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}`)
+		return
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{
 		"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": answer}}},
 	}}})
 }
+
+// blocked as an answer means that Gemini refuses the question.
+const blocked = "blocked"
 
 func ramenJSON(t *testing.T) string {
 	t.Helper()

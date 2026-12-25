@@ -18,9 +18,10 @@ test("tells a memory of the day", async ({ page }) => {
   await page.getByRole("button", { name: "All memories" }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Add photo" }).click();
-  await (await chooser).setFiles("e2e/barcode.png");
+  await (await chooser).setFiles("e2e/camera.jpg");
   const memories = page.getByRole("dialog", { name: "Memories" });
   await expect(memories).toContainText("A menu at the sea");
+  await expect(memories).toContainText("June 1, 2018"); // the camera wrote it into the photo
   await expect(memories.locator("img")).toBeVisible();
   await page.getByRole("button", { name: "Close", exact: true }).click();
 

@@ -7,7 +7,8 @@ import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
-import { choosePhoto, toBase64 } from "../fridge/photo";
+import { useBusy } from "../../ui/useBusy";
+import { choosePhoto, originalBase64 } from "../fridge/photo";
 import { pictureUrl } from "../fridge/products";
 
 export const formatDay = (day: string) =>
@@ -17,24 +18,18 @@ export function MemoriesSheet({ onClose }: { onClose: () => void }) {
   const { data } = useData("memories", () => unwrap(api.GET("/api/memories")));
   const [text, setText] = useState("");
   const [date, setDate] = useState("");
-  const [busy, setBusy] = useState(false);
-  const save = async (file?: File) => {
-    setBusy(true);
-    try {
+  const [busy, run] = useBusy();
+  const save = (file?: File) =>
+    run(async () => {
       const event_date = date || undefined;
-      if (file) await change("memories", api.POST("/api/memories/photo", { body: { photo: await toBase64(file), text, event_date } }));
+      if (file) await change("memories", api.POST("/api/memories/photo", { body: { photo: await originalBase64(file), text, event_date } }));
       else await change("memories", api.POST("/api/memories", { body: { text, event_date } }));
       setText("");
       setDate("");
-    } catch (error) {
-      showError(error);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   const addPhoto = async () => {
     const file = await choosePhoto();
-    if (file) await save(file);
+    if (file) save(file);
   };
   return (
     <Sheet title="Memories" onClose={onClose}>
@@ -44,7 +39,7 @@ export function MemoriesSheet({ onClose }: { onClose: () => void }) {
       <View style={styles.row}>
         <Field aria-label="Date" placeholder="Date, like 2024-07-31 (optional)" inputMode="numeric" value={date} onChangeText={setDate} />
         <Button label="Add photo" disabled={busy} onPress={() => void addPhoto()} />
-        <Button label="Add" name="Save memory" kind="primary" disabled={busy || text.trim() === ""} onPress={() => void save()} />
+        <Button label="Add" name="Save memory" kind="primary" disabled={busy || text.trim() === ""} onPress={() => save()} />
       </View>
       {busy && <Note>Saving…</Note>}
       {data?.length === 0 && <Note>No memories yet</Note>}
