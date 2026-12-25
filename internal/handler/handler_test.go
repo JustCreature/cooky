@@ -106,6 +106,34 @@ func TestBackup(t *testing.T) {
 	}
 }
 
+func TestOverlappingBackups(t *testing.T) {
+	a := start(t)
+	_, body := a.do(t, http.MethodPost, "/api/admin/backup", nil)
+	dir := filepath.Dir(body["path"])
+	for i := range 300 { // enough old snapshots to keep every request busy removing them
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("kitchen-2000-%03d.db", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codes := make(chan int)
+	for range 4 {
+		go func() {
+			res, err := a.Client().Post(a.URL+"/api/admin/backup", "", nil) //nolint:noctx // ends with the server
+			if err != nil {
+				codes <- 0
+				return
+			}
+			_ = res.Body.Close()
+			codes <- res.StatusCode
+		}()
+	}
+	for range 4 {
+		if code := <-codes; code != 201 {
+			t.Errorf("status = %d, want 201", code)
+		}
+	}
+}
+
 func TestInternalErrorsAreHidden(t *testing.T) {
 	a := start(t)
 	_ = a.conn.Close()
