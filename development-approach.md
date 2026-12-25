@@ -1,0 +1,93 @@
+# Development approach
+
+How we build Kitchen Hub. *What* we build is in
+[the PRD](planning/kitchen-hub-final-prd-implementation-spec.md).
+
+## Pull requests
+
+- Every change reaches `main` through a PR. **Nothing is merged without the owner's explicit approval.**
+- PRs are **stacked**: each branch starts from the previous one, and each PR targets the previous branch.
+- The stack is updated with **rebase, never merge commits**.
+- Split by meaning. Prefer one complete, bigger feature (API + UI + tests) over many fragments.
+- Size: aim for under 2k changed lines, 3k at most, unless splitting would make no sense.
+  Lockfiles, generated files and `planning/` do not count.
+- Each PR leaves the app working, with `make check` and `make e2e` green.
+- The PR description says what changed, how it was verified, and what was left out.
+
+### Working with the stack
+
+```bash
+# Start the next PR from the tip of the stack
+git switch -c stage0/05-next stage0/04-current
+gh pr create --base stage0/04-current
+
+# Change an earlier PR, then move everything above it
+git switch stage0/02-foo                       # edit and commit
+git switch stage0/05-next                      # tip of the stack
+git rebase --update-refs stage0/02-foo         # moves every branch in between
+git push --force-with-lease origin <each moved branch>
+
+# After PR 02 is approved and rebase-merged into main
+gh pr edit <PR 03> --base main                 # retarget BEFORE deleting branch 02
+git fetch origin
+git switch stage0/05-next
+git rebase --update-refs --onto origin/main stage0/02-foo
+git push --force-with-lease origin <each moved branch>
+```
+
+Merge from the bottom up with GitHub's "Rebase and merge". Rebase merging rewrites commit ids,
+which is why the rest of the stack needs `--onto`.
+
+## Testing
+
+| Kind | Tool | Use it for |
+| :--- | :--- | :--- |
+| **Integration (default)** | `go test` | Real HTTP handlers and a real temporary SQLite file. Only third-party services are faked, with `httptest` servers. |
+| **UI** | Playwright, one Chrome project | User flows against the real Go binary and a temporary database, at iPad size (1024x768). |
+| **Unit (only where it pays)** | `go test`, Vitest | Pure logic with many edge cases: timer arithmetic, formatting, parsing. |
+
+- Do not mock our own database or packages, and do not write unit tests that repeat an integration test.
+- Tests never call Gemini, Telegram, Open-Meteo or Unsplash.
+- A bug fix comes with a test that fails without it.
+
+## Quality gates
+
+- Go: `golangci-lint` (also checks formatting), `go test -race`.
+- TypeScript: `tsc --noEmit` in strict mode, ESLint, Vitest.
+- GitHub Actions runs lint, type checks, tests, build and Playwright on every PR, including stacked ones.
+
+## Commands
+
+The `Makefile` is the only entry point; CI calls the same targets. Run `make help` for the list.
+
+| Target | Purpose |
+| :--- | :--- |
+| `make setup` | Install dependencies and pinned tools |
+| `make dev` | Run the app locally |
+| `make build` | Build the web bundle and the Go binary |
+| `make lint` / `make test` / `make e2e` | Linters and type checks / Go and Vitest / Playwright |
+| `make check` | Lint and test: run before every push |
+
+Targets are added by the PR that introduces the code they run.
+
+## Secrets and personal data
+
+The repository is **public**.
+
+- Secrets live only in the git-ignored `.env`; `.env.example` lists variable names with empty values.
+- `data/` (database, photos, memories, backups) is never committed.
+- Check the staged diff for keys before every push. A leaked key must be revoked; deleting the commit is not enough.
+
+## Stage 0 stack
+
+| PR | Branch | Contents |
+| :--- | :--- | :--- |
+| 1 | `stage0/01-docs` | This document, `CLAUDE.md`, planning files |
+| 2 | `stage0/02-backend-foundation` | Go server, full schema and migrations, SSE, backups, Makefile, CI |
+| 3 | `stage0/03-web-shell` | Expo web app served by Go: 5 tabs, top bar, live connection; Vitest and Playwright |
+| 4 | `stage0/04-home` | Clock, weather, daily photo, calendar and tasks |
+| 5 | `stage0/05-cooking` | Recipes, active cooking, server-owned timers, cooking pill and alert bubble |
+| 6 | `stage0/06-gemini` | Recipe generation, Ask Gemini drawer, Copy Prompt |
+| 7 | `stage0/07-telegram` | Bot with allowlist, "I want to cook ramen", tasks, timer alerts |
+
+Later stages follow the PRD roadmap and get their own stack.

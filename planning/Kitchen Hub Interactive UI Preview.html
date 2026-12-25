@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Kitchen Hub — Interactive UI Preview</title>
+<style>
+  :root {
+    --bg: #11100f;
+    --bg-elev: rgba(28, 25, 23, 0.84);
+    --bg-card: rgba(34, 30, 27, 0.86);
+    --border: rgba(255, 240, 220, 0.12);
+    --border-strong: rgba(245, 158, 11, 0.55);
+    --text: #faf6f0;
+    --muted: #b6aba0;
+    --accent: #f59e0b;
+    --accent-soft: rgba(245, 158, 11, 0.16);
+    --blue: #38bdf8;
+    --blue-soft: rgba(56, 189, 248, 0.16);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.16);
+    --yellow: #eab308;
+    --yellow-soft: rgba(234, 179, 8, 0.16);
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.16);
+    --radius: 14px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+
+  .app-shell { display: flex; flex-direction: column; height: 100%; width: 100%; }
+
+  /* Preview Viewport Switcher */
+  .preview-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 4px 12px; background: #090807; border-bottom: 1px solid var(--border);
+    font-size: 11px; color: var(--muted); flex-shrink: 0;
+  }
+  .preview-bar button {
+    background: #1d1a17; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;
+  }
+  .preview-bar button.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+  .preview-stage { flex: 1; min-height: 0; display: flex; justify-content: center; background: #070606; overflow: hidden; }
+  .device-frame {
+    width: 100%; height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden;
+    background:
+      radial-gradient(circle at 20% 25%, rgba(245, 158, 11, 0.16), transparent 55%),
+      radial-gradient(circle at 85% 80%, rgba(56, 189, 248, 0.14), transparent 50%),
+      linear-gradient(160deg, #1f1a16 0%, #131211 55%, #171c20 100%);
+    transition: max-width 0.2s ease;
+  }
+  .device-frame.mode-ipad { max-width: 1024px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .device-frame.mode-split { max-width: 680px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .device-frame.mode-wide { max-width: 100%; }
+
+  /* TOP SPOTIFY BAR */
+  .top-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 14px; margin: 10px 14px 0; background: var(--bg-elev);
+    border: 1px solid var(--border); border-radius: 14px; flex-shrink: 0; min-height: 54px;
+  }
+  .track-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .album-art {
+    width: 36px; height: 36px; border-radius: 8px; background: linear-gradient(135deg, #d97706, #78350f);
+    display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;
+  }
+  .track-text { min-width: 0; }
+  .track-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-artist { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spotify-controls { display: flex; align-items: center; gap: 6px; }
+  .icon-btn {
+    min-width: 38px; height: 38px; border-radius: 10px; border: 1px solid transparent;
+    background: rgba(255,255,255,0.06); color: var(--text); font-size: 15px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .icon-btn:active { transform: scale(0.95); }
+  .icon-btn.primary { background: var(--accent); color: #111; font-weight: 700; }
+  .volume-wrap { display: flex; align-items: center; gap: 6px; width: 120px; }
+  .volume-wrap input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .device-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; height: 36px;
+    border-radius: 10px; background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+    color: var(--text); font-size: 12px; cursor: pointer; white-space: nowrap;
+  }
+
+  /* MAIN CONTENT */
+  .main-content { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; -webkit-overflow-scrolling: touch; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .card-title {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+    margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 14px; }
+  .grid-cook-split { display: grid; grid-template-columns: 260px 1fr; gap: 14px; align-items: start; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    min-height: 38px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.07); color: var(--text); font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-accent { background: var(--accent); color: #14110f; border-color: var(--accent); }
+  .btn-danger { background: var(--red-soft); color: var(--red); border-color: rgba(239,68,68,0.35); }
+  .btn-sm { min-height: 30px; padding: 4px 9px; font-size: 12px; border-radius: 8px; }
+  .pill {
+    padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .pill.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .badge { display: inline-block; padding: 3px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+  .badge-amber { background: var(--accent-soft); color: var(--accent); }
+  .badge-green { background: var(--green-soft); color: var(--green); }
+  .badge-red { background: var(--red-soft); color: var(--red); }
+  .badge-blue { background: var(--blue-soft); color: var(--blue); }
+
+  /* HOME */
+  .hero-clock { font-size: 62px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
+  .hero-meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 15px; }
+  .weather-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--text); font-size: 13px; }
+  .memory-box { margin-top: 16px; display: flex; gap: 12px; align-items: center; }
+  .memory-thumb { width: 68px; height: 68px; border-radius: 10px; flex-shrink: 0; background: linear-gradient(135deg, #f59e0b, #0e7490); display: flex; align-items: center; justify-content: center; font-size: 26px; }
+  .check-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.06); cursor: pointer; font-size: 14px; }
+  .check-row:last-child { border-bottom: none; }
+  .check-box { width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--muted); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 12px; }
+  .check-row.done .check-box { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 800; }
+  .check-row.done span { text-decoration: line-through; color: var(--muted); }
+
+  /* COOK */
+  .recipe-list-item {
+    padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.03); cursor: pointer; transition: border-color 0.15s;
+  }
+  .recipe-list-item.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .step-card { padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); margin-bottom: 10px; }
+  .step-card.current { border-color: var(--accent); background: rgba(245, 158, 11, 0.08); }
+  .step-card.completed { opacity: 0.68; }
+  .step-text { font-size: 14px; line-height: 1.45; margin: 6px 0 10px; }
+  .full-scroll-recipe .grid-2 { grid-template-columns: 1fr; }
+
+  /* FRIDGE */
+  .stock-toggle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
+  .stock-btn { padding: 7px 4px; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.04); color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; }
+  .stock-btn.active-have { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+  .stock-btn.active-low { background: var(--yellow-soft); border-color: var(--yellow); color: var(--yellow); }
+  .stock-btn.active-out { background: var(--red-soft); border-color: var(--red); color: var(--red); }
+
+  /* MACROS (FatSecret-style) */
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 8px; }
+  .cal-head { text-align: center; font-size: 11px; color: var(--muted); padding-bottom: 4px; }
+  .cal-day {
+    border-radius: 10px; border: 1px solid var(--border); background: rgba(255,255,255,0.03);
+    padding: 6px 4px; text-align: center; cursor: pointer; min-height: 52px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  }
+  .cal-day.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .cal-day .d-num { font-size: 13px; font-weight: 700; }
+  .cal-day .d-kcal { font-size: 10px; color: var(--muted); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .dot-green { background: var(--green); }
+  .dot-amber { background: var(--accent); }
+  .dot-red { background: var(--red); }
+
+  .ratio-bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,0.08); margin: 8px 0; }
+  .ratio-c { background: #38bdf8; }
+  .ratio-f { background: #f59e0b; }
+  .ratio-p { background: #22c55e; }
+
+  .meal-group { margin-bottom: 12px; }
+  .meal-header { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; }
+  .diary-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 13px; }
+  .diary-item:last-child { border-bottom: none; }
+
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; margin-bottom: 10px; }
+  .stat-box { background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+  .stat-val { font-size: 18px; font-weight: 800; }
+  .stat-lbl { font-size: 11px; color: var(--muted); }
+
+  .week-chart { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; height: 115px; padding-top: 12px; }
+  .week-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+  .wbar { width: 18px; border-radius: 4px 4px 0 0; background: var(--accent); }
+
+  /* MEDIA */
+  .video-stage {
+    position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: 12px;
+    background: linear-gradient(135deg, #27211c, #13171b); border: 1px solid var(--border);
+    overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: 14px;
+  }
+  .video-stage.reel-mode { aspect-ratio: 9 / 12; max-height: 350px; margin: 0 auto; max-width: 280px; }
+  .scrubber-wrap { display: flex; align-items: center; gap: 8px; }
+  .scrubber-wrap input[type="range"] { flex: 1; accent-color: var(--accent); }
+
+  /* BOTTOM BAR */
+  .bottom-bar {
+    position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 8px 12px; margin: 0 14px 10px; background: var(--bg-elev);
+    border: 1px solid var(--border); border-radius: 16px; flex-shrink: 0;
+  }
+  .nav-group { display: flex; align-items: center; gap: 4px; flex: 1; }
+  .nav-btn {
+    flex: 1; max-width: 112px; min-height: 44px; border-radius: 11px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .nav-btn.active { background: var(--accent-soft); border-color: var(--border-strong); color: var(--accent); }
+  .active-cook-wrap { position: relative; flex-shrink: 0; }
+  .active-cook-pill {
+    min-height: 44px; padding: 0 14px; border-radius: 12px; border: none;
+    background: linear-gradient(135deg, #f59e0b, #ea580c); color: #14100d; font-size: 13px; font-weight: 800;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 7px; box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+  }
+  .timer-bubble {
+    position: absolute; bottom: 54px; right: 0; background: #faf6f0; color: #14110f;
+    padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45); cursor: pointer; display: none;
+  }
+  .timer-bubble.show { display: block; }
+  .timer-bubble::after { content: ""; position: absolute; bottom: -6px; right: 22px; width: 12px; height: 12px; background: #faf6f0; transform: rotate(45deg); }
+
+  /* DRAWER & MODALS */
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(370px, 92%);
+    background: #1b1815; border-left: 1px solid var(--border-strong); z-index: 40;
+    display: flex; flex-direction: column; transform: translateX(100%); transition: transform 0.2s ease;
+  }
+  .drawer.open { transform: translateX(0); }
+  .chat-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; max-width: 90%; }
+  .msg.ai { background: rgba(255,255,255,0.07); align-self: flex-start; border: 1px solid var(--border); }
+  .msg.user { background: var(--accent-soft); border: 1px solid var(--border-strong); align-self: flex-end; }
+  .chat-input-row { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--border); }
+  .chat-input-row input, .field {
+    flex: 1; min-height: 38px; border-radius: 10px; border: 1px solid var(--border);
+    background: #111; color: var(--text); padding: 0 10px; font-size: 13px; width: 100%;
+  }
+
+  .modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.68); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .modal-backdrop.open { display: flex; }
+  .modal { width: min(440px, 100%); background: #1d1916; border: 1px solid var(--border-strong); border-radius: 16px; padding: 16px; }
+  .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); background: #27221d; border: 1px solid var(--accent); color: var(--text); padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; z-index: 60; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+  .toast.show { opacity: 1; }
+
+  /* RESPONSIVE */
+  .device-frame.mode-split .grid-2,
+  .device-frame.mode-split .grid-3,
+  .device-frame.mode-split .grid-cook-split { grid-template-columns: 1fr; }
+  .device-frame.mode-split .volume-wrap { display: none; }
+  .device-frame.mode-split .nav-label { display: none; }
+  .device-frame.mode-split .hero-clock { font-size: 46px; }
+
+  @media (max-width: 780px) {
+    .grid-2, .grid-cook-split { grid-template-columns: 1fr; }
+    .grid-3 { grid-template-columns: repeat(2, 1fr); }
+    .volume-wrap, .nav-label { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <div class="preview-bar">
+    <span><strong>Kitchen Hub Preview</strong> — Updated Cook List + FatSecret-Style Macros & Calendar</span>
+    <div class="row" style="gap:4px;">
+      <button id="sz-ipad" class="active" onclick="setFrame('ipad')">iPad 4:3 (1024px)</button>
+      <button id="sz-split" onclick="setFrame('split')">Split View (680px)</button>
+      <button id="sz-wide" onclick="setFrame('wide')">Full Screen</button>
+    </div>
+  </div>
+
+  <div class="preview-stage">
+    <div id="deviceFrame" class="device-frame mode-ipad">
+      <div id="toast" class="toast"></div>
+
+      <!-- TOP SPOTIFY BAR -->
+      <header class="top-bar">
+        <div class="track-info">
+          <div class="album-art" id="albumArt">🎷</div>
+          <div class="track-text">
+            <div class="track-title" id="trackTitle">Sunday Morning Jazz</div>
+            <div class="track-artist" id="trackArtist">Kitchen Lo-Fi Quartet</div>
+          </div>
+        </div>
+        <div class="spotify-controls">
+          <button class="icon-btn" onclick="prevTrack()">⏮</button>
+          <button class="icon-btn primary" id="playBtn" onclick="togglePlay()">⏸</button>
+          <button class="icon-btn" onclick="nextTrack()">⏭</button>
+        </div>
+        <div class="volume-wrap">
+          <span>🔊</span>
+          <input type="range" min="0" max="100" value="65" oninput="showToast('Spotify volume: ' + this.value + '%')">
+        </div>
+        <button class="device-btn" onclick="cycleDevice()"><span>📺</span><span id="deviceName">Living Room TV</span></button>
+      </header>
+
+      <!-- MAIN CONTENT -->
+      <main class="main-content">
+
+        <!-- 1. HOME TAB -->
+        <section id="tab-home" class="tab-panel active">
+          <div class="grid-2">
+            <div class="stack">
+              <div class="card">
+                <div class="hero-clock" id="clockDisplay">18:42</div>
+                <div class="hero-meta">
+                  <span>Friday, Dec 25</span>
+                  <span class="weather-chip">⛅ 8°C Berlin</span>
+                </div>
+                <div class="memory-box">
+                  <div class="memory-thumb" id="memIcon">🌊</div>
+                  <div>
+                    <div class="row-between">
+                      <strong style="font-size:14px;" id="memTitle">Memory of the Day · Amalfi</strong>
+                      <button class="btn btn-sm" onclick="nextMemory()">Next ↻</button>
+                    </div>
+                    <p style="font-size:13px; color:var(--muted); margin-top:4px; line-height:1.4;" id="memText">
+                      Espresso on the sunlit terrace overlooking the sea — the afternoon we promised to learn homemade lemon pasta.
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-title">
+                  <span>🛒 Active Shopping List</span>
+                  <button class="btn btn-sm" onclick="simulateTelegramBought()">✈️ Sim: "Bought all except lemon"</button>
+                </div>
+                <div id="homeShoppingList"></div>
+              </div>
+            </div>
+            <div class="stack">
+              <div class="card">
+                <div class="card-title"><span>📅 Today Calendar</span><span style="font-size:11px;">Local</span></div>
+                <div class="check-row" style="cursor:default;"><span class="badge badge-amber">19:30</span><span>Dinner at home — Spicy Miso Ramen</span></div>
+                <div class="check-row" style="cursor:default;"><span class="badge badge-green">21:00</span><span>Call with parents</span></div>
+              </div>
+              <div class="card">
+                <div class="card-title"><span>✅ Kitchen Tasks</span><button class="btn btn-sm" onclick="addQuickTask()">+ Add</button></div>
+                <div id="homeTaskList"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. COOK TAB (ALWAYS-VISIBLE RECIPE LIST + ACTIVE COOKING) -->
+        <section id="tab-cook" class="tab-panel">
+          <div class="grid-cook-split">
+            <!-- LEFT: RECIPE LIST SIDEBAR -->
+            <div class="card stack" style="gap:10px;">
+              <div class="row-between">
+                <strong style="font-size:15px;">📖 Recipes</strong>
+                <span class="badge badge-amber" id="recipeCountBadge">4</span>
+              </div>
+              <div class="row" style="gap:4px;">
+                <button class="pill active" onclick="filterRecipes('all', this)">All</button>
+                <button class="pill" onclick="filterRecipes('planned', this)">Planned</button>
+                <button class="pill" onclick="filterRecipes('cooked', this)">Cooked</button>
+                <button class="pill" onclick="filterRecipes('fav', this)">★</button>
+                <button class="pill" onclick="filterRecipes('quick', this)">&lt;20m</button>
+              </div>
+              <div class="stack" style="gap:8px;" id="recipeSidebarList"></div>
+            </div>
+
+            <!-- RIGHT: SELECTED RECIPE / ACTIVE COOKING -->
+            <div id="cook-active-view">
+              <div class="card" style="margin-bottom:12px;">
+                <div class="row-between" style="margin-bottom:10px;">
+                  <div>
+                    <span class="badge badge-amber" id="selectedRecipeBadge">ACTIVE SESSION</span>
+                    <h2 style="font-size:20px; margin-top:4px;" id="selectedRecipeTitle">Spicy Miso Ramen (2 Servings)</h2>
+                  </div>
+                  <div style="text-align:right;">
+                    <div style="font-size:11px; color:var(--muted);">TOTAL ELAPSED</div>
+                    <div style="font-size:18px; font-weight:800; color:var(--accent);" id="totalElapsed">18:22</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" id="scrollToggleBtn" onclick="toggleFullRecipeScroll()">📜 Full Scroll: OFF</button>
+                  <button class="btn btn-sm" onclick="openScanModal()">📷 Scan Product</button>
+                  <button class="btn btn-sm" onclick="copyPrompt()">📋 Copy Prompt</button>
+                  <button class="btn btn-sm btn-accent" onclick="toggleGeminiDrawer(true)">✨ Ask Sous-Chef</button>
+                  <button class="btn btn-sm" onclick="triggerTimerAlert()">🔔 Test Alert</button>
+                </div>
+              </div>
+
+              <div class="grid-2" id="activeRecipeLayout">
+                <div class="stack">
+                  <div class="card">
+                    <div class="card-title"><span>🥣 Ingredients & Grams</span><button class="btn btn-sm" onclick="openScanModal()">+ Attach</button></div>
+                    <div id="recipeIngredientsList"></div>
+                  </div>
+                  <div class="card">
+                    <div class="card-title"><span>⚖️ Dish Macros & 2-Person Split</span><span class="badge badge-amber" id="dishTotalKcal">1120 kcal</span></div>
+                    <div style="font-size:12px; color:var(--muted); margin-bottom:10px;" id="dishMacroLine">Protein: 48g · Fat: 34g · Carbs: 152g</div>
+                    <input type="range" id="splitSlider" min="20" max="80" value="55" style="width:100%; accent-color:var(--accent);" oninput="updateSplitUI()">
+                    <div class="row-between" style="font-size:13px; margin:8px 0 12px;">
+                      <strong style="color:var(--accent);" id="meSplitLabel">You 55% (616 kcal)</strong>
+                      <strong style="color:var(--blue);" id="wifeSplitLabel">Wife 45% (504 kcal)</strong>
+                    </div>
+                    <button class="btn btn-accent" style="width:100%; justify-content:center;" onclick="logCurrentMeal()">
+                      ✅ Finish & Log to Today's Macros
+                    </button>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-title"><span>⏱ Timeline & Server Timers</span><span style="font-size:11px; color:var(--green);">● Synced</span></div>
+                  <div id="recipeStepsList"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. VIRTUAL FRIDGE TAB -->
+        <section id="tab-fridge" class="tab-panel">
+          <div class="row-between" style="margin-bottom:12px;">
+            <div class="row">
+              <h2 style="font-size:20px; margin-right:6px;">Virtual Fridge</h2>
+              <button class="pill active" onclick="filterFridge('all', this)">All</button>
+              <button class="pill" onclick="filterFridge('have', this)">Have</button>
+              <button class="pill" onclick="filterFridge('low', this)">Low</button>
+              <button class="pill" onclick="filterFridge('out', this)">Out</button>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" onclick="simulateTelegramBought()">✈️ Sim Telegram Restock</button>
+              <button class="btn btn-sm btn-accent" onclick="openScanModal()">📷 Scan Product</button>
+            </div>
+          </div>
+          <div class="grid-3" id="fridgeGrid"></div>
+        </section>
+
+        <!-- 4. MACROS TAB (FATSECRET-STYLE CALENDAR, DIARY & ANALYTICS) -->
+        <section id="tab-macros" class="tab-panel">
+          <div class="row-between" style="margin-bottom:12px;">
+            <div class="row">
+              <h2 style="font-size:20px; margin-right:6px;">Macros & Food Diary</h2>
+              <button class="pill active" id="personMeBtn" onclick="setMacroPerson('me')">👤 You (2300 kcal)</button>
+              <button class="pill" id="personWifeBtn" onclick="setMacroPerson('wife')">👤 Wife (1900 kcal)</button>
+            </div>
+            <button class="btn btn-sm btn-accent" onclick="openAddFoodModal()">+ Add Food to Selected Day</button>
+          </div>
+
+          <div class="grid-2">
+            <!-- LEFT: CALENDAR + ANALYTICS -->
+            <div class="stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>📅 December 2026 — Tap Any Day</span>
+                  <span style="font-size:11px;"><span style="color:var(--green);">●</span> On goal &nbsp;<span style="color:var(--accent);">●</span> Under &nbsp;<span style="color:var(--red);">●</span> Over</span>
+                </div>
+                <div class="cal-grid" id="macroCalendar"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>📈 FatSecret-Style Analytics</span><span class="badge badge-blue" id="analyticsDateBadge">Dec 25</span></div>
+                <div class="stat-row">
+                  <div class="stat-box"><div class="stat-val" id="statGoal">2300</div><div class="stat-lbl">Goal kcal</div></div>
+                  <div class="stat-box"><div class="stat-val" style="color:var(--accent);" id="statConsumed">1420</div><div class="stat-lbl">Consumed</div></div>
+                  <div class="stat-box"><div class="stat-val" style="color:var(--green);" id="statRemaining">880</div><div class="stat-lbl">Remaining</div></div>
+                </div>
+
+                <div style="font-size:12px; color:var(--muted);">Macro Calorie Ratio (C / F / P)</div>
+                <div class="ratio-bar">
+                  <div class="ratio-c" id="ratioC" style="width:45%"></div>
+                  <div class="ratio-f" id="ratioF" style="width:28%"></div>
+                  <div class="ratio-p" id="ratioP" style="width:27%"></div>
+                </div>
+                <div class="row-between" style="font-size:12px; margin-bottom:12px;" id="ratioLegend"></div>
+
+                <div class="card-title" style="margin-bottom:4px;"><span>7-Day Calorie Trend</span><span id="avg7DayTxt" style="color:var(--text);">Avg: 1,980 kcal</span></div>
+                <div class="week-chart" id="weekChart"></div>
+              </div>
+            </div>
+
+            <!-- RIGHT: DAILY FOOD DIARY (ADD / REMOVE BY MEAL) -->
+            <div class="card">
+              <div class="row-between" style="margin-bottom:10px;">
+                <div>
+                  <strong style="font-size:16px;" id="diaryTitle">Food Diary · Dec 25</strong>
+                  <div style="font-size:12px; color:var(--muted);" id="diarySub">Tap + to add or ✕ to remove any entry</div>
+                </div>
+                <button class="btn btn-sm btn-accent" onclick="openAddFoodModal()">+ Log Entry</button>
+              </div>
+              <div id="diaryGroups"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MEDIA & DROPS TAB -->
+        <section id="tab-media" class="tab-panel">
+          <div class="row-between" style="margin-bottom:12px;">
+            <div class="row">
+              <h2 style="font-size:20px; margin-right:6px;">Media & Drops</h2>
+              <button class="pill active" id="mediaYtPill" onclick="setMediaMode('youtube')">YouTube</button>
+              <button class="pill" id="mediaIgPill" onclick="setMediaMode('instagram')">Instagram Reels (Quick Player)</button>
+            </div>
+            <span style="font-size:12px; color:var(--muted);">Dropped via Telegram Bot</span>
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <div class="row-between" style="margin-bottom:10px;">
+                <strong id="mediaPlayerTitle" style="font-size:15px;">Authentic Miso Ramen at Home · J-Kitchen</strong>
+                <span class="badge badge-amber" id="mediaPlatformBadge">YouTube</span>
+              </div>
+              <div class="video-stage" id="videoStage">
+                <div class="row-between">
+                  <span class="badge badge-green" id="vidStatusBadge">PAUSED</span>
+                  <button class="btn btn-sm" id="speedBtn" onclick="cycleSpeed()">1.0x</button>
+                </div>
+                <div style="text-align:center;">
+                  <div style="font-size:44px;" id="vidEmoji">🍜</div>
+                  <div style="font-size:13px; color:var(--muted); margin-top:4px;" id="vidCaption">Tap Play or use -5s / +5s to quickly scrub cooking steps</div>
+                </div>
+                <div class="stack" style="gap:6px;">
+                  <div class="scrubber-wrap">
+                    <span style="font-size:11px; min-width:34px;" id="vidTimeCur">00:14</span>
+                    <input type="range" id="vidScrubber" min="0" max="60" value="14" oninput="seekVideo(this.value)">
+                    <span style="font-size:11px; min-width:34px;" id="vidTimeMax">01:00</span>
+                  </div>
+                  <div class="row" style="justify-content:center;">
+                    <button class="btn btn-sm" onclick="skipVideo(-5)">⏪ -5s</button>
+                    <button class="btn btn-sm btn-accent" id="vidPlayBtn" onclick="toggleVideoPlay()">▶ Play</button>
+                    <button class="btn btn-sm" onclick="skipVideo(5)">+5s ⏩</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row" style="margin-top:12px;">
+                <button class="btn btn-accent" style="flex:1; justify-content:center;" onclick="showToast('Gemini building recipe from ' + currentMedia.title)">✨ Turn into Cooking Entry</button>
+                <button class="btn" onclick="showToast('Opening original link in native app...')">↗ Open App</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-title"><span>✈️ Telegram Drops</span><span class="badge badge-amber">3 saved</span></div>
+              <div class="stack" id="mediaDropsList"></div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+
+      <!-- BOTTOM NAVIGATION BAR -->
+      <nav class="bottom-bar">
+        <div class="nav-group">
+          <button class="nav-btn active" data-tab="home" onclick="switchTab('home')">🏠 <span class="nav-label">Home</span></button>
+          <button class="nav-btn" data-tab="cook" onclick="switchTab('cook')">🍳 <span class="nav-label">Cook</span></button>
+          <button class="nav-btn" data-tab="fridge" onclick="switchTab('fridge')">🧊 <span class="nav-label">Fridge</span></button>
+          <button class="nav-btn" data-tab="macros" onclick="switchTab('macros')">📊 <span class="nav-label">Macros</span></button>
+          <button class="nav-btn" data-tab="media" onclick="switchTab('media')">🎬 <span class="nav-label">Media</span></button>
+        </div>
+        <div class="active-cook-wrap">
+          <div id="timerBubble" class="timer-bubble show" onclick="jumpToActiveCook()">⏱ Simmer broth: 2m left — Tap to open</div>
+          <button class="active-cook-pill" onclick="jumpToActiveCook()">🍲 <span>Ramen</span> <span id="pillTimer">02:00</span></button>
+        </div>
+      </nav>
+
+      <!-- GEMINI SOUS-CHEF DRAWER -->
+      <aside id="geminiDrawer" class="drawer">
+        <div class="row-between" style="padding:12px 14px; border-bottom:1px solid var(--border);">
+          <div><strong>✨ Ask Sous-Chef (Gemini)</strong><div style="font-size:11px; color:var(--muted);">Context: Spicy Miso Ramen · Step 2</div></div>
+          <button class="icon-btn" onclick="toggleGeminiDrawer(false)">✕</button>
+        </div>
+        <div class="chat-log" id="chatLog">
+          <div class="msg ai">Ready to help with <strong>Spicy Miso Ramen</strong>. Ask for substitutions, rescue tips, or timing adjustments!</div>
+        </div>
+        <div class="row" style="padding:0 10px 8px;">
+          <button class="pill" onclick="quickAsk('Broth is too salty, how do I fix it?')">Too salty?</button>
+          <button class="pill" onclick="quickAsk('Can I swap scallions for leeks?')">Swap scallions?</button>
+        </div>
+        <div class="chat-input-row">
+          <input id="chatInput" placeholder="Ask Gemini about this dish..." onkeydown="if(event.key==='Enter')sendChat()">
+          <button class="btn btn-accent btn-sm" onclick="sendChat()">Send</button>
+        </div>
+      </aside>
+
+      <!-- SCAN MODAL -->
+      <div id="scanModal" class="modal-backdrop" onclick="if(event.target===this)closeScanModal()">
+        <div class="modal stack">
+          <div class="row-between"><strong>📷 Scan Product (Open Food Facts → Gemini Vision)</strong><button class="icon-btn" onclick="closeScanModal()">✕</button></div>
+          <p style="font-size:13px; color:var(--muted);">Snap a German/EU barcode (REWE, Edeka, Lidl) or back-of-pack <em>Nährwerte</em> table.</p>
+          <button class="btn btn-accent" style="justify-content:center;" onclick="simulateScan('off')">Simulate Barcode Lookup (Open Food Facts)</button>
+          <button class="btn" style="justify-content:center;" onclick="simulateScan('vision')">Simulate Nutrition Label OCR (Gemini Vision)</button>
+        </div>
+      </div>
+
+      <!-- ADD FOOD TO DIARY MODAL -->
+      <div id="addFoodModal" class="modal-backdrop" onclick="if(event.target===this)closeAddFoodModal()">
+        <div class="modal stack">
+          <div class="row-between"><strong id="addFoodTitle">+ Add Food to Dec 25</strong><button class="icon-btn" onclick="closeAddFoodModal()">✕</button></div>
+          <div class="stack" style="gap:8px;">
+            <select id="foodMealType" class="field">
+              <option value="breakfast">Breakfast</option>
+              <option value="lunch">Lunch</option>
+              <option value="dinner" selected>Dinner</option>
+              <option value="snack">Snacks</option>
+            </select>
+            <input id="foodName" class="field" placeholder="Food name (e.g., Greek Yogurt + Berries)">
+            <div class="row" style="gap:6px;">
+              <input id="foodKcal" class="field" type="number" placeholder="kcal" style="flex:1;">
+              <input id="foodP" class="field" type="number" placeholder="P (g)" style="flex:1;">
+              <input id="foodF" class="field" type="number" placeholder="F (g)" style="flex:1;">
+              <input id="foodC" class="field" type="number" placeholder="C (g)" style="flex:1;">
+            </div>
+            <div class="row" style="gap:6px;">
+              <button class="btn btn-sm" onclick="fillQuickFood('Oat Latte', 130, 4, 5, 16)">Quick: Oat Latte</button>
+              <button class="btn btn-sm" onclick="fillQuickFood('Protein Skyr (200g)', 126, 22, 0, 8)">Quick: Skyr</button>
+              <button class="btn btn-sm" onclick="fillQuickFood('Avocado Toast', 340, 10, 18, 34)">Quick: Avo Toast</button>
+            </div>
+            <button class="btn btn-accent" style="justify-content:center;" onclick="saveNewFood()">Save to Diary</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+// ---- STATE ----
+const tracks = [
+  { title: "Sunday Morning Jazz", artist: "Kitchen Lo-Fi Quartet", art: "🎷" },
+  { title: "Tokyo Rainy Ramen", artist: "Nujabes Radio", art: "🍜" },
+  { title: "Acoustic Dinner Vibes", artist: "Berlin Evening Mix", art: "🎸" }
+];
+let trackIdx = 0, isPlaying = true;
+const devices = ["Living Room TV", "Kitchen iPad", "Bedroom Speaker"];
+let deviceIdx = 0;
+
+const memories = [
+  { icon: "🌊", title: "Memory of the Day · Amalfi", text: "Espresso on the sunlit terrace overlooking the sea — the afternoon we promised to learn homemade lemon pasta." },
+  { icon: "🏔️", title: "Memory of the Day · Bavaria", text: "Post-hike Kaiserschmarrn at the mountain hut while rain rattled on the wooden roof." }
+];
+let memIdx = 0;
+
+let shoppingList = [
+  { id: 1, name: "Ramen Noodles (Asia Markt)", bought: false, productId: 3 },
+  { id: 2, name: "Organic Firm Tofu (REWE)", bought: false, productId: 1 },
+  { id: 3, name: "Fresh Lemons", bought: false, productId: 5 },
+  { id: 4, name: "Free-Range Eggs (6 pcs)", bought: true, productId: 4 }
+];
+let tasks = [
+  { id: 1, text: "Pre-soak ramen eggs", done: true },
+  { id: 2, text: "Take out compost & recycling", done: false }
+];
+
+let fridge = [
+  { id: 1, name: "Organic Firm Tofu", status: "have", kcal: 144, p: 15, f: 8, c: 2, img: "🧊" },
+  { id: 2, name: "White Miso Paste", status: "have", kcal: 198, p: 12, f: 6, c: 25, img: "🥣" },
+  { id: 3, name: "Ramen Noodles", status: "low", kcal: 350, p: 11, f: 2, c: 71, img: "🍜" },
+  { id: 4, name: "Free-Range Eggs", status: "have", kcal: 155, p: 13, f: 11, c: 1, img: "🥚" },
+  { id: 5, name: "Fresh Lemons", status: "out", kcal: 29, p: 1, f: 0, c: 9, img: "🍋" },
+  { id: 6, name: "Toasted Sesame Oil", status: "have", kcal: 884, p: 0, f: 100, c: 0, img: "🫙" }
+];
+let fridgeFilter = "all";
+
+const recipes = [
+  { id: 1, title: "Spicy Miso Ramen", status: "planned", active: true, fav: true, mins: 25 },
+  { id: 2, title: "15-Min Chili Crisp Udon", status: "cooked", active: false, fav: true, mins: 15 },
+  { id: 3, title: "Crispy Tofu Rice Bowl", status: "cooked", active: false, fav: false, mins: 18 },
+  { id: 4, title: "Creamy Lemon Pasta", status: "planned", active: false, fav: false, mins: 20 }
+];
+let selectedRecipeId = 1, recipeFilter = "all";
+
+let activeIngredients = [
+  { name: "Ramen Noodles", grams: 200, kcal100: 350, p100: 11, f100: 2, c100: 71, checked: true },
+  { name: "Organic Firm Tofu", grams: 150, kcal100: 144, p100: 15, f100: 8, c100: 2, checked: true },
+  { name: "White Miso Paste", grams: 35, kcal100: 198, p100: 12, f100: 6, c100: 25, checked: true },
+  { name: "Soft-Boiled Eggs (2 pcs)", grams: 120, kcal100: 155, p100: 13, f100: 11, c100: 1, checked: false }
+];
+let steps = [
+  { id: 1, title: "Prep broth aromatics & ginger", text: "Sauté minced garlic, ginger, and chili paste in sesame oil.", estSec: 240, actualSec: 300, state: "done" },
+  { id: 2, title: "Simmer broth with miso & tofu", text: "Add 800ml stock, whisk in miso gently, add cubed tofu.", estSec: 720, remainingSec: 120, actualSec: 600, state: "running" },
+  { id: 3, title: "Cook noodles & assemble", text: "Boil noodles 3 min until al dente, ladle broth, top with eggs.", estSec: 180, remainingSec: 180, actualSec: 0, state: "idle" }
+];
+
+// FatSecret-style Diary State (per person, per date)
+const goals = { me: 2300, wife: 1900 };
+let macroPerson = "me";
+let selectedDate = "2026-12-25";
+
+let diaryLogs = [
+  { id: 1, date: "2026-12-25", person: "me", meal: "breakfast", name: "Oatmeal + Protein Powder", kcal: 460, p: 36, f: 11, c: 54 },
+  { id: 2, date: "2026-12-25", person: "me", meal: "lunch", name: "Crispy Tofu Rice Bowl", kcal: 680, p: 34, f: 22, c: 82 },
+  { id: 3, date: "2026-12-25", person: "me", meal: "snack", name: "Oat Latte & Apple", kcal: 210, p: 4, f: 6, c: 34 },
+  { id: 4, date: "2026-12-25", person: "wife", meal: "breakfast", name: "Greek Yogurt & Berries", kcal: 340, p: 24, f: 9, c: 38 },
+  { id: 5, date: "2026-12-25", person: "wife", meal: "lunch", name: "Crispy Tofu Rice Bowl", kcal: 540, p: 28, f: 18, c: 64 },
+  { id: 6, date: "2026-12-24", person: "me", meal: "dinner", name: "15-Min Chili Crisp Udon", kcal: 890, p: 32, f: 28, c: 118 },
+  { id: 7, date: "2026-12-24", person: "me", meal: "lunch", name: "Sourdough Avocado Eggs", kcal: 720, p: 34, f: 30, c: 74 },
+  { id: 8, date: "2026-12-24", person: "me", meal: "breakfast", name: "Skyr Bowl", kcal: 410, p: 38, f: 6, c: 48 },
+  { id: 9, date: "2026-12-23", person: "me", meal: "dinner", name: "Salmon & Roasted Potatoes", kcal: 1180, p: 64, f: 42, c: 120 },
+  { id: 10, date: "2026-12-23", person: "me", meal: "lunch", name: "Chicken Salad Wrap", kcal: 1290, p: 58, f: 48, c: 145 },
+  { id: 11, date: "2026-12-24", person: "wife", meal: "dinner", name: "15-Min Chili Crisp Udon", kcal: 740, p: 26, f: 22, c: 96 },
+  { id: 12, date: "2026-12-24", person: "wife", meal: "lunch", name: "Sourdough Avocado Eggs", kcal: 610, p: 28, f: 24, c: 62 }
+];
+
+const mediaDrops = [
+  { id: 1, platform: "youtube", title: "Authentic Miso Ramen at Home · J-Kitchen", sender: "You", duration: 60, emoji: "🍜", caption: "Public YouTube link sent straight to Gemini API" },
+  { id: 2, platform: "instagram", title: "3-Ingredient Matcha Tiramisu", sender: "Wife", duration: 35, emoji: "🍵", caption: "Cached local MP4 via yt-dlp · Instant -5s/+5s scrub" },
+  { id: 3, platform: "instagram", title: "Crispy Garlic Confit Sourdough", sender: "Wife", duration: 42, emoji: "🧄", caption: "Cached local MP4 · Tap Turn into Recipe anytime" }
+];
+let currentMedia = mediaDrops[0], vidPlaying = false, vidSec = 14, vidSpeed = 1.0;
+
+// ---- HELPERS ----
+function fmtSec(s) {
+  s = Math.max(0, Math.floor(s));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => t.classList.remove('show'), 2300);
+}
+function setFrame(mode) {
+  document.getElementById('deviceFrame').className = 'device-frame mode-' + mode;
+  ['ipad','split','wide'].forEach(m => document.getElementById('sz-' + m).classList.toggle('active', m === mode));
+}
+function switchTab(tab) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+}
+function jumpToActiveCook() {
+  switchTab('cook');
+  selectRecipe(1);
+  document.getElementById('timerBubble').classList.remove('show');
+}
+
+// Spotify
+function renderTrack() {
+  const t = tracks[trackIdx];
+  document.getElementById('trackTitle').textContent = t.title;
+  document.getElementById('trackArtist').textContent = t.artist;
+  document.getElementById('albumArt').textContent = t.art;
+}
+function togglePlay() { isPlaying = !isPlaying; document.getElementById('playBtn').textContent = isPlaying ? '⏸' : '▶'; }
+function nextTrack() { trackIdx = (trackIdx + 1) % tracks.length; renderTrack(); }
+function prevTrack() { trackIdx = (trackIdx - 1 + tracks.length) % tracks.length; renderTrack(); }
+function cycleDevice() { deviceIdx = (deviceIdx + 1) % devices.length; document.getElementById('deviceName').textContent = devices[deviceIdx]; showToast('Playback on ' + devices[deviceIdx]); }
+
+// Home
+function nextMemory() {
+  memIdx = (memIdx + 1) % memories.length;
+  document.getElementById('memIcon').textContent = memories[memIdx].icon;
+  document.getElementById('memTitle').textContent = memories[memIdx].title;
+  document.getElementById('memText').textContent = memories[memIdx].text;
+}
+function renderHome() {
+  document.getElementById('homeShoppingList').innerHTML = shoppingList.map(i => `
+    <div class="check-row ${i.bought ? 'done' : ''}" onclick="shoppingList.find(x=>x.id===${i.id}).bought=!shoppingList.find(x=>x.id===${i.id}).bought; renderHome();">
+      <div class="check-box">${i.bought ? '✓' : ''}</div><span>${i.name}</span>
+    </div>`).join('');
+  document.getElementById('homeTaskList').innerHTML = tasks.map(t => `
+    <div class="check-row ${t.done ? 'done' : ''}" onclick="tasks.find(x=>x.id===${t.id}).done=!tasks.find(x=>x.id===${t.id}).done; renderHome();">
+      <div class="check-box">${t.done ? '✓' : ''}</div><span>${t.text}</span>
+    </div>`).join('');
+}
+function addQuickTask() { tasks.unshift({ id: Date.now(), text: "Wipe kitchen counter", done: false }); renderHome(); }
+function simulateTelegramBought() {
+  shoppingList.forEach(item => {
+    if (!item.name.toLowerCase().includes('lemon')) {
+      item.bought = true;
+      const p = fridge.find(f => f.id === item.productId);
+      if (p) p.status = 'have';
+    }
+  });
+  renderHome(); renderFridge();
+  showToast('Telegram Bot: Updated shopping list & Fridge (all HAVE except Lemon)');
+}
+
+// Cook (Always-visible Recipe List + Active Cooking)
+function renderRecipeSidebar() {
+  const list = recipes.filter(r => {
+    if (recipeFilter === 'planned') return r.status === 'planned';
+    if (recipeFilter === 'cooked') return r.status === 'cooked';
+    if (recipeFilter === 'fav') return r.fav;
+    if (recipeFilter === 'quick') return r.mins <= 20;
+    return true;
+  });
+  document.getElementById('recipeCountBadge').textContent = list.length;
+  document.getElementById('recipeSidebarList').innerHTML = list.map(r => `
+    <div class="recipe-list-item ${r.id === selectedRecipeId ? 'selected' : ''}" onclick="selectRecipe(${r.id})">
+      <div class="row-between">
+        <strong style="font-size:13px;">${r.title}</strong>
+        <span>${r.fav ? '★' : ''}</span>
+      </div>
+      <div class="row" style="margin-top:5px; gap:5px;">
+        ${r.active ? '<span class="badge badge-amber">ACTIVE</span>' : `<span class="badge badge-green">${r.status}</span>`}
+        <span style="font-size:11px; color:var(--muted);">⏱ ${r.mins}m</span>
+      </div>
+    </div>`).join('');
+}
+function filterRecipes(f, btn) {
+  recipeFilter = f;
+  btn.parentElement.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  renderRecipeSidebar();
+}
+function selectRecipe(id) {
+  selectedRecipeId = id;
+  const r = recipes.find(x => x.id === id);
+  document.getElementById('selectedRecipeTitle').textContent = r.title + ' (2 Servings)';
+  document.getElementById('selectedRecipeBadge').textContent = r.active ? 'ACTIVE SESSION' : r.status.toUpperCase();
+  renderRecipeSidebar();
+  showToast('Viewing ' + r.title);
+}
+
+let fullScroll = false;
+function toggleFullRecipeScroll() {
+  fullScroll = !fullScroll;
+  document.getElementById('cook-active-view').classList.toggle('full-scroll-recipe', fullScroll);
+  document.getElementById('scrollToggleBtn').textContent = '📜 Full Scroll: ' + (fullScroll ? 'ON' : 'OFF');
+}
+function calcDishMacros() {
+  return activeIngredients.reduce((acc, i) => {
+    const m = i.grams / 100;
+    acc.kcal += Math.round(i.kcal100 * m);
+    acc.p += Math.round(i.p100 * m);
+    acc.f += Math.round(i.f100 * m);
+    acc.c += Math.round(i.c100 * m);
+    return acc;
+  }, { kcal: 0, p: 0, f: 0, c: 0 });
+}
+function renderCook() {
+  document.getElementById('recipeIngredientsList').innerHTML = activeIngredients.map((ing, idx) => `
+    <div class="check-row ${ing.checked ? 'done' : ''}" onclick="activeIngredients[${idx}].checked=!activeIngredients[${idx}].checked; renderCook();">
+      <div class="check-box">${ing.checked ? '✓' : ''}</div><span style="flex:1;">${ing.name}</span><span style="font-size:12px; color:var(--muted);">${ing.grams}g</span>
+    </div>`).join('');
+  const m = calcDishMacros();
+  document.getElementById('dishTotalKcal').textContent = m.kcal + ' kcal';
+  document.getElementById('dishMacroLine').textContent = `Protein: ${m.p}g · Fat: ${m.f}g · Carbs: ${m.c}g`;
+  updateSplitUI();
+
+  document.getElementById('recipeStepsList').innerHTML = steps.map((s, idx) => `
+    <div class="step-card ${s.state === 'running' ? 'current' : ''} ${s.state === 'done' ? 'completed' : ''}">
+      <div class="row-between">
+        <strong style="font-size:14px;">Step ${s.id}: ${s.title}</strong>
+        <span class="badge ${s.state === 'done' ? 'badge-green' : 'badge-amber'}">
+          ${s.state === 'done' ? 'Done · ' + fmtSec(s.actualSec) : (s.state === 'running' ? 'Running' : 'Est ' + fmtSec(s.estSec))}
+        </span>
+      </div>
+      <div class="step-text">${s.text}</div>
+      <div class="row">
+        ${s.state !== 'done' ? `
+          <button class="btn btn-sm ${s.state === 'running' ? 'btn-accent' : ''}" onclick="steps[${idx}].state=steps[${idx}].state==='running'?'idle':'running'; renderCook();">
+            ${s.state === 'running' ? '⏸ ' + fmtSec(s.remainingSec) : '▶ Start ' + fmtSec(s.remainingSec)}
+          </button>
+          <button class="btn btn-sm" onclick="adjustStep(${idx}, -60)">-1m</button>
+          <button class="btn btn-sm" onclick="adjustStep(${idx}, 60)">+1m</button>
+          <button class="btn btn-sm" onclick="steps[${idx}].state='done'; renderCook(); showToast('Step saved')">✓ Done</button>
+        ` : `<button class="btn btn-sm" onclick="steps[${idx}].actualSec=Math.max(60,steps[${idx}].actualSec-60); renderCook();">-1m</button>
+             <button class="btn btn-sm" onclick="steps[${idx}].actualSec+=60; renderCook();">+1m</button>`}
+      </div>
+    </div>`).join('');
+}
+function updateSplitUI() {
+  const pct = Number(document.getElementById('splitSlider').value);
+  const m = calcDishMacros();
+  document.getElementById('meSplitLabel').textContent = `You ${pct}% (${Math.round(m.kcal * pct / 100)} kcal)`;
+  document.getElementById('wifeSplitLabel').textContent = `Wife ${100 - pct}% (${m.kcal - Math.round(m.kcal * pct / 100)} kcal)`;
+}
+function adjustStep(idx, delta) {
+  steps[idx].remainingSec = Math.max(0, steps[idx].remainingSec + delta);
+  steps[idx].actualSec = Math.max(0, steps[idx].actualSec + delta);
+  renderCook();
+}
+function triggerTimerAlert() {
+  const b = document.getElementById('timerBubble');
+  b.textContent = '🔔 Simmer broth finished! (+Telegram sent)';
+  b.classList.add('show');
+}
+function logCurrentMeal() {
+  const pct = Number(document.getElementById('splitSlider').value) / 100;
+  const m = calcDishMacros();
+  const title = recipes.find(r => r.id === selectedRecipeId).title;
+  diaryLogs.push({ id: Date.now(), date: "2026-12-25", person: "me", meal: "dinner", name: `${title} (${Math.round(pct*100)}%)`, kcal: Math.round(m.kcal*pct), p: Math.round(m.p*pct), f: Math.round(m.f*pct), c: Math.round(m.c*pct) });
+  diaryLogs.push({ id: Date.now()+1, date: "2026-12-25", person: "wife", meal: "dinner", name: `${title} (${Math.round((1-pct)*100)}%)`, kcal: Math.round(m.kcal*(1-pct)), p: Math.round(m.p*(1-pct)), f: Math.round(m.f*(1-pct)), c: Math.round(m.c*(1-pct)) });
+  renderMacros();
+  showToast('Logged to Dec 25 Dinner for You & Wife!');
+}
+function copyPrompt() {
+  if (navigator.clipboard) navigator.clipboard.writeText("Sous-Chef prompt: Spicy Miso Ramen").catch(()=>{});
+  showToast('Copied cooking prompt to clipboard!');
+}
+
+// Fridge
+function renderFridge() {
+  const items = fridge.filter(f => fridgeFilter === 'all' || f.status === fridgeFilter);
+  document.getElementById('fridgeGrid').innerHTML = items.map(item => `
+    <div class="card">
+      <div class="row"><span style="font-size:22px;">${item.img}</span><div><strong style="font-size:14px;">${item.name}</strong><div style="font-size:11px; color:var(--muted);">${item.kcal} kcal · P ${item.p}g / 100g</div></div></div>
+      <div class="stock-toggle">
+        <button class="stock-btn ${item.status==='have'?'active-have':''}" onclick="setStock(${item.id}, 'have')">Have</button>
+        <button class="stock-btn ${item.status==='low'?'active-low':''}" onclick="setStock(${item.id}, 'low')">Low</button>
+        <button class="stock-btn ${item.status==='out'?'active-out':''}" onclick="setStock(${item.id}, 'out')">Out</button>
+      </div>
+    </div>`).join('');
+}
+function filterFridge(f, btn) { fridgeFilter = f; btn.parentElement.querySelectorAll('.pill').forEach(p=>p.classList.remove('active')); btn.classList.add('active'); renderFridge(); }
+function setStock(id, st) { fridge.find(x=>x.id===id).status = st; renderFridge(); showToast('Updated stock → ' + st.toUpperCase()); }
+
+// Scan Modal
+function openScanModal() { document.getElementById('scanModal').classList.add('open'); }
+function closeScanModal() { document.getElementById('scanModal').classList.remove('open'); }
+function simulateScan(src) {
+  fridge.unshift(src === 'off'
+    ? { id: Date.now(), name: "Edeka Bio Oat Milk", status: "have", kcal: 46, p: 1, f: 1.5, c: 7, img: "🥛" }
+    : { id: Date.now(), name: "Asia Markt Chili Crisp", status: "have", kcal: 610, p: 6, f: 58, c: 14, img: "🌶️" });
+  renderFridge(); closeScanModal(); showToast('Added product to Virtual Fridge!');
+}
+
+// ---- MACROS (FATSECRET-STYLE CALENDAR + DIARY + ANALYTICS) ----
+function setMacroPerson(p) {
+  macroPerson = p;
+  document.getElementById('personMeBtn').classList.toggle('active', p === 'me');
+  document.getElementById('personWifeBtn').classList.toggle('active', p === 'wife');
+  renderMacros();
+}
+
+function getDayTotals(date, person) {
+  return diaryLogs.filter(l => l.date === date && l.person === person).reduce((a, x) => {
+    a.kcal += x.kcal; a.p += x.p; a.f += x.f; a.c += x.c; return a;
+  }, { kcal: 0, p: 0, f: 0, c: 0 });
+}
+
+function renderMacros() {
+  const goal = goals[macroPerson];
+  const shortDate = "Dec " + selectedDate.slice(-2);
+  document.getElementById('analyticsDateBadge').textContent = shortDate;
+  document.getElementById('diaryTitle').textContent = `Food Diary · ${shortDate} (${macroPerson === 'me' ? 'You' : 'Wife'})`;
+
+  // 1. Render 14-day compact calendar (Dec 14 - Dec 27)
+  const headers = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => `<div class="cal-head">${d}</div>`).join('');
+  let cells = '';
+  for (let d = 14; d <= 27; d++) {
+    const iso = `2026-12-${String(d).padStart(2,'0')}`;
+    const tot = getDayTotals(iso, macroPerson).kcal;
+    let dot = '';
+    if (tot > 0) {
+      if (tot > goal + 100) dot = '<div class="dot dot-red"></div>';
+      else if (tot >= goal * 0.8) dot = '<div class="dot dot-green"></div>';
+      else dot = '<div class="dot dot-amber"></div>';
+    }
+    cells += `
+      <div class="cal-day ${iso === selectedDate ? 'selected' : ''}" onclick="selectedDate='${iso}'; renderMacros();">
+        <div class="d-num">${d}</div>
+        ${dot || '<div style="height:6px;"></div>'}
+        <div class="d-kcal">${tot ? tot : '—'}</div>
+      </div>`;
+  }
+  document.getElementById('macroCalendar').innerHTML = headers + cells;
+
+  // 2. Analytics for selected day
+  const t = getDayTotals(selectedDate, macroPerson);
+  const rem = goal - t.kcal;
+  document.getElementById('statGoal').textContent = goal;
+  document.getElementById('statConsumed').textContent = t.kcal;
+  const remEl = document.getElementById('statRemaining');
+  remEl.textContent = rem >= 0 ? rem : '+' + Math.abs(rem) + ' over';
+  remEl.style.color = rem >= 0 ? 'var(--green)' : 'var(--red)';
+
+  const cKcal = t.c * 4, fKcal = t.f * 9, pKcal = t.p * 4;
+  const sumK = cKcal + fKcal + pKcal || 1;
+  const cPct = Math.round(cKcal / sumK * 100);
+  const fPct = Math.round(fKcal / sumK * 100);
+  const pPct = Math.max(0, 100 - cPct - fPct);
+  document.getElementById('ratioC').style.width = (t.kcal ? cPct : 33) + '%';
+  document.getElementById('ratioF').style.width = (t.kcal ? fPct : 33) + '%';
+  document.getElementById('ratioP').style.width = (t.kcal ? pPct : 34) + '%';
+  document.getElementById('ratioLegend').innerHTML = `
+    <span style="color:#38bdf8;">■ Carbs ${t.c}g (${t.kcal?cPct:0}%)</span>
+    <span style="color:#f59e0b;">■ Fat ${t.f}g (${t.kcal?fPct:0}%)</span>
+    <span style="color:#22c55e;">■ Protein ${t.p}g (${t.kcal?pPct:0}%)</span>`;
+
+  // 7-day bar chart (Dec 19 - Dec 25)
+  const days7 = [19,20,21,22,23,24,25];
+  let sum7 = 0, count7 = 0;
+  document.getElementById('weekChart').innerHTML = days7.map(d => {
+    const iso = `2026-12-${d}`;
+    const k = getDayTotals(iso, macroPerson).kcal;
+    if (k > 0) { sum7 += k; count7++; }
+    const h = Math.min(85, Math.round((k / (goal * 1.25)) * 85));
+    const col = k > goal + 100 ? 'var(--red)' : (iso === selectedDate ? 'var(--accent)' : 'rgba(245,158,11,0.55)');
+    return `<div class="week-col" onclick="selectedDate='${iso}'; renderMacros();" style="cursor:pointer;">
+      <span style="font-size:10px; color:var(--muted);">${k || ''}</span>
+      <div class="wbar" style="height:${Math.max(4,h)}px; background:${col};"></div>
+      <span style="font-size:11px; color:${iso===selectedDate?'var(--accent)':'var(--muted)'};">${d}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('avg7DayTxt').textContent = 'Avg: ' + (count7 ? Math.round(sum7 / count7) : 0) + ' kcal';
+
+  // 3. Diary grouped by meal
+  const meals = [
+    ['breakfast', '🌅 Breakfast'],
+    ['lunch', '☀️ Lunch'],
+    ['dinner', '🌙 Dinner'],
+    ['snack', '🍎 Snacks']
+  ];
+  document.getElementById('diaryGroups').innerHTML = meals.map(([key, label]) => {
+    const items = diaryLogs.filter(l => l.date === selectedDate && l.person === macroPerson && l.meal === key);
+    const subKcal = items.reduce((s, x) => s + x.kcal, 0);
+    return `
+      <div class="meal-group">
+        <div class="meal-header">
+          <span>${label}</span>
+          <div class="row" style="gap:6px;">
+            <span style="color:var(--accent);">${subKcal} kcal</span>
+            <button class="btn btn-sm" onclick="openAddFoodModal('${key}')">+</button>
+          </div>
+        </div>
+        ${items.length ? items.map(it => `
+          <div class="diary-item">
+            <div>
+              <strong>${it.name}</strong>
+              <div style="font-size:11px; color:var(--muted);">P ${it.p}g · F ${it.f}g · C ${it.c}g</div>
+            </div>
+            <div class="row" style="gap:8px;">
+              <strong>${it.kcal} kcal</strong>
+              <button class="btn btn-sm btn-danger" onclick="removeFood(${it.id})" title="Remove">✕</button>
+            </div>
+          </div>`).join('') : `<div style="font-size:12px; color:var(--muted); padding:6px 0;">No items logged</div>`}
+      </div>`;
+  }).join('');
+}
+
+function removeFood(id) {
+  diaryLogs = diaryLogs.filter(x => x.id !== id);
+  renderMacros();
+  showToast('Removed entry from diary');
+}
+function openAddFoodModal(meal) {
+  if (meal) document.getElementById('foodMealType').value = meal;
+  document.getElementById('addFoodTitle').textContent = `+ Add Food to Dec ${selectedDate.slice(-2)} (${macroPerson === 'me' ? 'You' : 'Wife'})`;
+  document.getElementById('addFoodModal').classList.add('open');
+}
+function closeAddFoodModal() { document.getElementById('addFoodModal').classList.remove('open'); }
+function fillQuickFood(n, k, p, f, c) {
+  document.getElementById('foodName').value = n;
+  document.getElementById('foodKcal').value = k;
+  document.getElementById('foodP').value = p;
+  document.getElementById('foodF').value = f;
+  document.getElementById('foodC').value = c;
+}
+function saveNewFood() {
+  const name = document.getElementById('foodName').value.trim();
+  const kcal = Number(document.getElementById('foodKcal').value) || 0;
+  if (!name || !kcal) return showToast('Enter food name and calories');
+  diaryLogs.push({
+    id: Date.now(), date: selectedDate, person: macroPerson,
+    meal: document.getElementById('foodMealType').value, name, kcal,
+    p: Number(document.getElementById('foodP').value) || 0,
+    f: Number(document.getElementById('foodF').value) || 0,
+    c: Number(document.getElementById('foodC').value) || 0
+  });
+  document.getElementById('foodName').value = '';
+  document.getElementById('foodKcal').value = '';
+  closeAddFoodModal();
+  renderMacros();
+  showToast(`Added "${name}" to diary`);
+}
+
+// Media
+function setMediaMode(mode) {
+  document.getElementById('mediaYtPill').classList.toggle('active', mode === 'youtube');
+  document.getElementById('mediaIgPill').classList.toggle('active', mode === 'instagram');
+  loadMedia((mediaDrops.find(d => d.platform === mode) || mediaDrops[0]).id);
+}
+function loadMedia(id) {
+  currentMedia = mediaDrops.find(m => m.id === id);
+  vidSec = 10; vidPlaying = false;
+  document.getElementById('mediaPlayerTitle').textContent = currentMedia.title;
+  document.getElementById('mediaPlatformBadge').textContent = currentMedia.platform === 'youtube' ? 'YouTube' : 'Instagram Reel';
+  document.getElementById('vidEmoji').textContent = currentMedia.emoji;
+  document.getElementById('vidCaption').textContent = currentMedia.caption;
+  document.getElementById('vidScrubber').max = currentMedia.duration;
+  document.getElementById('vidTimeMax').textContent = fmtSec(currentMedia.duration);
+  document.getElementById('videoStage').classList.toggle('reel-mode', currentMedia.platform === 'instagram');
+  updateVideoUI(); renderMediaDrops();
+}
+function updateVideoUI() {
+  document.getElementById('vidScrubber').value = vidSec;
+  document.getElementById('vidTimeCur').textContent = fmtSec(vidSec);
+  document.getElementById('vidPlayBtn').textContent = vidPlaying ? '⏸ Pause' : '▶ Play';
+  document.getElementById('vidStatusBadge').textContent = vidPlaying ? 'PLAYING ' + vidSpeed + 'x' : 'PAUSED';
+}
+function toggleVideoPlay() { vidPlaying = !vidPlaying; updateVideoUI(); }
+function skipVideo(d) { vidSec = Math.max(0, Math.min(currentMedia.duration, vidSec + d)); updateVideoUI(); }
+function seekVideo(v) { vidSec = Number(v); updateVideoUI(); }
+function cycleSpeed() { const s = [0.75, 1.0, 1.25]; vidSpeed = s[(s.indexOf(vidSpeed)+1)%s.length]; document.getElementById('speedBtn').textContent = vidSpeed + 'x'; updateVideoUI(); }
+function renderMediaDrops() {
+  document.getElementById('mediaDropsList').innerHTML = mediaDrops.map(d => `
+    <div class="step-card ${d.id === currentMedia.id ? 'current' : ''}" style="cursor:pointer; margin:0;" onclick="loadMedia(${d.id})">
+      <div class="row-between"><strong>${d.emoji} ${d.title}</strong><span class="badge ${d.platform === 'youtube' ? 'badge-red' : 'badge-amber'}">${d.platform === 'youtube' ? 'YT' : 'Reel'}</span></div>
+      <div style="font-size:12px; color:var(--muted); margin-top:4px;">Sent by ${d.sender} · ${fmtSec(d.duration)}</div>
+    </div>`).join('');
+}
+
+// Gemini Drawer
+function toggleGeminiDrawer(open) { document.getElementById('geminiDrawer').classList.toggle('open', open); }
+function quickAsk(q) { document.getElementById('chatInput').value = q; sendChat(); }
+function sendChat() {
+  const inp = document.getElementById('chatInput');
+  const q = inp.value.trim(); if (!q) return; inp.value = '';
+  const log = document.getElementById('chatLog');
+  log.innerHTML += `<div class="msg user">${q}</div>`;
+  setTimeout(() => {
+    log.innerHTML += `<div class="msg ai">Add 100ml hot water + a tiny splash of rice vinegar to balance saltiness, or swap scallions for thinly sliced leek sautéed for 60s.</div>`;
+    log.scrollTop = log.scrollHeight;
+  }, 200);
+}
+
+// Live tick
+let totalElapsedSec = 1102;
+setInterval(() => {
+  const now = new Date();
+  document.getElementById('clockDisplay').textContent = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
+  totalElapsedSec++;
+  document.getElementById('totalElapsed').textContent = fmtSec(totalElapsedSec);
+  const running = steps.find(s => s.state === 'running');
+  if (running) {
+    running.remainingSec = Math.max(0, running.remainingSec - 1);
+    running.actualSec++;
+    document.getElementById('pillTimer').textContent = fmtSec(running.remainingSec);
+    if (document.getElementById('tab-cook').classList.contains('active')) renderCook();
+  }
+  if (vidPlaying) { vidSec = (vidSec + 1) % currentMedia.duration; updateVideoUI(); }
+}, 1000);
+
+// Init
+renderHome();
+renderRecipeSidebar();
+renderCook();
+renderFridge();
+renderMacros();
+renderMediaDrops();
+</script>
+</body>
+</html>
