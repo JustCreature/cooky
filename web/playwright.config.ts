@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 const url = "http://127.0.0.1:18090";
 const fakes = "http://127.0.0.1:18099";
+const zone = "Europe/Berlin"; // browser and server must agree on what "today" is
 
 // One real Chrome, one worker: all tests share one server and one database.
 export default defineConfig({
@@ -14,6 +15,7 @@ export default defineConfig({
     baseURL: url,
     channel: "chrome",
     viewport: { width: 1024, height: 768 },
+    timezoneId: zone,
     trace: "retain-on-failure",
   },
   webServer: [
@@ -22,7 +24,7 @@ export default defineConfig({
       command: "./scripts/e2e-server.sh",
       cwd: "..",
       url: `${url}/api/health`,
-      env: { ADDR: "127.0.0.1:18090", WEATHER_URL: fakes, PHOTOS_URL: fakes },
+      env: { ADDR: "127.0.0.1:18090", TIMEZONE: zone, WEATHER_URL: fakes, PHOTOS_URL: fakes },
       gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     },
   ],

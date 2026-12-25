@@ -22,6 +22,22 @@ test("a task added on one screen appears on another and can be checked and delet
   await expect(onPhone).toBeHidden();
 });
 
+test("an impatient double click adds one task", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/home/items", async (route) => {
+    requests++;
+    await new Promise((resolve) => setTimeout(resolve, 300)); // both clicks happen before the answer
+    await route.continue();
+  });
+  await page.goto("/");
+  await page.getByLabel("New task").fill("Sharpen knives");
+  await page.getByRole("button", { name: "Add task" }).dblclick();
+  await expect(page.getByRole("checkbox", { name: "Sharpen knives" })).toHaveCount(1);
+  await expect(page.getByLabel("New task")).toHaveValue("");
+  expect(requests).toBe(1);
+  await page.getByRole("button", { name: "Delete Sharpen knives" }).click();
+});
+
 test("adds a calendar event for today", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Add event" }).click();

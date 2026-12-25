@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -109,25 +110,44 @@ func TestWeatherIsCachedAndSurvivesOutages(t *testing.T) {
 
 func TestBackgroundChangesDailyAndSurvivesOutages(t *testing.T) {
 	k := start(t)
-	fetch := func() string {
+	const cached, uncached = "private, max-age=3600", "no-store"
+	fetch := func(wantCache string) string {
 		t.Helper()
-		code, body := k.send(t, http.MethodGet, "/api/home/background", nil)
-		if code != 200 {
-			t.Fatalf("status = %d %s", code, body)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, k.URL+"/api/home/background", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := k.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		body, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatalf("status = %d %s (err %v)", res.StatusCode, body, err)
+		}
+		if got := res.Header.Get("Cache-Control"); got != wantCache {
+			t.Errorf("Cache-Control = %q, want %q", got, wantCache)
 		}
 		return string(body)
 	}
-	today := fetch()
-	if fetch() != today || k.remote.pictures.Load() != 1 {
+	today := fetch(cached)
+	if fetch(cached) != today || k.remote.pictures.Load() != 1 {
 		t.Errorf("picture was downloaded %d times, want 1", k.remote.pictures.Load())
 	}
 	k.clock.Advance(24 * time.Hour)
 	k.remote.down.Store(true)
-	if fetch() != today {
-		t.Error("an outage should keep yesterday's picture")
+	for range 3 {
+		if fetch(uncached) != today {
+			t.Error("an outage should keep yesterday's picture")
+		}
+	}
+	if n := k.remote.refused.Load(); n != 1 {
+		t.Errorf("tried to download %d times during the pause, want 1", n)
 	}
 	k.remote.down.Store(false)
-	if fetch() == today {
+	k.clock.Advance(10 * time.Minute)
+	if fetch(cached) == today {
 		t.Error("the new day did not bring a new picture")
 	}
 }

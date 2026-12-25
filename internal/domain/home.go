@@ -27,4 +27,5 @@ type Weather struct {
 type Image struct {
 	ContentType string
 	Data        []byte
+	Stale       bool // an older picture stands in for the current one
 }

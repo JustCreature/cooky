@@ -5,17 +5,17 @@ import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 
 export function TasksCard({ tasks }: { tasks: Schemas["HomeItem"][] }) {
   const [title, setTitle] = useState("");
+  const [busy, run] = useBusy();
   const add = async () => {
     if (title.trim() === "") return;
     await change("home", api.POST("/api/home/items", { body: { type: "task", title } }));
-    setTitle("");
+    setTitle((current) => (current === title ? "" : current)); // keep what was typed in the meantime
   };
-  const submit = () => {
-    add().catch(showError);
-  };
+  const submit = () => run(add);
   return (
     <Card>
       <CardHeader icon="check" title="Kitchen Tasks" />
@@ -28,7 +28,7 @@ export function TasksCard({ tasks }: { tasks: Schemas["HomeItem"][] }) {
           onSubmitEditing={submit}
           submitBehavior="submit"
         />
-        <Button label="Add" name="Add task" onPress={submit} />
+        <Button label="Add" name="Add task" disabled={busy} onPress={submit} />
       </View>
       {tasks.length === 0 && <Note>All done</Note>}
       {tasks.map((task) => (
