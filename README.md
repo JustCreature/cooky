@@ -39,10 +39,13 @@ Spotify ends the sign-in after six months; then press the button again. The sign
 
 Add memories on the Home screen, send `/memory …` to the bot, or put `.txt` and `.md` files into `data/memories`.
 Each file becomes one memory; a name like `2024-07-31 beach.txt` sets the date. Files are read once, within ten minutes.
+To have a changed file read again, give it a new name.
 
 Photos work too: *Add photo* on Home, a photo with the caption `/memory …` to the bot, or a whole library (JPEG, PNG or WebP,
 also in subfolders) in `data/memories`. Without a text, Gemini describes the photo and reads the writing on it. A library is
-read slowly, about ten photos a minute. iPhone photos in HEIC format must be converted first; on a Mac:
+read slowly, about ten photos a minute. The date is the one that the camera saved in the file. Photos sent through Telegram
+come without it, and so do HEIC photos and photos over 8 MB that are added on Home: type the date in there.
+In a library, iPhone photos in HEIC format must be converted first; on a Mac:
 `for f in *.HEIC; do sips -s format jpeg "$f" --out "${f%.*}.jpg"; done`
 
 **Privacy:** Gemini gets the text of one memory a day to write the story, and once every photo that has no text. With a free Google AI Studio key,

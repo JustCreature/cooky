@@ -116,6 +116,9 @@ func (c *Client) try(ctx context.Context, model string, contents []*genai.Conten
 	}
 	text := res.Text()
 	if text == "" {
+		if res.PromptFeedback != nil && res.PromptFeedback.BlockReason != "" {
+			return "", fmt.Errorf("%w: Gemini refuses to answer this", domain.ErrInvalid) // and so do the other models
+		}
 		return "", errEmpty
 	}
 	return text, nil

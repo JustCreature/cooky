@@ -257,7 +257,7 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 			return "", fmt.Errorf("read picture: %w", err)
 		}
 	}
-	if note, ok := strings.CutPrefix(m.Caption, "/memory"); ok && m.Video == nil {
+	if command, note := splitCommand(m.Caption); command == "/memory" && m.Video == nil {
 		if _, err := b.memories.AddPhoto(ctx, domain.Memory{Text: note}, picture); err != nil {
 			return "", err
 		}
