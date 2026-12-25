@@ -26,10 +26,15 @@ const estimate = {
 };
 
 /** Picks the answer that fits the requested JSON schema. */
-function structured(schema) {
+function structured(schema, question) {
+  if (schema.properties.goods) return { name: "Dairy", goods: "milk, cheese", found: true };
   if (schema.properties.found) return estimate;
   if (schema.properties.story) return { story: "Remember the goose?" };
   if (schema.properties.writing) return { text: "A menu at the sea", writing: "Fish 12", date: "" };
+  if (schema.properties.places) {
+    const { aisles, items } = JSON.parse(question);
+    return { places: items.map(({ id, name }) => ({ item: id, aisle: aisles.find((aisle) => aisle.goods?.includes(name.toLowerCase()))?.id ?? 0 })) };
+  }
   return recipe;
 }
 
@@ -39,7 +44,7 @@ async function answerAsGemini(req, res) {
   for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw);
   const question = body.contents.at(-1).parts[0].text;
-  const text = body.generationConfig?.responseMimeType ? JSON.stringify(structured(body.generationConfig.responseJsonSchema)) : `You asked: ${question}`;
+  const text = body.generationConfig?.responseMimeType ? JSON.stringify(structured(body.generationConfig.responseJsonSchema, question)) : `You asked: ${question}`;
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] } }] }));
 }

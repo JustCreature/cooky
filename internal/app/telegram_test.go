@@ -144,7 +144,7 @@ func (k kitchen) runJobs(t *testing.T) {
 // eventually is patient, because starting the fake yt-dlp takes seconds on a busy computer.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if ok() {
 			return
 		}

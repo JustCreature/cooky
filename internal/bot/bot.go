@@ -36,6 +36,9 @@ Out of ideas? "What can we cook in under 20 min with what we have?"
 
 Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
 
+At the supermarket: send a photo of each aisle, one by one in walking order, with the caption "/aisle REWE".
+Then "/list REWE" sorts the shopping list for that store.
+
 Shortcuts: /cook ramen, /task take out the compost, /list, /memory we danced in the rain (also as the caption of a photo)`
 )
 
@@ -49,11 +52,12 @@ type Bot struct {
 	recipes   *service.Recipes
 	media     *service.Media
 	memories  *service.Memories
+	stores    *service.Stores
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories) *Bot {
-	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media, memories: memories}
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores) *Bot {
+	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media, memories: memories, stores: stores}
 }
 
 // Run handles messages until ctx ends, then waits for the replies in progress.
@@ -150,6 +154,8 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
 		return b.remember(ctx, text)
+	case command == "/list" && text != "":
+		return b.route(ctx, text)
 	case command == "/list":
 		return b.shoppingList(ctx)
 	case command != "" || text == "":
@@ -263,11 +269,56 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 		}
 		return "I will remember that.", nil
 	}
+	if name, ok := strings.CutPrefix(m.Caption, "/aisle "); ok && m.Video == nil {
+		return b.addAisle(ctx, name, picture)
+	}
 	drop, err := b.media.AddFile(ctx, video, picture, m.Caption, m.From.FirstName)
 	if err != nil {
 		return "", err
 	}
 	return drop.Title + " is on the Media tab.", nil
+}
+
+func (b *Bot) addAisle(ctx context.Context, name string, picture []byte) (string, error) {
+	store, err := b.stores.Add(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	aisle, err := b.stores.AddAisle(ctx, store.ID, "", picture)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s, stop %d: %s. Send the next aisle when you get there.", store.Name, len(store.Aisles)+1, aisle.Name), nil
+}
+
+// route is the shopping list in the order of a store.
+func (b *Bot) route(ctx context.Context, name string) (string, error) {
+	store, err := b.stores.ByName(ctx, name)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "I do not know this store yet. Send me a photo of each aisle with the caption /aisle " + name, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	route, err := b.stores.Route(ctx, store.ID)
+	if err != nil {
+		return "", err
+	}
+	if len(route.Others) > 0 {
+		route.Stops = append(route.Stops, domain.Stop{Aisle: "Somewhere else", Items: route.Others})
+	}
+	var s strings.Builder
+	for _, stop := range route.Stops {
+		s.WriteString(stop.Aisle + "\n")
+		for _, i := range stop.Items {
+			fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity))
+		}
+		s.WriteString("\n")
+	}
+	if s.Len() == 0 {
+		return "The shopping list is empty.", nil
+	}
+	return strings.TrimSpace(s.String()), nil
 }
 
 func (b *Bot) ideas(ctx context.Context, want domain.Intent) (string, error) {
