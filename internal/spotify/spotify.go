@@ -38,9 +38,10 @@ type Client struct {
 	File        string // where the sign-in is stored
 	Now         func() time.Time
 
-	mu     sync.Mutex
-	token  *token
-	logins map[string]login
+	mu           sync.Mutex
+	token        *token
+	logins       map[string]login
+	limitedUntil time.Time // no requests before this moment
 }
 
 // Playback is what plays now, and how much of it is left.
@@ -162,6 +163,9 @@ func (c *Client) MoveTo(ctx context.Context, speaker string) error {
 }
 
 func (c *Client) call(ctx context.Context, method, path string, body, out any) error {
+	if wait := c.limited(); wait > 0 {
+		return &LimitError{wait} // Spotify asked for a break
+	}
 	rejected := ""
 	for {
 		access, err := c.access(ctx, rejected)
@@ -175,6 +179,13 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 		}
 		return err
 	}
+}
+
+// limited returns how long Spotify still wants no requests, in full seconds.
+func (c *Client) limited() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return (c.limitedUntil.Sub(c.Now()) + time.Second - 1).Truncate(time.Second)
 }
 
 func (c *Client) request(ctx context.Context, access, method, path string, body, out any) (int, error) {
@@ -213,6 +224,9 @@ func (c *Client) request(ctx context.Context, access, method, path string, body,
 		if seconds, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && seconds > 0 {
 			wait = time.Duration(seconds) * time.Second
 		}
+		c.mu.Lock()
+		c.limitedUntil = c.Now().Add(wait)
+		c.mu.Unlock()
 		return res.StatusCode, &LimitError{wait}
 	}
 	var problem struct {

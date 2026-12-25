@@ -2606,6 +2606,7 @@ paths:
         - Music
   /api/music/callback:
     get:
+      description: "The browser opens this address itself, so it always leads back to the app: to `/`, or to `/?music=failed` when the sign-in failed."
       operationId: finish-music-login
       parameters:
         - explode: false
@@ -2618,12 +2619,12 @@ paths:
           name: code
           schema:
             type: string
-        - description: Set when the person refused
+        - description: "Set instead of the code: access_denied when the person refused"
           explode: false
           in: query
           name: error
           schema:
-            description: Set when the person refused
+            description: "Set instead of the code: access_denied when the person refused"
             type: string
       responses:
         "302":
