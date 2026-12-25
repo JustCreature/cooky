@@ -8,6 +8,7 @@ import { Button, Field, Note } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import { choosePhoto, toBase64 } from "./photo";
 import { pictureUrl } from "./products";
 
@@ -18,21 +19,21 @@ export function StoresSheet({ onClose }: { onClose: () => void }) {
   const { data: stores } = useData("stores", () => unwrap(api.GET("/api/stores")));
   const [picked, setPicked] = useState<string>();
   const [name, setName] = useState("");
+  const [busy, run] = useBusy();
   const store = stores?.find(({ id }) => String(id) === picked) ?? stores?.[0];
   const add = () => {
     if (name.trim() === "") return;
-    change("stores", api.POST("/api/stores", { body: { name } }))
-      .then(({ id }) => {
-        setName("");
-        setPicked(String(id));
-      })
-      .catch(showError);
+    run(async () => {
+      const { id } = await change("stores", api.POST("/api/stores", { body: { name } }));
+      setName("");
+      setPicked(String(id));
+    });
   };
   return (
     <Sheet title="Supermarkets" onClose={onClose}>
       <View style={styles.row}>
         <Field aria-label="New supermarket" placeholder="REWE, Edeka…" value={name} onChangeText={setName} onSubmitEditing={add} />
-        <Button label="Add" name="Add supermarket" onPress={add} />
+        <Button label="Add" name="Add supermarket" disabled={busy || name.trim() === ""} onPress={add} />
       </View>
       {store && (
         <>
@@ -51,34 +52,29 @@ export function StoresSheet({ onClose }: { onClose: () => void }) {
 
 function Aisles({ store }: { store: Store }) {
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const params = { path: { id: store.id } };
-  const add = async (file?: File) => {
-    setBusy(true);
-    try {
+  const add = (file?: File) => {
+    run(async () => {
       const photo = file && (await toBase64(file));
       await change("stores", api.POST("/api/stores/{id}/aisles", { params, body: { name, photo } }));
       setName("");
-    } catch (error) {
-      showError(error);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   const addPhoto = async () => {
     const file = await choosePhoto();
-    if (file) await add(file);
+    if (file) add(file);
   };
   return (
     <>
-      <Note>Add the aisles in the order in which you walk. In the shop it is easiest with Telegram: send a photo with the caption “/aisle {store.name}”.</Note>
+      <Note>Add the aisles in the order in which you walk. In the shop it is easiest with Telegram: send photos with the caption “/aisle {store.name}”.</Note>
       {store.aisles.map((aisle, index) => (
         <AisleRow key={aisle.id} store={store} aisle={aisle} first={index === 0} />
       ))}
       <View style={styles.row}>
         <Field aria-label="Next aisle" placeholder="Next aisle, for example Dairy" value={name} onChangeText={setName} />
         <Button label="Photo" name="Add aisle photo" icon="scan" disabled={busy} onPress={() => void addPhoto()} />
-        <Button label="Add" name="Add aisle" kind="primary" disabled={busy || name.trim() === ""} onPress={() => void add()} />
+        <Button label="Add" name="Add aisle" kind="primary" disabled={busy || name.trim() === ""} onPress={() => add()} />
       </View>
       {busy && <Note>Reading the signs…</Note>}
       <View style={styles.footer}>

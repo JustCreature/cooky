@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -109,11 +110,33 @@ func (r *Stores) Places(ctx context.Context, store int64) (map[string]int64, err
 	return places, err
 }
 
-// SavePlace remembers the aisle of an item.
-func (r *Stores) SavePlace(ctx context.Context, store int64, item string, aisle int64) error {
-	_, err := r.db.ExecContext(ctx, "INSERT OR REPLACE INTO store_items (store_id, item, aisle_id) VALUES (?, ?, nullif(?, 0))", store, item, aisle)
+// SavePlaces remembers the aisles of items. It fails with ErrConflict when the store has other aisles
+// by now, because the places were chosen from the old ones.
+func (r *Stores) SavePlaces(ctx context.Context, store domain.Store, places map[string]int64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("save item place: %w", err)
+		return fmt.Errorf("save item places: %w", err)
 	}
-	return nil
+	defer func() { _ = tx.Rollback() }()
+	now, err := collect(ctx, tx, func(rows *sql.Rows) (int64, error) {
+		var id int64
+		return id, rows.Scan(&id)
+	}, "SELECT id FROM store_aisles WHERE store_id = ? ORDER BY id", store.ID)
+	if err != nil {
+		return err
+	}
+	before := make([]int64, 0, len(store.Aisles))
+	for _, a := range store.Aisles {
+		before = append(before, a.ID)
+	}
+	slices.Sort(before) // walking in another order does not move the goods
+	if !slices.Equal(before, now) {
+		return fmt.Errorf("%w: the aisles have changed", domain.ErrConflict)
+	}
+	for item, aisle := range places {
+		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO store_items (store_id, item, aisle_id) VALUES (?, ?, nullif(?, 0))", store.ID, item, aisle); err != nil {
+			return fmt.Errorf("save item places: %w", err)
+		}
+	}
+	return tx.Commit()
 }

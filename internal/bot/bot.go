@@ -36,7 +36,7 @@ Out of ideas? "What can we cook in under 20 min with what we have?"
 
 Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
 
-At the supermarket: send a photo of each aisle, one by one in walking order, with the caption "/aisle REWE".
+At the supermarket: send photos of the aisles in walking order, one by one or as an album, with the caption "/aisle REWE".
 Then "/list REWE" sorts the shopping list for that store.
 
 Shortcuts: /cook ramen, /task take out the compost, /list, /memory we danced in the rain (also as the caption of a photo)`
@@ -65,6 +65,7 @@ func (b *Bot) Run(ctx context.Context) {
 	var replies sync.WaitGroup
 	defer replies.Wait()
 	slots := make(chan struct{}, maxReplies)
+	aisles := newAisleQueue()
 	var offset int64
 	for ctx.Err() == nil {
 		updates, err := b.telegram.Updates(ctx, offset)
@@ -82,7 +83,14 @@ func (b *Bot) Run(ctx context.Context) {
 			}
 			// A recipe can take a minute; the other person should not have to wait for it.
 			// After an outage many messages arrive at once, and all but a few wait here for their turn.
+			ready, done := aisles.enter(update.Message)
 			replies.Go(func() {
+				defer done()
+				select { // first of all, because an aisle that waits must not take a slot from the one before it
+				case <-ready:
+				case <-ctx.Done():
+					return
+				}
 				select {
 				case slots <- struct{}{}:
 					defer func() { <-slots }()
@@ -92,6 +100,34 @@ func (b *Bot) Run(ctx context.Context) {
 			})
 		}
 	}
+}
+
+// aisleQueue keeps photos of aisles in the order in which Telegram delivers them, because that is the walking order.
+// Gemini may answer in any order.
+type aisleQueue struct {
+	open   chan struct{}              // closed: there is nothing to wait for
+	last   chan struct{}              // closed when the newest photo is done
+	newest map[int64]telegram.Message // photo of each chat
+}
+
+func newAisleQueue() *aisleQueue {
+	open := make(chan struct{})
+	close(open)
+	return &aisleQueue{open: open, last: open, newest: map[int64]telegram.Message{}}
+}
+
+// enter returns what a message has to wait for, and what to call when it is done. Only photos of aisles wait.
+func (q *aisleQueue) enter(m *telegram.Message) (ready <-chan struct{}, done func()) {
+	before := q.newest[m.Chat.ID]
+	if m.Caption == "" && m.Album != "" && m.Album == before.Album {
+		m.Caption = before.Caption // only the first photo of an album has it
+	}
+	if command, _ := splitCommand(m.Caption); command != "/aisle" {
+		return q.open, func() {}
+	}
+	previous, own := q.last, make(chan struct{})
+	q.last, q.newest[m.Chat.ID] = own, *m
+	return previous, func() { close(own) }
 }
 
 // Notify sends a message to everyone on the allowlist. It fails only when nobody could be
@@ -269,7 +305,7 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 		}
 		return "I will remember that.", nil
 	}
-	if name, ok := strings.CutPrefix(m.Caption, "/aisle "); ok && m.Video == nil {
+	if command, name := splitCommand(m.Caption); command == "/aisle" && m.Video == nil {
 		return b.addAisle(ctx, name, picture)
 	}
 	drop, err := b.media.AddFile(ctx, video, picture, m.Caption, m.From.FirstName)
@@ -280,15 +316,11 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 }
 
 func (b *Bot) addAisle(ctx context.Context, name string, picture []byte) (string, error) {
-	store, err := b.stores.Add(ctx, name)
+	store, aisle, err := b.stores.AddPhoto(ctx, name, picture)
 	if err != nil {
 		return "", err
 	}
-	aisle, err := b.stores.AddAisle(ctx, store.ID, "", picture)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%s, stop %d: %s. Send the next aisle when you get there.", store.Name, len(store.Aisles)+1, aisle.Name), nil
+	return fmt.Sprintf("%s, stop %d: %s. Send the next aisle when you get there.", store.Name, len(store.Aisles), aisle.Name), nil
 }
 
 // route is the shopping list in the order of a store.
@@ -317,6 +349,9 @@ func (b *Bot) route(ctx context.Context, name string) (string, error) {
 	}
 	if s.Len() == 0 {
 		return "The shopping list is empty.", nil
+	}
+	if route.Busy {
+		s.WriteString("Gemini is busy, so new items have no place yet. Try again in a minute.")
 	}
 	return strings.TrimSpace(s.String()), nil
 }

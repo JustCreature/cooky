@@ -37,7 +37,8 @@ type Message struct {
 	Chat    Chat   `json:"chat"`
 	Text    string `json:"text"`
 	Caption string `json:"caption"`
-	Photo   []File `json:"photo"` // the same photo in several sizes, the largest one last
+	Album   string `json:"media_group_id"` // the same for all photos that were sent together
+	Photo   []File `json:"photo"`          // the same photo in several sizes, the largest one last
 	Video   *Video `json:"video"`
 }
 

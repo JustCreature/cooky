@@ -19,7 +19,8 @@ export function ShoppingCard() {
   const [picked, setPicked] = useState(() => localStorage.getItem(storeKey) ?? "");
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
-  const store = stores?.find(({ id, aisles }) => String(id) === picked && aisles.length > 0);
+  const mapped = stores?.filter(({ aisles }) => aisles.length > 0) ?? []; // without aisles there is no way through the store
+  const store = mapped.find(({ id }) => String(id) === picked);
   const pick = (id: string) => {
     localStorage.setItem(storeKey, id);
     setPicked(id);
@@ -35,15 +36,6 @@ export function ShoppingCard() {
   return (
     <Card>
       <CardHeader icon="cart" title="Shopping list">
-        {items?.some((item) => item.is_bought) && (
-          <Button
-            label="Clear"
-            name="Clear bought items"
-            onPress={() => {
-              change("fridge", api.POST("/api/shopping/clear-bought")).catch(showError);
-            }}
-          />
-        )}
         <Button label="Stores" name="Supermarkets" onPress={() => setEditing(true)} />
       </CardHeader>
       <View style={styles.row}>
@@ -59,26 +51,41 @@ export function ShoppingCard() {
       </View>
       {error && !items && <Note>Could not load the list: {error}</Note>}
       {items?.length === 0 && <Note>Nothing to buy</Note>}
-      {stores && stores.length > 0 && (
+      {mapped.length > 0 && (
         <Pills
           label="Order"
-          options={[{ value: "", label: "By type" }, ...stores.map(({ id, name }) => ({ value: String(id), label: name }))]}
+          options={[{ value: "", label: "By type" }, ...mapped.map(({ id, name }) => ({ value: String(id), label: name }))]}
           value={store ? picked : ""}
           onChange={pick}
         />
       )}
-      {store && <Route key={store.id} store={store.id} />}
+      {store && items && <Route key={store.id} store={store.id} open={items.filter((item) => !item.is_bought)} />}
       {items?.filter((item) => !store || item.is_bought).map((item) => <Row key={item.id} item={item} />)}
+      {items?.some((item) => item.is_bought) && (
+        <Button
+          label="Clear bought items"
+          onPress={() => {
+            change("fridge", api.POST("/api/shopping/clear-bought")).catch(showError);
+          }}
+        />
+      )}
       {editing && <StoresSheet onClose={() => setEditing(false)} />}
     </Card>
   );
 }
 
-/** The open items in walking order. Gemini places new items, which can take some seconds. */
-function Route({ store }: { store: number }) {
+/**
+ * The open items in walking order. Gemini places new items, which can take some seconds. The route is older than the
+ * list until then, so it only tells where an item is, and the list tells which ones are open.
+ */
+function Route({ store, open }: { store: number; open: Item[] }) {
   const { data: route, error } = useData("fridge stores", () => unwrap(api.GET("/api/stores/{id}/route", { params: { path: { id: store } } })));
   if (!route) return <Note>{error ?? "Finding the way…"}</Note>;
-  const stops = route.others.length > 0 ? [...route.stops, { aisle: "Somewhere else", items: route.others }] : route.stops;
+  const placed = new Set(route.stops.flatMap(({ items }) => items.map(({ id }) => id)));
+  const stops = [
+    ...route.stops.map(({ aisle, items }) => ({ aisle, items: open.filter(({ id }) => items.some((item) => item.id === id)) })),
+    { aisle: "Somewhere else", items: open.filter(({ id }) => !placed.has(id)) },
+  ].filter(({ items }) => items.length > 0);
   return (
     <>
       {route.busy && <Note>Gemini is busy, so new items have no place yet.</Note>}
