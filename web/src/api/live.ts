@@ -24,7 +24,7 @@ export class Live {
     source.onmessage = (message: MessageEvent<string>) => {
       const { type } = JSON.parse(message.data) as { type: string };
       if (type === "connected") this.setConnected(true);
-      for (const listener of this.dataListeners) listener(type);
+      this.notify(type);
     };
     source.onerror = () => {
       source.close();
@@ -32,6 +32,11 @@ export class Live {
       clearTimeout(this.retry);
       this.retry = setTimeout(this.connect, this.options.retryMs ?? 3000);
     };
+  };
+
+  /** Tells listeners that data of this type changed. */
+  notify = (type: string) => {
+    for (const listener of this.dataListeners) listener(type);
   };
 
   /** Called with the event type. "connected" means anything may have changed while offline. */

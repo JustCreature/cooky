@@ -1,71 +1,154 @@
-package handler_test
+package app_test
 
 import (
 	"bufio"
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/JustCreature/cooky/internal/app"
+	"github.com/JustCreature/cooky/internal/config"
 	"github.com/JustCreature/cooky/internal/events"
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/repo"
-	"github.com/JustCreature/cooky/internal/service"
 )
 
-type app struct {
+// kitchen is the whole real application on a real port with a temporary database.
+// Only the clock and third-party services are fake.
+type kitchen struct {
 	*httptest.Server
-	hub  *events.Hub
-	conn *sql.DB
+	hub    *events.Hub
+	conn   *sql.DB
+	clock  *clock
+	remote *remote
 }
 
-// start runs the real handler on a real port with a real temporary database.
-func start(t *testing.T) app {
+type clock struct{ now atomic.Pointer[time.Time] }
+
+func (c *clock) Now() time.Time          { return *c.now.Load() }
+func (c *clock) Set(t time.Time)         { c.now.Store(&t) }
+func (c *clock) Advance(d time.Duration) { c.Set(c.Now().Add(d)) }
+
+// remote plays all third-party services.
+type remote struct {
+	down     atomic.Bool
+	weather  atomic.Int32 // number of weather requests
+	pictures atomic.Int32 // number of picture requests
+}
+
+func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case f.down.Load():
+		http.Error(w, "down", http.StatusBadGateway)
+	case r.URL.Path == "/v1/forecast":
+		f.weather.Add(1)
+		_, _ = io.WriteString(w, `{"current":{"temperature_2m":7.6,"weather_code":3}}`)
+	case strings.HasPrefix(r.URL.Path, "/seed/"):
+		f.pictures.Add(1)
+		w.Header().Set("Content-Type", "image/webp")
+		_, _ = io.WriteString(w, "picture for "+r.URL.Path)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func start(t *testing.T) kitchen {
 	t.Helper()
-	dir := t.TempDir()
-	conn, err := repo.Open(t.Context(), filepath.Join(dir, "kitchen.db"))
+	fake := &remote{}
+	external := httptest.NewServer(fake)
+	clk := &clock{}
+	clk.Set(time.Date(2026, 12, 25, 17, 42, 0, 0, time.UTC)) // 18:42 in Berlin
+
+	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub := events.NewHub()
-	srv := httptest.NewServer(handler.New(handler.Deps{
-		System: service.NewSystem(repo.NewSystem(conn), filepath.Join(dir, "backups")),
-		Hub:    hub,
-		Web:    http.NotFoundHandler(),
-	}))
+	cfg.DataDir, cfg.WeatherURL, cfg.PhotosURL = t.TempDir(), external.URL, external.URL
+	conn, err := repo.Open(t.Context(), cfg.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := app.New(cfg, conn, http.NotFoundHandler(), clk.Now)
+	srv := httptest.NewServer(a.Handler)
 	t.Cleanup(func() {
-		hub.Close()
+		a.Hub.Close()
 		srv.Close()
+		external.Close()
 		_ = conn.Close()
 	})
-	return app{srv, hub, conn}
+	return kitchen{srv, a.Hub, conn, clk, fake}
 }
 
-func (a app) do(t *testing.T, method, path string, header http.Header) (int, map[string]string) {
+// send makes a request with an optional JSON body and returns the status and raw answer.
+func (k kitchen) send(t *testing.T, method, path string, body any) (int, []byte) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, a.URL+path, nil)
+	var payload bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&payload).Encode(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return k.roundTrip(t, method, path, &payload, nil)
+}
+
+// call is send for requests that must succeed; it decodes the answer.
+func call[T any](t *testing.T, k kitchen, method, path string, body any) T {
+	t.Helper()
+	status, raw := k.send(t, method, path, body)
+	if status >= 300 {
+		t.Fatalf("%s %s = %d %s", method, path, status, raw)
+	}
+	var out T
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("%s %s: %v in %s", method, path, err, raw)
+		}
+	}
+	return out
+}
+
+func (k kitchen) roundTrip(t *testing.T, method, path string, body io.Reader, header http.Header) (int, []byte) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, k.URL+path, body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header = header
-	res, err := a.Client().Do(req)
+	for key, values := range header {
+		req.Header[key] = values
+	}
+	res, err := k.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	raw := map[string]any{}
-	_ = json.NewDecoder(res.Body).Decode(&raw) // some rejected requests have plain text bodies
-	body := map[string]string{}
-	for k, v := range raw {
-		body[k] = fmt.Sprint(v)
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return res.StatusCode, body
+	return res.StatusCode, raw
+}
+
+// do is a request without a body whose answer is a flat JSON object.
+func (k kitchen) do(t *testing.T, method, path string, header http.Header) (int, map[string]string) {
+	t.Helper()
+	status, answer := k.roundTrip(t, method, path, nil, header)
+	raw := map[string]any{}
+	_ = json.Unmarshal(answer, &raw) // some rejected requests have plain text bodies
+	body := map[string]string{}
+	for key, value := range raw {
+		body[key] = fmt.Sprint(value)
+	}
+	return status, body
 }
 
 func TestHealthAndUnknownRoute(t *testing.T) {

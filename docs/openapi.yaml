@@ -9,6 +9,26 @@ components:
       required:
         - path
       type: object
+    CreateItemInputBody:
+      additionalProperties: false
+      properties:
+        due_at:
+          description: Required for calendar events
+          format: date-time
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - task
+            - calendar
+          type: string
+      required:
+        - type
+        - title
+      type: object
     ErrorDetail:
       additionalProperties: false
       properties:
@@ -70,6 +90,70 @@ components:
           type: string
       required:
         - status
+      type: object
+    HomeItem:
+      additionalProperties: false
+      properties:
+        due_at:
+          description: Always set for calendar events
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        is_completed:
+          type: boolean
+        title:
+          type: string
+        type:
+          enum:
+            - task
+            - calendar
+          type: string
+      required:
+        - id
+        - type
+        - title
+        - is_completed
+      type: object
+    HomeOutputBody:
+      additionalProperties: false
+      properties:
+        events:
+          description: Today's calendar events
+          items:
+            $ref: "#/components/schemas/HomeItem"
+          type: array
+        tasks:
+          description: All tasks, open ones first
+          items:
+            $ref: "#/components/schemas/HomeItem"
+          type: array
+      required:
+        - events
+        - tasks
+      type: object
+    UpdateItemInputBody:
+      additionalProperties: false
+      properties:
+        is_completed:
+          type: boolean
+      required:
+        - is_completed
+      type: object
+    Weather:
+      additionalProperties: false
+      properties:
+        condition:
+          examples:
+            - Cloudy
+          type: string
+        temperature_c:
+          format: double
+          type: number
+      required:
+        - temperature_c
+        - condition
       type: object
 info:
   title: Kitchen Hub API
@@ -134,3 +218,179 @@ paths:
       summary: Check that the server and database work
       tags:
         - System
+  /api/home:
+    get:
+      operationId: get-home
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HomeOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Today's calendar and the kitchen tasks
+      tags:
+        - Home
+  /api/home/background:
+    get:
+      operationId: get-background
+      responses:
+        "200":
+          content:
+            image/webp:
+              schema:
+                contentMediaType: application/octet-stream
+                format: binary
+                type: string
+          description: WebP picture
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Background photo of the day
+      tags:
+        - Home
+  /api/home/items:
+    post:
+      operationId: create-home-item
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateItemInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HomeItem"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Add a task or a calendar event
+      tags:
+        - Home
+  /api/home/items/{id}:
+    delete:
+      operationId: delete-home-item
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Delete a task or a calendar event
+      tags:
+        - Home
+    patch:
+      operationId: update-home-item
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateItemInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Check or uncheck a task
+      tags:
+        - Home
+  /api/home/weather:
+    get:
+      operationId: get-weather
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Weather"
+          description: OK
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Current local weather
+      tags:
+        - Home

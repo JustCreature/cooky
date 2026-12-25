@@ -49,7 +49,7 @@ Requests go one way: **handler → service → repo**.
 | Service | `internal/service` | Business logic, transactions across repos, publishing events | Know about HTTP or SQL |
 | Repo | `internal/repo` | All SQL, migrations, mapping rows to types | Make business decisions |
 
-- Dependencies are passed in through constructors and wired in `cmd/server`.
+- Dependencies are passed in through constructors and wired in `internal/app`. Shared types and errors live in `internal/domain`.
 - The Telegram bot and background jobs are entry points like handlers: they call services, never repos.
 - Third-party APIs (Gemini, weather, Telegram) get their own client packages, used by services.
 
@@ -71,6 +71,7 @@ types that handle the request, so the documentation matches the code.
 | **UI** | Playwright, one Chrome project | User flows against the real Go binary and a temporary database, at iPad size (1024x768). |
 | **Unit (only where it pays)** | `go test`, Vitest | Pure logic with many edge cases: timer arithmetic, formatting, parsing. |
 
+- Go integration tests live in `internal/app` and run the whole wired app with a controllable clock.
 - Do not mock our own database or packages, and do not write unit tests that repeat an integration test.
 - Tests never call Gemini, Telegram, Open-Meteo or Unsplash.
 - A bug fix comes with a test that fails without it.

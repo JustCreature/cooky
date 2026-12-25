@@ -10,15 +10,18 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
 	"github.com/JustCreature/cooky/internal/service"
 )
 
 // Deps are the services the endpoints call.
 type Deps struct {
-	System *service.System
-	Hub    *events.Hub
-	Web    http.Handler // serves everything outside /api/
+	System  *service.System
+	Home    *service.Home
+	Ambient *service.Ambient
+	Hub     *events.Hub
+	Web     http.Handler // serves everything outside /api/
 }
 
 // New returns the complete HTTP handler.
@@ -49,12 +52,13 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	api := humago.New(mux, cfg)
 
 	registerSystem(api, d.System)
+	registerHome(api, d.Home, d.Ambient)
 	registerStream(api, d.Hub)
 	return api
 }
 
 // register adds an endpoint and gives all endpoints the same error handling:
-// deliberate HTTP errors pass through, anything else is logged and hidden.
+// domain errors get their status code, anything unexpected is logged and hidden.
 func register[I, O any](api huma.API, op huma.Operation, h func(context.Context, *I) (*O, error)) {
 	huma.Register(api, op, func(ctx context.Context, in *I) (*O, error) {
 		out, err := h(ctx, in)
@@ -62,8 +66,15 @@ func register[I, O any](api huma.API, op huma.Operation, h func(context.Context,
 			return out, nil
 		}
 		var status huma.StatusError
-		if errors.As(err, &status) {
+		switch {
+		case errors.As(err, &status):
 			return nil, err
+		case errors.Is(err, domain.ErrNotFound):
+			return nil, huma.Error404NotFound(err.Error())
+		case errors.Is(err, domain.ErrInvalid):
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		case errors.Is(err, domain.ErrUnavailable):
+			return nil, huma.Error503ServiceUnavailable(err.Error())
 		}
 		slog.ErrorContext(ctx, "request failed", "operation", op.OperationID, "err", err)
 		return nil, huma.Error500InternalServerError("internal error")
