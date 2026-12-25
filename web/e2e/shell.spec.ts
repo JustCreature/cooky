@@ -29,12 +29,13 @@ test("shows the live connection and recovers when it drops", async ({ page, cont
   await expect(page.getByRole("status")).toHaveText("Live");
 });
 
-for (const width of [640, 1024, 1440]) {
+for (const width of [390, 640, 1024, 1440]) {
   test(`fits a ${width}px wide screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
     await page.goto("/");
     const nav = page.getByRole("tablist");
     await expect(nav).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("banner").getByRole("status")).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

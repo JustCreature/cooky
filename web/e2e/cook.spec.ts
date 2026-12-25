@@ -1,23 +1,6 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { emptyKitchen } from "./kitchen";
-
-async function addRecipe(request: APIRequestContext, title: string): Promise<number> {
-  const response = await request.post("/api/recipes", {
-    data: {
-      title,
-      servings: 2,
-      est_total_sec: 1500,
-      steps: [
-        { title: "Prep aromatics", text: "Mince garlic and ginger.", est_timer_sec: 0 },
-        { title: "Simmer broth", text: "Add stock and whisk in miso.", est_timer_sec: 180 },
-      ],
-      ingredients: [{ name: "Ramen noodles", amount: 200, unit: "g", store_category: "pantry" }],
-    },
-  });
-  expect(response.status()).toBe(201);
-  return ((await response.json()) as { id: number }).id;
-}
+import { addRecipe, emptyKitchen } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 

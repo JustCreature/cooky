@@ -41,6 +41,15 @@ You need Spotify Premium.
 Spotify ends the sign-in after six months; then press the button again. The sign-in is stored in
 `data/spotify.json`, which is not part of the backups.
 
+## Voice control
+
+Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",
+"we need milk", or a question about the dish. Simple timer commands in English and German also work without Gemini.
+
+*Always listen* waits for a wake word that you can choose, "Hey kitchen" at first. It is off by default, because it uses the
+speech recognition of the browser, which may send everything it hears to Apple or Google. It needs HTTPS, and Safari may
+refuse it when the app was opened from the Home Screen; tap to talk works there, too.
+
 ## Memories
 
 Add memories on the Home screen, send `/memory …` to the bot, or put `.txt` and `.md` files into `data/memories`.

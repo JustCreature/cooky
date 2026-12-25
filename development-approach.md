@@ -122,7 +122,7 @@ The repository is **public**.
 ## Roadmap as PRs
 
 Branches are named `stageN/0n-topic`.
-They are built stage by stage without waiting; the owner reviews the stack.
+All of them are built and wait for review. Not built: the native mobile app from Stage 5.
 
 | Stage | PRs |
 | :--- | :--- |

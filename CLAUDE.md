@@ -36,6 +36,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`.
+- A UI test that fails now and then: repeat it with logging (`--repeat-each`) before touching the timeout. It was a real bug.
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that
   something does.
 - When a fake server answers 404, log the requested path before theorising: the `genai` SDK calls `/v1/`, not `/v1beta/`.

@@ -108,7 +108,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Memories: memories, Stores: stores, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home), Hub: hub, Web: web,
 		}),
 	}, nil
 }

@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import { type APIRequestContext, expect } from "@playwright/test";
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -14,4 +14,21 @@ export async function emptyKitchen(request: APIRequestContext) {
     const entries = (await (await request.get(`/api/macros/diary?date=${date}`)).json()) as { id: number }[];
     await Promise.all(entries.map(({ id }) => request.delete(`/api/macros/diary/${id}`)));
   }
+}
+
+export async function addRecipe(request: APIRequestContext, title: string): Promise<number> {
+  const response = await request.post("/api/recipes", {
+    data: {
+      title,
+      servings: 2,
+      est_total_sec: 1500,
+      steps: [
+        { title: "Prep aromatics", text: "Mince garlic and ginger.", est_timer_sec: 0 },
+        { title: "Simmer broth", text: "Add stock and whisk in miso.", est_timer_sec: 180 },
+      ],
+      ingredients: [{ name: "Ramen noodles", amount: 200, unit: "g", store_category: "pantry" }],
+    },
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { id: number }).id;
 }

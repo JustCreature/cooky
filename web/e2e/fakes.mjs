@@ -27,6 +27,7 @@ const estimate = {
 
 /** Picks the answer that fits the requested JSON schema. */
 function structured(schema, question) {
+  if (schema.properties.heard) return { heard: "It is too salty", kind: "answer", text: "Add some water.", minutes: 0, language: "en" };
   if (schema.properties.goods) return { name: "Dairy", goods: "milk, cheese", found: true };
   if (schema.properties.found) return estimate;
   if (schema.properties.story) return { story: "Remember the goose?" };
