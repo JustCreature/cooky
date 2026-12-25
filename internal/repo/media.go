@@ -61,12 +61,15 @@ func (r *Media) one(ctx context.Context, where string, arg any) (domain.MediaDro
 	return m, nil
 }
 
-// Create stores a drop and returns its id.
+// Create stores a drop and returns its id. A link that is already there is a conflict.
 func (r *Media) Create(ctx context.Context, m domain.MediaDrop) (int64, error) {
 	var id int64
 	err := r.db.QueryRowContext(ctx, `INSERT INTO media_drops
 		(platform, url, title, caption, local_video_path, thumbnail_path, download, sender) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		m.Platform, m.URL, m.Title, m.Caption, m.Video, m.Thumbnail, m.Download, m.Sender).Scan(&id)
+	if isUnique(err) {
+		return 0, fmt.Errorf("%w: this link was already added", domain.ErrConflict)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("save media: %w", err)
 	}

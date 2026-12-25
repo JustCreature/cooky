@@ -1,12 +1,14 @@
 package app_test
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -48,6 +50,13 @@ func (k kitchen) addLink(t *testing.T, link string) domain.MediaDrop {
 	return call[domain.MediaDrop](t, k, http.MethodPost, "/api/media", map[string]any{"url": link})
 }
 
+// files counts the stored videos and pictures.
+func (k kitchen) files() int {
+	videos, _ := os.ReadDir(filepath.Join(k.dir, "media"))
+	pictures, _ := os.ReadDir(filepath.Join(k.dir, "uploads"))
+	return len(videos) + len(pictures)
+}
+
 func TestYouTubeLinkFromTelegramBecomesARecipe(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set(ramenJSON(t), nil)
@@ -84,6 +93,9 @@ func TestReelIsDownloadedAndPlayed(t *testing.T) {
 	if code, _ := k.send(t, http.MethodGet, video, nil); code != 404 {
 		t.Errorf("video before the download = %d, want 404", code)
 	}
+	if code, body := k.send(t, http.MethodPost, fmt.Sprintf("/api/media/%d/recipe", drop.ID), nil); code != 409 {
+		t.Errorf("recipe before the download = %d %s, want 409", code, body)
+	}
 	k.runJobs(t) // the queue is in the database, so a restart continues it
 	eventually(t, "the download", func() bool { return k.media(t)[0].HasVideo })
 	drop = k.media(t)[0]
@@ -100,11 +112,87 @@ func TestReelIsDownloadedAndPlayed(t *testing.T) {
 	}
 
 	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/media/%d", drop.ID), nil)
-	for _, dir := range []string{"media", "uploads"} {
-		if files, _ := os.ReadDir(filepath.Join(k.dir, dir)); len(files) != 0 {
-			t.Errorf("%s still has %d files", dir, len(files))
-		}
+	if n := k.files(); n != 0 {
+		t.Errorf("%d files are left", n)
 	}
+}
+
+func TestFinishedDownloadIsKeptWhenTheServerStops(t *testing.T) {
+	k := start(t)
+	k.addLink(t, "https://www.instagram.com/reel/Cx_1-a/")
+	writing, err := k.conn.BeginTx(t.Context(), nil) // the download has to wait before it can be saved
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writing.Rollback() }()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		k.app.Run(ctx)
+	}()
+	eventually(t, "the video and its picture", func() bool { return k.files() == 2 })
+	stop()
+	_ = writing.Rollback()
+	<-stopped
+	if drop := k.media(t)[0]; !drop.HasVideo || drop.Thumbnail == "" || drop.Download != "none" || k.files() != 2 {
+		t.Errorf("after the stop = %+v with %d files", drop, k.files())
+	}
+}
+
+func TestDownloadThatCannotBeSavedLeavesNoFiles(t *testing.T) {
+	k := start(t)
+	k.addLink(t, "https://www.instagram.com/reel/Cx_1-a/")
+	if _, err := k.conn.ExecContext(t.Context(), `CREATE TRIGGER full BEFORE UPDATE ON media_drops
+		BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	k.runJobs(t)
+	eventually(t, "the files to be removed", func() bool {
+		_, err := os.Stat(filepath.Join(k.dir, "uploads")) // the picture is stored after the video
+		return err == nil && k.files() == 0
+	})
+	if drop := k.media(t)[0]; drop.Download != "queued" {
+		t.Errorf("drop = %+v, want it back in the queue", drop)
+	}
+}
+
+func TestSameLinkTwiceAtTheSameTime(t *testing.T) {
+	k := start(t)
+	k.remote.together = &sync.WaitGroup{}
+	k.remote.together.Add(2)
+	var senders sync.WaitGroup
+	for range 2 {
+		senders.Go(func() {
+			code, body := k.send(t, http.MethodPost, "/api/media", map[string]any{"url": "https://youtu.be/dQw4w9WgXcQ"})
+			if code != 201 || !strings.Contains(string(body), `"id":1,`) {
+				t.Errorf("add = %d %s", code, body)
+			}
+		})
+	}
+	senders.Wait()
+	if drops := k.media(t); len(drops) != 1 || k.files() != 1 {
+		t.Errorf("%d videos with %d files, want one with its picture", len(drops), k.files())
+	}
+}
+
+func TestCommandsMayContainLinks(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "/task check https://youtu.be/dQw4w9WgXcQ")
+	k.waitForMessage(t, "Added to the kitchen tasks: check https://youtu.be/dQw4w9WgXcQ")
+	if drops := k.media(t); len(drops) != 0 {
+		t.Errorf("the task was saved as %+v", drops)
+	}
+	k.remote.telegram.receive(partnerA, "/cook https://youtu.be/dQw4w9WgXcQ")
+	k.waitForMessage(t, "Spicy Miso Ramen is on the kitchen screen")
+	if recipe := call[domain.Recipe](t, k, http.MethodGet, "/api/recipes/1", nil); recipe.SourceType != "youtube" {
+		t.Errorf("source = %q, want the video", recipe.SourceType)
+	}
+	k.remote.telegram.receive(partnerA, "/cook https://www.instagram.com/reel/private/") // not downloaded yet, or failed
+	k.waitForMessage(t, "Turn it into a recipe there when it has been downloaded.")
 }
 
 func TestFailedDownloadCanBeRetried(t *testing.T) {
@@ -135,6 +223,13 @@ func TestVideoAndScreenshotFromTelegram(t *testing.T) {
 	k.waitForMessage(t, "to 102: Garlic confit is on the Media tab.")
 	k.remote.telegram.send(partnerB, map[string]any{"video": map[string]any{"file_id": "video", "file_size": 30 << 20}})
 	k.waitForMessage(t, "up to 20 MB")
+	k.remote.telegram.send(partnerA, map[string]any{ // Telegram did not tell the size
+		"video": map[string]any{"file_id": "huge", "thumbnail": map[string]any{"file_id": "photo"}},
+	})
+	k.waitForMessage(t, "to 101: Sorry, that did not work: save video: invalid: Telegram bots can only receive files up to 20 MB")
+	if n := k.files(); n != 3 {
+		t.Errorf("%d files, want one video and two pictures", n)
+	}
 
 	drops := k.media(t)
 	if len(drops) != 2 || drops[0].HasVideo || !drops[1].HasVideo || drops[0].Thumbnail == "" || drops[1].Thumbnail == "" {
@@ -164,6 +259,10 @@ func TestOtherLinksAreRefused(t *testing.T) {
 // youTube answers like the public parts of YouTube.
 func (f *remote) youTube(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/oembed" {
+		if f.together != nil {
+			f.together.Done()
+			f.together.Wait()
+		}
 		_, _ = io.WriteString(w, `{"title":"Miso Ramen","author_name":"J-Kitchen"}`)
 		return
 	}

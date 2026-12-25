@@ -63,7 +63,7 @@ func registerMedia(api huma.API, svc *service.Media, assistant *service.Assistan
 	register(api, huma.Operation{
 		OperationID: "turn-media-into-recipe", Method: http.MethodPost, Path: "/api/media/{id}/recipe", Tags: tags,
 		Summary: "Let Gemini watch a video and write its recipe", DefaultStatus: http.StatusCreated,
-		Errors: []int{http.StatusNotFound, http.StatusServiceUnavailable},
+		Errors: []int{http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable},
 	}, func(ctx context.Context, in *idInput) (*recipeOutput, error) {
 		recipe, err := assistant.RecipeFromMedia(ctx, in.ID)
 		return &recipeOutput{Body: recipe}, err

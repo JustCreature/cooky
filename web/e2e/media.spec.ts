@@ -45,3 +45,23 @@ test("plays a downloaded reel with the big buttons", async ({ page }) => {
   await page.getByRole("button", { name: "Delete video" }).click();
   await expect(page.getByText("Nothing here yet")).toBeVisible();
 });
+
+const reel = {
+  id: 1, platform: "instagram", url: "https://www.instagram.com/reel/Cx1/", title: "Instagram reel", caption: "Tonight?",
+  has_video: false, download: "queued", sender: "Alex", created_at: "2026-12-25T17:42:00Z",
+};
+
+test("offers the recipe only after the download", async ({ page }) => {
+  await page.route("**/api/media", (route) => route.fulfill({ json: [reel] }));
+  await page.goto("/#media/1");
+  await expect(page.getByText("Downloading the reel…")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn into recipe" })).toBeDisabled();
+});
+
+test("skips forward before the video has loaded", async ({ page }) => {
+  await page.route("**/api/media", (route) => route.fulfill({ json: [{ ...reel, has_video: true, download: "none" }] }));
+  await page.route("**/api/media/1/video", () => {}); // never answers
+  await page.goto("/#media/1");
+  await page.getByRole("button", { name: "Forward 5 seconds" }).click();
+  expect(await page.locator("video").evaluate((player: HTMLVideoElement) => player.currentTime)).toBe(5);
+});

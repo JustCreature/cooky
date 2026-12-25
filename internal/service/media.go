@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
@@ -26,7 +27,7 @@ import (
 const TopicMedia = "media"
 
 var (
-	linkPattern = regexp.MustCompile(`https?://\S+`)
+	linkPattern = regexp.MustCompile(`https?://[^\s<>()\[\]{}"'“”„«»‘’]+`) // brackets and quotes surround a link in a sentence
 	reelPath    = regexp.MustCompile(`^/(?:[A-Za-z0-9._]+/)?(reel|reels|p|tv)/([A-Za-z0-9_-]+)/?$`)
 )
 
@@ -71,13 +72,20 @@ func complete(d domain.MediaDrop) domain.MediaDrop {
 
 // FindLink returns the first YouTube or Instagram link of a message in its standard form, and the rest of the text.
 func FindLink(text string) (link, rest string) {
-	for _, candidate := range linkPattern.FindAllString(text, -1) {
+	for _, at := range linkPattern.FindAllStringIndex(text, -1) {
+		candidate := strings.TrimRight(text[at[0]:at[1]], ".,;:!?…") // the end of the sentence
 		if _, clean := recognise(candidate); clean != "" {
-			return clean, strings.TrimSpace(strings.Replace(text, candidate, "", 1))
+			rest = strings.TrimSpace(text[:at[0]] + text[at[0]+len(candidate):])
+			if !strings.ContainsFunc(rest, isWordRune) {
+				rest = "" // "()" or "." is no caption
+			}
+			return clean, rest
 		}
 	}
 	return "", text
 }
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // recognise returns the platform and the standard form of a link. Both are empty for other websites.
 func recognise(link string) (platform, clean string) {
@@ -114,7 +122,12 @@ func (s *Media) AddLink(ctx context.Context, link, caption, sender string) (doma
 	} else {
 		drop.Title, drop.Download = "Instagram reel", domain.DownloadQueued
 	}
-	return s.create(ctx, drop)
+	added, err := s.create(ctx, drop)
+	if errors.Is(err, domain.ErrConflict) { // someone else sent the same link while YouTube was asked for the title
+		known, err := s.repo.ByURL(ctx, clean)
+		return complete(known), err
+	}
+	return added, err
 }
 
 // describe adds the title and preview picture. The video works without them.
@@ -139,25 +152,26 @@ func (s *Media) describe(ctx context.Context, drop *domain.MediaDrop) {
 // AddFile saves a video, or a screenshot of one, that was sent directly. Either can be nil.
 func (s *Media) AddFile(ctx context.Context, video io.Reader, picture []byte, caption, sender string) (domain.MediaDrop, error) {
 	drop := domain.MediaDrop{Platform: domain.PlatformInstagram, Title: headline(caption), Caption: caption, Sender: sender, Download: domain.DownloadNone}
-	if len(picture) > 0 {
-		var err error
-		if drop.Thumbnail, err = s.uploads.Save(picture); err != nil {
+	var err error
+	if video != nil {
+		if drop.Video, err = s.store(video); err != nil {
 			return drop, err
 		}
 	}
-	if video != nil {
-		name, err := s.store(video)
-		if err != nil {
+	if len(picture) > 0 {
+		if drop.Thumbnail, err = s.uploads.Save(picture); err != nil {
+			s.removeFiles(ctx, drop)
 			return drop, err
 		}
-		drop.Video = name
 	}
 	return s.create(ctx, drop)
 }
 
+// create saves a drop. When that fails, its files are deleted, because nothing refers to them.
 func (s *Media) create(ctx context.Context, drop domain.MediaDrop) (domain.MediaDrop, error) {
 	id, err := s.repo.Create(ctx, drop)
 	if err != nil {
+		s.removeFiles(ctx, drop)
 		return drop, err
 	}
 	s.hub.Publish(TopicMedia)
@@ -210,14 +224,19 @@ func (s *Media) Delete(ctx context.Context, id int64) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
-	s.uploads.Remove(ctx, drop.Thumbnail)
-	if drop.Video != "" {
-		if err := os.Remove(filepath.Join(s.dir, drop.Video)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			slog.WarnContext(ctx, "remove video", "err", err)
-		}
-	}
+	s.removeFiles(ctx, drop)
 	s.hub.Publish(TopicMedia)
 	return nil
+}
+
+func (s *Media) removeFiles(ctx context.Context, drop domain.MediaDrop) {
+	s.uploads.Remove(ctx, drop.Thumbnail)
+	if drop.Video == "" {
+		return
+	}
+	if err := os.Remove(filepath.Join(s.dir, drop.Video)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.WarnContext(ctx, "remove video", "err", err)
+	}
 }
 
 // Retry downloads a reel again after a failure.
@@ -268,7 +287,7 @@ func (s *Media) Run(ctx context.Context) {
 
 func (s *Media) download(ctx context.Context, drop domain.MediaDrop) {
 	err := s.fetch(ctx, &drop)
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return // shutting down: it stays in the queue
 	}
 	drop.Download = domain.DownloadNone
@@ -276,12 +295,12 @@ func (s *Media) download(ctx context.Context, drop domain.MediaDrop) {
 		slog.WarnContext(ctx, "reel download failed", "err", err)
 		drop.Download = domain.DownloadFailed
 	}
-	if err := s.repo.Update(ctx, drop); errors.Is(err, domain.ErrNotFound) { // deleted meanwhile
-		s.uploads.Remove(ctx, drop.Thumbnail)
-		if drop.Video != "" {
-			_ = os.Remove(filepath.Join(s.dir, drop.Video))
-		}
-	} else if err != nil {
+	// A finished download is saved also when the server is stopping, or its files would be left over.
+	err = s.repo.Update(context.WithoutCancel(ctx), drop)
+	if err != nil {
+		s.removeFiles(ctx, drop)
+	}
+	if err != nil && !errors.Is(err, domain.ErrNotFound) { // not found: deleted meanwhile
 		slog.ErrorContext(ctx, "save download", "err", err)
 		select { // the reel is still queued, so do not try again at full speed
 		case <-ctx.Done():

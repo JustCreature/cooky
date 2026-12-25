@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -52,6 +53,7 @@ type remote struct {
 	gemini   geminiFake
 	telegram telegramFake
 	photo    []byte
+	together *sync.WaitGroup // when set, YouTube answers after this many requests for a title have arrived
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
