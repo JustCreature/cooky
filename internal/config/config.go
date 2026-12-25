@@ -95,6 +95,9 @@ func (c Config) UploadDir() string { return filepath.Join(c.DataDir, "uploads") 
 // MediaDir is where downloaded reels are stored.
 func (c Config) MediaDir() string { return filepath.Join(c.DataDir, "media") }
 
+// MemoryDir is where people put text files with memories.
+func (c Config) MemoryDir() string { return filepath.Join(c.DataDir, "memories") }
+
 // SpotifyFile holds the Spotify sign-in. It is secret and not part of the backups.
 func (c Config) SpotifyFile() string { return filepath.Join(c.DataDir, "spotify.json") }
 

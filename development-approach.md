@@ -122,6 +122,7 @@ The repository is **public**.
 ## Roadmap as PRs
 
 Branches are named `stageN/0n-topic`.
+Stages 0 to 3 are built and wait for review as PRs. After each stage, pause so that the owner can run `/compact`.
 
 | Stage | PRs |
 | :--- | :--- |

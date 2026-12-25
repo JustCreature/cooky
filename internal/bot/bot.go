@@ -36,7 +36,7 @@ Out of ideas? "What can we cook in under 20 min with what we have?"
 
 Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
 
-Shortcuts: /cook ramen, /task take out the compost, /list`
+Shortcuts: /cook ramen, /task take out the compost, /list, /memory we danced in the rain`
 )
 
 // Bot answers the people on the allowlist and ignores everyone else.
@@ -48,11 +48,12 @@ type Bot struct {
 	fridge    *service.Fridge
 	recipes   *service.Recipes
 	media     *service.Media
+	memories  *service.Memories
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media) *Bot {
-	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media}
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories) *Bot {
+	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media, memories: memories}
 }
 
 // Run handles messages until ctx ends, then waits for the replies in progress.
@@ -147,6 +148,8 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 		return b.cook(ctx, m, text)
 	case command == "/task" && text != "":
 		return b.addTask(ctx, text)
+	case command == "/memory" && text != "":
+		return b.remember(ctx, text)
 	case command == "/list":
 		return b.shoppingList(ctx)
 	case command != "" || text == "":
@@ -181,6 +184,13 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 	default:
 		return help, nil
 	}
+}
+
+func (b *Bot) remember(ctx context.Context, note string) (string, error) {
+	if _, err := b.memories.Add(ctx, domain.Memory{Text: note}); err != nil {
+		return "", err
+	}
+	return "I will remember that.", nil
 }
 
 func (b *Bot) addTask(ctx context.Context, title string) (string, error) {

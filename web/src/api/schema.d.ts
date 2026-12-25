@@ -532,6 +532,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All memories, the latest events first */
+        get: operations["list-memories"];
+        put?: never;
+        /** Add a memory */
+        post: operations["add-memory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/memories/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A short story from one of the memories, the same all day */
+        get: operations["get-memory-of-the-day"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/memories/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a memory */
+        delete: operations["delete-memory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/music": {
         parameters: {
             query?: never;
@@ -863,6 +915,11 @@ export interface components {
             /** @example https://youtu.be/dQw4w9WgXcQ */
             url: string;
         };
+        AddMemoryInputBody: {
+            /** Format: date */
+            event_date?: string;
+            text: string;
+        };
         AddShoppingInputBody: {
             name: string;
             quantity?: string;
@@ -904,6 +961,17 @@ export interface components {
             title: string;
             /** @enum {string} */
             type: "task" | "calendar";
+        };
+        DailyMemory: {
+            /**
+             * Format: date
+             * @description When it happened
+             */
+            event_date?: string;
+            /** Format: int64 */
+            id: number;
+            story: string;
+            text: string;
         };
         DayTotal: {
             /** Format: double */
@@ -1072,6 +1140,16 @@ export interface components {
             url?: string;
             /** @description For the YouTube player */
             video_id?: string;
+        };
+        Memory: {
+            /**
+             * Format: date
+             * @description When it happened
+             */
+            event_date?: string;
+            /** Format: int64 */
+            id: number;
+            text: string;
         };
         Music: {
             artist?: string;
@@ -1406,6 +1484,10 @@ export interface components {
              * @description Only for adjust
              */
             delta_sec?: number;
+        };
+        TodaysMemoryOutputBody: {
+            /** @description Missing when there are no memories yet */
+            memory?: components["schemas"]["DailyMemory"];
         };
         UpdateItemInputBody: {
             is_completed: boolean;
@@ -2997,6 +3079,144 @@ export interface operations {
                 content: {
                     "video/mp4": string;
                 };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMemoryInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-memory-of-the-day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodaysMemoryOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not Found */
             404: {

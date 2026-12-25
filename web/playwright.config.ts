@@ -1,12 +1,15 @@
 import { defineConfig } from "@playwright/test";
 
-const url = "http://127.0.0.1:18090";
-const fakes = "http://127.0.0.1:18099";
+// Halves of the suite (--shard) can run side by side when each gets its own port.
+const port = Number(process.env.E2E_PORT ?? 18090);
+const url = `http://127.0.0.1:${port}`;
+const fakes = `http://127.0.0.1:${port + 9}`;
 const zone = "Europe/Berlin"; // browser and server must agree on what "today" is
 
 // One real Chrome, one worker: all tests share one server and one database.
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: `./test-results/${port}`,
   workers: 1,
   timeout: 20_000,
   forbidOnly: !!process.env.CI,
@@ -19,13 +22,13 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: [
-    { command: "node e2e/fakes.mjs", url: `${fakes}/health` },
+    { command: "node e2e/fakes.mjs", url: `${fakes}/health`, env: { PORT: String(port + 9) } },
     {
       command: "./scripts/e2e-server.sh",
       cwd: "..",
       url: `${url}/api/health`,
       env: {
-        ADDR: "127.0.0.1:18090",
+        ADDR: `127.0.0.1:${port}`,
         TIMEZONE: zone,
         WEATHER_URL: fakes,
         PHOTOS_URL: fakes,

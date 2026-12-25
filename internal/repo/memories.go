@@ -1,0 +1,111 @@
+package repo
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const memoryColumns = "n.id, n.content_text, coalesce(n.event_date, '')"
+
+// Memories stores notes about the past and the story of each day.
+type Memories struct{ db *sql.DB }
+
+// NewMemories returns a Memories repo.
+func NewMemories(db *sql.DB) *Memories { return &Memories{db: db} }
+
+func memoryFields(m *domain.Memory) []any { return []any{&m.ID, &m.Text, &m.EventDate} }
+
+// List returns all memories, the latest events first and those without a date last.
+func (r *Memories) List(ctx context.Context) ([]domain.Memory, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.Memory, error) {
+		var m domain.Memory
+		return m, rows.Scan(memoryFields(&m)...)
+	}, "SELECT "+memoryColumns+" FROM memory_notes n ORDER BY n.event_date DESC, n.id DESC")
+}
+
+// Create stores a memory and returns it with its id.
+func (r *Memories) Create(ctx context.Context, m domain.Memory) (domain.Memory, error) {
+	return m, createMemory(ctx, r.db, &m)
+}
+
+func createMemory(ctx context.Context, db rowQuerier, m *domain.Memory) error {
+	err := db.QueryRowContext(ctx, "INSERT INTO memory_notes (content_text, event_date) VALUES (?, nullif(?, '')) RETURNING id",
+		m.Text, m.EventDate).Scan(&m.ID)
+	if err != nil {
+		return fmt.Errorf("save memory: %w", err)
+	}
+	return nil
+}
+
+// Delete removes a memory together with the days it was shown.
+func (r *Memories) Delete(ctx context.Context, id int64) error {
+	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM memory_notes WHERE id = ?", id))
+}
+
+// Import stores the memory of a file. It returns false when the file was imported before.
+func (r *Memories) Import(ctx context.Context, file string, m domain.Memory) (bool, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("import memory: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, "INSERT INTO memory_files (name) VALUES (?) ON CONFLICT DO NOTHING", file)
+	if err != nil {
+		return false, fmt.Errorf("import memory: %w", err)
+	}
+	if n, err := result.RowsAffected(); n == 0 || err != nil {
+		return false, err
+	}
+	if err := createMemory(ctx, tx, &m); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// Imported returns the names of the files that were imported.
+func (r *Memories) Imported(ctx context.Context) ([]string, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (string, error) {
+		var name string
+		return name, rows.Scan(&name)
+	}, "SELECT name FROM memory_files")
+}
+
+// OfDay returns the story that was chosen for a day.
+func (r *Memories) OfDay(ctx context.Context, day string) (domain.DailyMemory, error) {
+	var m domain.DailyMemory
+	return m, found(r.db.QueryRowContext(ctx, "SELECT "+memoryColumns+`, d.story
+		FROM memory_days d JOIN memory_notes n ON n.id = d.note_id WHERE d.day = ?`, day).
+		Scan(append(memoryFields(&m.Memory), &m.Story)...))
+}
+
+// Pick chooses a memory for a day: an anniversary if there is one, then what was not shown for the longest time.
+func (r *Memories) Pick(ctx context.Context, day string) (domain.Memory, error) {
+	var m domain.Memory
+	return m, found(r.db.QueryRowContext(ctx, "SELECT "+memoryColumns+` FROM memory_notes n
+		ORDER BY coalesce(substr(n.event_date, 6) = substr(?, 6), 0) DESC,
+			coalesce((SELECT max(d.day) FROM memory_days d WHERE d.note_id = n.id), ''), random() LIMIT 1`, day).
+		Scan(memoryFields(&m)...))
+}
+
+// SaveDay stores the story of a day.
+func (r *Memories) SaveDay(ctx context.Context, day string, m domain.DailyMemory) error {
+	_, err := r.db.ExecContext(ctx, "INSERT OR REPLACE INTO memory_days (day, note_id, story) VALUES (?, ?, ?)", day, m.ID, m.Story)
+	if err != nil {
+		return fmt.Errorf("save memory of the day: %w", err)
+	}
+	return nil
+}
+
+func found(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read memory: %w", err)
+	}
+	return nil
+}

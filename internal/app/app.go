@@ -83,6 +83,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		HTTP: client, AccountsURL: cfg.SpotifyAccountsURL, APIURL: cfg.SpotifyURL, ClientID: cfg.SpotifyClientID,
 		RedirectURL: spotify.CallbackURL(cfg.PublicURL), File: cfg.SpotifyFile(), Now: now,
 	}, hub)
+	memories := service.NewMemories(repo.NewMemories(db), quick, cfg.MemoryDir(), hub, cfg.Zone, now)
 	assistant := service.NewAssistant(ai, quick, video, recipes, cooking, fridge, media, ctx.Done())
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
@@ -90,13 +91,13 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	var notify func(context.Context, string) error
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
-		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media)
+		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify
 		}
 	}
-	jobs = append(jobs, media.Run, music.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
+	jobs = append(jobs, media.Run, music.Run, memories.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{
 		jobs:   jobs,
@@ -104,7 +105,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Memories: memories, Hub: hub, Web: web,
 		}),
 	}, nil
 }

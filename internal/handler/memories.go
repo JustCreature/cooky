@@ -1,0 +1,73 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/service"
+)
+
+type memoriesOutput struct {
+	Body []domain.Memory `nullable:"false"`
+}
+
+type memoryOutput struct {
+	Body domain.Memory
+}
+
+type todaysMemoryOutput struct {
+	Body struct {
+		Memory *domain.DailyMemory `json:"memory,omitempty" doc:"Missing when there are no memories yet"`
+	}
+}
+
+type addMemoryInput struct {
+	Body struct {
+		Text      string `json:"text" minLength:"1" maxLength:"20000"`
+		EventDate string `json:"event_date,omitempty" format:"date"`
+	}
+}
+
+func registerMemories(api huma.API, svc *service.Memories) {
+	tags := []string{"Memories"}
+
+	register(api, huma.Operation{
+		OperationID: "get-memory-of-the-day", Method: http.MethodGet, Path: "/api/memories/today", Tags: tags,
+		Summary: "A short story from one of the memories, the same all day",
+	}, func(ctx context.Context, _ *struct{}) (*todaysMemoryOutput, error) {
+		out := &todaysMemoryOutput{}
+		today, err := svc.Today(ctx)
+		if errors.Is(err, domain.ErrNotFound) {
+			return out, nil
+		}
+		out.Body.Memory = &today
+		return out, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "list-memories", Method: http.MethodGet, Path: "/api/memories", Tags: tags,
+		Summary: "All memories, the latest events first",
+	}, func(ctx context.Context, _ *struct{}) (*memoriesOutput, error) {
+		list, err := svc.List(ctx)
+		return &memoriesOutput{Body: list}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "add-memory", Method: http.MethodPost, Path: "/api/memories", Tags: tags,
+		Summary: "Add a memory", DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, in *addMemoryInput) (*memoryOutput, error) {
+		m, err := svc.Add(ctx, domain.Memory{Text: in.Body.Text, EventDate: in.Body.EventDate})
+		return &memoryOutput{Body: m}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "delete-memory", Method: http.MethodDelete, Path: "/api/memories/{id}", Tags: tags,
+		Summary: "Delete a memory", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, svc.Delete(ctx, in.ID)
+	})
+}

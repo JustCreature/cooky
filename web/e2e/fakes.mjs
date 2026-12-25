@@ -28,6 +28,7 @@ const estimate = {
 /** Picks the answer that fits the requested JSON schema. */
 function structured(schema) {
   if (schema.properties.found) return estimate;
+  if (schema.properties.story) return { story: "Remember the goose?" };
   return recipe;
 }
 
@@ -97,4 +98,4 @@ createServer((req, res) => {
     res.statusCode = 404;
     res.end();
   }
-}).listen(18099, "127.0.0.1");
+}).listen(Number(process.env.PORT ?? 18099), "127.0.0.1");
