@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Kitchen Hub",
+    "slug": "cooky",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

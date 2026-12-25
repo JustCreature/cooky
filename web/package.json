@@ -1,0 +1,34 @@
+{
+  "name": "cooky-web",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "dev": "expo start --web",
+    "build": "expo export --platform web --output-dir ../internal/webui/dist",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "api-types": "npx --yes openapi-typescript@7.13.0 ../docs/openapi.yaml -o src/api/schema.d.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~58.0.19",
+    "expo": "~58.1.5",
+    "openapi-fetch": "^0.17.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-native": "^0.88.2",
+    "react-native-svg": "^15.16.0",
+    "react-native-web": "^0.21.4"
+  }
+}

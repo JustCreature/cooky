@@ -13,17 +13,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  go:
-    name: Go ${{ matrix.target }}
+  check:
+    name: ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        target: [lint-go, test-go, build, secrets]
+        target: [lint-go, test-go, lint-web, test-web, secrets, e2e]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: make ${{ matrix.target }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make ${{ matrix.target }} # e2e also builds the release binary
+      - name: Check that the generated API types are current
+        if: matrix.target == 'lint-web'
+        run: |
+          npm --prefix web run api-types
+          git diff --exit-code web/src/api/schema.d.ts
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.target == 'e2e'
+        with:
+          name: playwright-report
+          path: web/playwright-report

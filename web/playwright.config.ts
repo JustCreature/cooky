@@ -1,0 +1,25 @@
+import { defineConfig } from "@playwright/test";
+
+const url = "http://127.0.0.1:18090";
+
+// One real Chrome, one worker: all tests share one server and one database.
+export default defineConfig({
+  testDir: "./e2e",
+  workers: 1,
+  timeout: 20_000,
+  forbidOnly: !!process.env.CI,
+  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: url,
+    channel: "chrome",
+    viewport: { width: 1024, height: 768 },
+    trace: "retain-on-failure",
+  },
+  webServer: {
+    command: "./scripts/e2e-server.sh",
+    cwd: "..",
+    url: `${url}/api/health`,
+    env: { ADDR: "127.0.0.1:18090" },
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
+  },
+});

@@ -1,0 +1,24 @@
+import Svg, { Path } from "react-native-svg";
+
+const paths = {
+  home: "M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5",
+  cook: "M7 21h10M7 17h10v-4a4 4 0 1 0-1.5-7.7 4 4 0 0 0-7 0A4 4 0 1 0 7 13z",
+  fridge: "M6 3h12v18H6zM6 10h12M9 6v1.5M9 13v3",
+  macros: "M4 20h16M6 20v-6h3v6M11 20V9h3v11M16 20V5h3v15",
+  media: "M9 18V6l11-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z",
+  previous: "M6 5v14M19 5 9 12l10 7z",
+  play: "M7 4l13 8-13 8z",
+  next: "M18 5v14M5 5l10 7-10 7z",
+  volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
+  cast: "M4 6h16v10h-4M8 16H4V6M8 20l4-5 4 5z",
+} as const;
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, color, size = 22 }: { name: IconName; color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <Path d={paths[name]} stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}

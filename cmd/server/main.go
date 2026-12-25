@@ -22,6 +22,7 @@ import (
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/repo"
 	"github.com/JustCreature/cooky/internal/service"
+	"github.com/JustCreature/cooky/internal/webui"
 )
 
 func main() {
@@ -55,7 +56,11 @@ func run(ctx context.Context, args []string) error {
 
 	switch command {
 	case "":
-		return serve(ctx, cfg.Addr, handler.Deps{System: system, Hub: events.NewHub()})
+		web, err := webui.Handler()
+		if err != nil {
+			return err
+		}
+		return serve(ctx, cfg.Addr, handler.Deps{System: system, Hub: events.NewHub(), Web: web})
 	case "backup":
 		path, err := system.Backup(ctx)
 		if err != nil {

@@ -1,0 +1,12 @@
+{
+  "name": "Kitchen Hub",
+  "short_name": "Kitchen",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#11100f",
+  "theme_color": "#11100f",
+  "icons": [
+    { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-180.png", "type": "image/png", "sizes": "180x180" }
+  ]
+}

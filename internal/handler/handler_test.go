@@ -37,6 +37,7 @@ func start(t *testing.T) app {
 	srv := httptest.NewServer(handler.New(handler.Deps{
 		System: service.NewSystem(repo.NewSystem(conn), filepath.Join(dir, "backups")),
 		Hub:    hub,
+		Web:    http.NotFoundHandler(),
 	}))
 	t.Cleanup(func() {
 		hub.Close()

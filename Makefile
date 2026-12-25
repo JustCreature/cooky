@@ -2,8 +2,10 @@
 GOLANGCI_VERSION := 2.16.0
 LINT := bin/golangci-lint
 LOAD_ENV := if [ -f .env ]; then set -a; . ./.env; set +a; fi
+NPM := npm --prefix web
 
-.PHONY: help setup dev build run lint lint-go fmt test test-go openapi secrets check backup serve-https
+.PHONY: help setup dev dev-web build build-web run lint lint-go lint-web fmt test test-go test-web e2e \
+	openapi secrets check backup serve-https
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -11,39 +13,60 @@ help: ## Show this help
 $(LINT):
 	./scripts/install-golangci-lint.sh $(GOLANGCI_VERSION)
 
-setup: $(LINT) ## Install dependencies and pinned tools
+web/node_modules: web/package-lock.json
+	$(NPM) ci --no-fund --no-audit
+	@touch $@
+
+setup: $(LINT) web/node_modules ## Install dependencies and pinned tools
 	go mod download
 
-dev: ## Run the server from source
+dev: ## Run the server from source (serves the last web build)
 	@$(LOAD_ENV); go run ./cmd/server
 
-build: ## Build bin/cooky
-	CGO_ENABLED=0 go build -trimpath -o bin/cooky ./cmd/server
+dev-web: web/node_modules ## Run the web app with hot reload; needs "make dev" running
+	$(NPM) run dev
+
+build-web: web/node_modules ## Export the web app
+	$(NPM) run build
+
+build: build-web ## Build bin/cooky with the web app inside
+	CGO_ENABLED=0 go build -tags embedweb -trimpath -o bin/cooky ./cmd/server
 
 run: build ## Build and run the binary
 	@$(LOAD_ENV); ./bin/cooky
 
-lint: lint-go ## Run all linters and type checks
+lint: lint-go lint-web ## Run all linters and type checks
 
 lint-go: $(LINT)
 	$(LINT) run
 
-fmt: $(LINT) ## Format the code
+lint-web: web/node_modules
+	$(NPM) run typecheck
+	$(NPM) run lint
+
+fmt: $(LINT) ## Format the Go code
 	$(LINT) fmt
 
-test: test-go ## Run all tests except Playwright
+test: test-go test-web ## Run all tests except Playwright
 
 test-go:
 	go test -race ./...
 
-openapi: ## Regenerate docs/openapi.yaml after API changes
+test-web: web/node_modules
+	$(NPM) test
+
+e2e: build ## Run Playwright against the real binary
+	$(NPM) run e2e
+
+openapi: web/node_modules ## Regenerate the API spec and TypeScript types after API changes
 	go run ./cmd/server openapi > docs/openapi.yaml.tmp
 	mv docs/openapi.yaml.tmp docs/openapi.yaml
+	$(NPM) run api-types
 
 secrets: ## Check tracked and staged files for keys
 	./scripts/check-secrets.sh
 
-check: lint test secrets ## Everything to run before a push
+check: lint test secrets ## Everything to run before a push (faster with: make -j4 check)
 
 backup: build ## Snapshot the database into data/backups
 	@$(LOAD_ENV); ./bin/cooky backup
