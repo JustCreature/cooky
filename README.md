@@ -23,6 +23,18 @@ make run                # http://127.0.0.1:8080
 3. Put both of your ids into `ALLOWED_TELEGRAM_USER_IDS`, separated by a comma, and restart.
 4. Each of you sends `/start` once. Telegram does not let bots write first, so timer alerts need this.
 
+## Spotify
+
+You need Spotify Premium.
+
+1. Create an app at [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) and choose *Web API*.
+2. Add the redirect URI `<PUBLIC_URL>/api/music/callback`. Spotify accepts only HTTPS addresses and `http://127.0.0.1`,
+   so use the `https://….ts.net` address for the iPad.
+3. Put `PUBLIC_URL` and `SPOTIFY_CLIENT_ID` into `.env`, restart, and press *Connect Spotify* in the top bar.
+
+Spotify ends the sign-in after six months; then press the button again. The sign-in is stored in
+`data/spotify.json`, which is not part of the backups.
+
 ## On the iPad
 
 Install [Tailscale](https://tailscale.com) on the laptop and the iPad, then run `make serve-https`.
