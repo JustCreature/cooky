@@ -17,6 +17,7 @@ type RecipeSummary struct {
 	Servings      int    `json:"servings"`
 	EstTotalSec   int    `json:"est_total_sec"`
 	LastActualSec *int   `json:"last_actual_sec,omitempty" doc:"How long it took last time"`
+	HasNutrition  bool   `json:"has_nutrition" doc:"The fridge knows the calories of at least one ingredient, so a part of the dish can be logged"`
 }
 
 // Recipe is a complete recipe.

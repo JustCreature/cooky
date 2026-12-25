@@ -24,6 +24,10 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   await page.getByRole("radio", { name: "By hand" }).click();
   await page.getByLabel("Food name").fill("Croissant");
   await page.getByRole("textbox", { name: "Kcal" }).fill("2000");
+  await page.getByRole("textbox", { name: "Fat g" }).fill("12g");
+  await page.getByRole("button", { name: "Save food" }).click();
+  await expect(page.getByRole("alert")).toContainText("Fat: “12g” is not a number");
+  await page.getByRole("textbox", { name: "Fat g" }).fill("12");
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(summary).toContainText("360 kcal over");
   await expect(page.getByRole("button", { name: /2360 kcal, over the goal/ })).toBeVisible();
@@ -45,10 +49,48 @@ test("compares both people, changes a goal and looks at another day", async ({ p
 
   await page.getByRole("button", { name: "Goals" }).click();
   const goals = page.getByRole("group", { name: "Goals of Wife" });
-  await goals.getByLabel("Kcal").fill("1900");
+  await goals.getByLabel("Kcal").fill("1,900");
   await goals.getByRole("button", { name: "Save goals" }).click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("group", { name: "Summary of Wife" })).toContainText("230 of 1900 kcal");
   const original = { kcal: 2000, protein: 120, fat: 65, carbs: 220 };
   await request.put("/api/household/wife", { data: { display_name: "Wife", goals: original } });
+});
+
+test("looks at an old month without changing the streak", async ({ page, request }) => {
+  const now = new Date("2026-12-25T12:00:00Z");
+  const log = (date: string, name: string, kcal: number) =>
+    request.post("/api/macros/diary", { data: { date, person: "me", meal: "dinner", name, macros: { kcal, protein: 5, fat: 12, carbs: 26 } } });
+  await Promise.all(Array.from({ length: 35 }, (_, index) => log(new Date(now.getTime() - index * 86_400_000).toISOString().slice(0, 10), "Stew", 2000)));
+  await log("2025-10-15", "Soup", 230);
+  await page.clock.setFixedTime(now);
+  await page.goto("/#macros");
+  const streak = page.getByText("35", { exact: true });
+  await expect(streak).toBeVisible();
+
+  for (let month = 0; month < 14; month++) await page.getByRole("button", { name: "Previous month" }).click();
+  const old = page.getByRole("button", { name: "October 15, 230 kcal, under the goal" });
+  await expect(old).toBeVisible();
+  await expect(streak).toBeVisible();
+  await old.click();
+  await page.getByRole("button", { name: "Remove Soup" }).click(); // too old for emptyKitchen
+  await expect(page.getByText("Nothing logged on this day")).toBeVisible();
+});
+
+test("a recipe can be logged as soon as the fridge knows its nutrition", async ({ page, request }) => {
+  const noodles = { name: "Ramen noodles", amount: 200, unit: "g", store_category: "pantry" };
+  const steps = [{ title: "Cook noodles", text: "Boil until al dente.", est_timer_sec: 180 }];
+  await request.post("/api/recipes", { data: { title: "Miso Ramen", servings: 2, est_total_sec: 1500, steps, ingredients: [noodles] } });
+  await page.goto("/#macros");
+  await page.getByRole("button", { name: "Add food to Dinner" }).click();
+  await page.getByRole("radio", { name: "Recipe" }).click();
+  const ramen = page.getByRole("radio", { name: "Miso Ramen" });
+  await expect(ramen).toBeDisabled();
+
+  const product = { name: "Ramen noodles", category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: 350, protein_100g: 11, fat_100g: 2, carbs_100g: 70 };
+  await request.post("/api/fridge/products", { data: product });
+  await expect(ramen).toBeEnabled();
+  await ramen.click();
+  await page.getByRole("button", { name: "Save food" }).click();
+  await expect(page.getByRole("group", { name: "Dinner" })).toContainText("350 kcal");
 });

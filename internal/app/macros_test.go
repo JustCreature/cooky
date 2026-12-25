@@ -71,7 +71,23 @@ func TestRecipeNutritionNamesWhatIsMissing(t *testing.T) {
 	if got := recipe.Nutrition; got.Kcal != 0 || strings.Join(got.Missing, ",") != "Ramen noodles,Eggs" {
 		t.Errorf("nutrition = %+v", got)
 	}
-	k.addProduct(t, product("Ramen Noodles", "have"))
+	hasNutrition := func() bool {
+		return call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil)[0].HasNutrition
+	}
+	if hasNutrition() {
+		t.Error("the list says that this recipe can be logged")
+	}
+	noodles := product("Ramen Noodles", "have")
+	noodles["source"] = "shopping" // just bought, nobody has entered its nutrition
+	noodles["kcal_100g"], noodles["protein_100g"], noodles["fat_100g"], noodles["carbs_100g"] = 0, 0, 0, 0
+	bought := k.addProduct(t, noodles)
+	if hasNutrition() {
+		t.Error("the list says that this recipe can be logged, but nothing is known about the noodles")
+	}
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", bought.ID), product("Ramen Noodles", "have"))
+	if !hasNutrition() {
+		t.Error("the list does not know that this recipe can be logged now")
+	}
 	recipe = call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
 	if got := recipe.Nutrition; got.Kcal != 288 || got.Protein != 30 || strings.Join(got.Missing, ",") != "Eggs" {
 		t.Errorf("nutrition = %+v", got)

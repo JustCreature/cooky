@@ -11,12 +11,21 @@ const msPerDay = 86_400_000;
 /** Moves a YYYY-MM-DD date. Works in UTC, so daylight saving cannot skip or repeat a day. */
 export const addDays = (date: string, days: number) => new Date(Date.parse(date) + days * msPerDay).toISOString().slice(0, 10);
 
-/** Moves the first day of a month. */
+/** The first day of the month that is some months away from the month of a date. */
 export function addMonths(month: string, count: number): string {
   const date = new Date(`${month.slice(0, 7)}-01`);
   date.setUTCMonth(date.getUTCMonth() + count);
   return date.toISOString().slice(0, 10);
 }
+
+/** The first and last day of a month. */
+export const monthPeriod = (month: string) => ({ from: addMonths(month, 0), to: addDays(addMonths(month, 1), -1) });
+
+/**
+ * The days that the trend and the streak look at: twelve calendar months up to the month of a day, because the server
+ * gives at most a year. The days of one month share a period, so tapping through them does not load it again.
+ */
+export const trendPeriod = (date: string) => ({ from: addMonths(date, -11), to: monthPeriod(date).to });
 
 /** All days of a month in weeks from Monday to Sunday. Cells outside the month are undefined. */
 export function monthWeeks(month: string): (string | undefined)[][] {
@@ -57,8 +66,8 @@ export function ratio({ carbs, fat, protein }: Macros): { carbs: number; fat: nu
   const total = carbs * 4 + fat * 9 + protein * 4;
   if (total === 0) return { carbs: 0, fat: 0, protein: 0 };
   const c = Math.round((carbs * 400) / total);
-  const f = Math.round((fat * 900) / total);
-  return { carbs: c, fat: f, protein: Math.max(0, 100 - c - f) };
+  const f = Math.min(100 - c, Math.round((fat * 900) / total)); // 50.5 and 49.5 would both be rounded up
+  return { carbs: c, fat: f, protein: 100 - c - f };
 }
 
 export interface Trend {
