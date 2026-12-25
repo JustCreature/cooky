@@ -56,7 +56,7 @@ func TestRunningOutAndUnplannedShopping(t *testing.T) {
 		"add":[{"name":"Milk","quantity":"2 l","category":"dairy"}],"stock":[{"id":%d,"level":"out"}]}`, rice.ID, milk.ID))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "got rice and basil, but the milk is empty, get 2 l")
-	k.waitForMessage(t, "✅ Bought: Rice, Basil\n🛒 Added to the list: Milk\n📉 Fridge: Milk: out")
+	k.waitForMessage(t, "✅ Bought: Rice, Basil\n🛒 Added to the list: Milk\n📉 Fridge: Milk: out\nStill needed: Milk")
 	if got := k.stock(t); got != "Basil have, Milk out, Rice have" {
 		t.Errorf("fridge = %q", got)
 	}
@@ -67,6 +67,26 @@ func TestRunningOutAndUnplannedShopping(t *testing.T) {
 	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[],"stock":[]}`)
 	k.remote.telegram.receive(partnerA, "bought nothing")
 	k.waitForMessage(t, "I did not find anything to change")
+}
+
+func TestGeminiRepeatsItself(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, product("Eggs", "out"))
+	milk := k.addProduct(t, product("Milk", "low"))
+	basil := k.addProduct(t, product("Basil", "out"))
+	list := k.need(t, "Eggs", "Miso", "Lemon")
+	k.remote.gemini.when("Classify a message", shoppingIntent)
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[%d,%d],
+		"bought_extra":[{"name":"basil","quantity":"","category":"produce"},{"name":"Miso","quantity":"","category":"pantry"},
+			{"name":"Foil","quantity":"","category":"other"},{"name":"foil","quantity":"","category":"other"}],
+		"add":[],"stock":[{"id":%d,"level":"out"},{"id":%d,"level":"out"},{"id":%d,"level":"low"}]}`,
+		list["Eggs"], list["Miso"], eggs.ID, milk.ID, eggs.ID, milk.ID, basil.ID))
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "we were out of milk and eggs, so I got both, miso, foil and basil")
+	k.waitForMessage(t, "to 101: ✅ Bought: Miso, Eggs, Basil, Milk, Foil\nStill needed: Lemon")
+	if got := k.stock(t); got != "Basil have, Eggs have, Foil have, Milk have, Miso have" {
+		t.Errorf("fridge = %q", got)
+	}
 }
 
 func TestRecipesUseTheNamesOfTheFridge(t *testing.T) {
