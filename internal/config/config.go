@@ -11,6 +11,8 @@ import (
 	_ "time/tzdata" // the Raspberry Pi image may not ship time zones
 )
 
+const defaultAddr = "127.0.0.1:8080"
+
 // Config holds every setting the server needs.
 type Config struct {
 	Addr      string
@@ -57,7 +59,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("ALLOWED_TELEGRAM_USER_IDS: %w", err)
 	}
 	return Config{
-		Addr:               env("ADDR", "127.0.0.1:8080"),
+		Addr:               env("ADDR", defaultAddr),
 		DataDir:            env("DATA_DIR", "./data"),
 		Zone:               zone,
 		Latitude:           env("LATITUDE", "52.52"),
@@ -74,7 +76,7 @@ func Load() (Config, error) {
 		YTDLP:              env("YT_DLP", "yt-dlp"),
 		SpotifyAccountsURL: env("SPOTIFY_ACCOUNTS_URL", "https://accounts.spotify.com"),
 		SpotifyURL:         env("SPOTIFY_URL", "https://api.spotify.com"),
-		PublicURL:          env("PUBLIC_URL", "http://127.0.0.1:8080"),
+		PublicURL:          env("PUBLIC_URL", "http://"+env("ADDR", defaultAddr)),
 		SpotifyClientID:    env("SPOTIFY_CLIENT_ID", ""),
 		CalendarURLs:       parseList(env("CALENDAR_URLS", "")),
 		TelegramURL:        env("TELEGRAM_URL", "https://api.telegram.org"),

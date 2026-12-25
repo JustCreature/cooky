@@ -44,7 +44,21 @@ start)
 </plist>
 PLIST
   launchctl bootstrap "$domain" "$plist"
-  echo "running; the log is in $root/data/service.log"
+  if [ -f .env ]; then set -a; . ./.env; set +a; fi
+  address="http://${ADDR:-127.0.0.1:8080}"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
+    # Ask for the name, because another app may answer on a port that is in use.
+    if curl -s -m 2 "$address/api/openapi.yaml" | grep -q 'title: Kitchen Hub API'; then
+      echo "running at $address; the log is in $root/data/service.log"
+      exit 0
+    fi
+  done
+  tail -n 3 data/service.log >&2
+  echo "the app did not start; if the address is in use, set another port with ADDR in .env" >&2
+  stop
+  rm -f "$plist"
+  exit 1
   ;;
 *)
   echo "usage: $0 start|stop" >&2
