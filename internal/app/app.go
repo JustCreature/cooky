@@ -52,8 +52,9 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		cfg.BackgroundDir(), cfg.Zone, now,
 	)
 
-	recipeRepo, cookingRepo := repo.NewRecipes(db), repo.NewCooking(db)
-	recipes := service.NewRecipes(recipeRepo, hub)
+	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
+	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
+	fridge := service.NewFridge(productRepo, repo.NewShopping(db), hub)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
 
 	// Recipes can take more than half a minute when Gemini is busy.
@@ -70,7 +71,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	var notify func(context.Context, string) error
 	var jobs []func(context.Context)
 	if cfg.TelegramToken != "" {
-		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home)
+		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify
@@ -84,7 +85,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Hub: hub, Web: web,
 		}),
 	}, nil
 }

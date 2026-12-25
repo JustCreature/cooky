@@ -6,6 +6,7 @@ How we build Kitchen Hub. *What* we build is in
 ## Pull requests
 
 - Every change reaches `main` through a PR. **Nothing is merged without the owner's explicit approval.**
+- Only PRs the owner approved are merged: approval of one PR is not approval of the ones above it.
 - Titles follow `[STAGE N] -n- <name>`, where `n` is the position inside the stage. Example: `[STAGE 0] -2- Go backend foundation`.
 - PRs are **stacked**: each branch starts from the previous one, and each PR targets the previous branch.
 - The stack is updated with **rebase, never merge commits**.
@@ -38,6 +39,17 @@ git push --force-with-lease origin <each moved branch>
 
 Merge from the bottom up with GitHub's "Rebase and merge". Rebase merging rewrites commit ids,
 which is why the rest of the stack needs `--onto`.
+
+### Review comments
+
+When the owner asks to check the comments:
+
+1. Read all of them with `gh`: review threads (`gh api repos/{owner}/{repo}/pulls/<n>/comments`), reviews
+   (`.../pulls/<n>/reviews`) and the conversation (`.../issues/<n>/comments`).
+2. Assess each one critically. A comment can be wrong or outdated; say so with the reason instead of changing good code.
+3. Fix what is necessary in the PR the comment belongs to, then rebase the stack above it.
+4. Reply to every comment with what changed (and the commit) or why nothing did.
+5. **Never resolve the threads.** That is the owner's decision.
 
 ## Backend architecture
 
@@ -104,17 +116,18 @@ The repository is **public**.
 - Secrets live only in the git-ignored `.env`; `.env.example` lists variable names with empty values.
 - `data/` (database, photos, memories, backups) is never committed.
 - `make secrets` (part of `make check`) scans tracked and staged files for keys. A leaked key must be revoked; deleting the commit is not enough.
+- **Tell the owner at once about any secret that may be compromised**, even when unsure: what, where, since when, and
+  whether it left this machine. Do not fix it quietly.
 
-## Stage 0 stack
+## Roadmap as PRs
 
-| PR | Branch | Contents |
-| :--- | :--- | :--- |
-| 1 | `stage0/01-docs` | This document, `CLAUDE.md`, planning files |
-| 2 | `stage0/02-backend-foundation` | Go server, full schema and migrations, SSE, backups, Makefile, CI |
-| 3 | `stage0/03-web-shell` | Expo web app served by Go: 5 tabs, top bar, live connection; Vitest and Playwright |
-| 4 | `stage0/04-home` | Clock, weather, daily photo, calendar and tasks |
-| 5 | `stage0/05-cooking` | Recipes, active cooking, server-owned timers, cooking pill and alert bubble |
-| 6 | `stage0/06-gemini` | Recipe generation, Ask Gemini drawer, Copy Prompt |
-| 7 | `stage0/07-telegram` | Bot with allowlist, "I want to cook ramen", tasks, timer alerts |
+Branches are named `stageN/0n-topic`.
 
-Later stages follow the PRD roadmap and get their own stack.
+| Stage | PRs |
+| :--- | :--- |
+| 0 | 1 docs, 2 backend foundation, 3 web shell, 4 Home, 5 cooking, 6 Gemini, 7 Telegram |
+| 1 | 1 fridge and shopping list, 2 product scanner, 3 Telegram shopping sync |
+| 2 | 1 macros diary, 2 finish and log a meal, "what can we cook" filters |
+| 3 | 1 media tab, 2 Spotify, 3 daily memories |
+| 4 | 1 Raspberry Pi and Google Calendar |
+| 5 | 1 photo memories, 2 aisle navigator, 3 voice control |

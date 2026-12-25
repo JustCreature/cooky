@@ -1,0 +1,143 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/service"
+)
+
+type productsOutput struct {
+	Body []domain.Product `nullable:"false"`
+}
+
+type productOutput struct {
+	Body domain.Product
+}
+
+type createProductInput struct {
+	Body domain.ProductDraft
+}
+
+type updateProductInput struct {
+	ID   int64 `path:"id"`
+	Body domain.ProductDraft
+}
+
+type stockInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		StockStatus string `json:"stock_status" enum:"have,low,out"`
+	}
+}
+
+type shoppingOutput struct {
+	Body []domain.ShoppingItem `nullable:"false"`
+}
+
+type addShoppingInput struct {
+	Body struct {
+		Name          string `json:"name" minLength:"1" maxLength:"120"`
+		Quantity      string `json:"quantity,omitempty" maxLength:"60"`
+		StoreCategory string `json:"store_category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other" default:"other"`
+	}
+}
+
+type updateShoppingInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		IsBought bool `json:"is_bought"`
+	}
+}
+
+func registerFridge(api huma.API, svc *service.Fridge) {
+	tags := []string{"Fridge"}
+
+	register(api, huma.Operation{
+		OperationID: "list-products", Method: http.MethodGet, Path: "/api/fridge/products", Tags: tags,
+		Summary: "Everything in the fridge and pantry, by name",
+	}, func(ctx context.Context, _ *struct{}) (*productsOutput, error) {
+		list, err := svc.Products(ctx)
+		return &productsOutput{Body: list}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "create-product", Method: http.MethodPost, Path: "/api/fridge/products", Tags: tags,
+		Summary: "Add a product", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
+	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
+		product, err := svc.AddProduct(ctx, in.Body, domain.SourceManual)
+		return &productOutput{Body: product}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "update-product", Method: http.MethodPut, Path: "/api/fridge/products/{id}", Tags: tags,
+		Summary: "Change the details of a product", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
+		return nil, svc.UpdateProduct(ctx, in.ID, in.Body)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "set-product-stock", Method: http.MethodPatch, Path: "/api/fridge/products/{id}/stock", Tags: tags,
+		Summary: "Set how much is left: have, low or out", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *stockInput) (*struct{}, error) {
+		return nil, svc.SetStock(ctx, in.ID, in.Body.StockStatus)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "delete-product", Method: http.MethodDelete, Path: "/api/fridge/products/{id}", Tags: tags,
+		Summary: "Delete a product; recipes keep their ingredients", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, svc.DeleteProduct(ctx, in.ID)
+	})
+}
+
+func registerShopping(api huma.API, svc *service.Fridge) {
+	tags := []string{"Shopping"}
+
+	register(api, huma.Operation{
+		OperationID: "list-shopping", Method: http.MethodGet, Path: "/api/shopping", Tags: tags,
+		Summary: "The shopping list, open items first",
+	}, func(ctx context.Context, _ *struct{}) (*shoppingOutput, error) {
+		list, err := svc.ShoppingList(ctx)
+		return &shoppingOutput{Body: list}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "add-shopping-item", Method: http.MethodPost, Path: "/api/shopping", Tags: tags,
+		Summary: "Put something on the shopping list", DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *addShoppingInput) (*struct{}, error) {
+		return nil, svc.AddToList(ctx, domain.ShoppingItem{
+			Name: in.Body.Name, Quantity: in.Body.Quantity, StoreCategory: in.Body.StoreCategory,
+		})
+	})
+
+	register(api, huma.Operation{
+		OperationID: "update-shopping-item", Method: http.MethodPatch, Path: "/api/shopping/{id}", Tags: tags,
+		Summary: "Check an item off (this restocks the fridge) or put it back", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *updateShoppingInput) (*struct{}, error) {
+		if in.Body.IsBought {
+			return nil, svc.Buy(ctx, in.ID)
+		}
+		return nil, svc.PutBack(ctx, in.ID)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "delete-shopping-item", Method: http.MethodDelete, Path: "/api/shopping/{id}", Tags: tags,
+		Summary: "Remove an item without buying it", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, svc.RemoveFromList(ctx, in.ID)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "clear-bought-items", Method: http.MethodPost, Path: "/api/shopping/clear-bought", Tags: tags,
+		Summary: "Remove everything that is checked off", DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		return nil, svc.ClearBought(ctx)
+	})
+}

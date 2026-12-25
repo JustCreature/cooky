@@ -1,0 +1,198 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/events"
+	"github.com/JustCreature/cooky/internal/repo"
+)
+
+// TopicFridge is published when products or the shopping list change.
+const TopicFridge = "fridge"
+
+// Fridge manages the products in the kitchen and the shopping list that refills them.
+type Fridge struct {
+	products *repo.Products
+	shopping *repo.Shopping
+	hub      *events.Hub
+}
+
+// NewFridge returns a Fridge service.
+func NewFridge(products *repo.Products, shopping *repo.Shopping, hub *events.Hub) *Fridge {
+	return &Fridge{products: products, shopping: shopping, hub: hub}
+}
+
+// Products returns all products by name.
+func (s *Fridge) Products(ctx context.Context) ([]domain.Product, error) { return s.products.List(ctx) }
+
+// AddProduct stores a new product.
+func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, source string) (domain.Product, error) {
+	d, err := s.checked(ctx, d, 0)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	id, err := s.products.Create(ctx, d, source)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	s.hub.Publish(TopicFridge)
+	return s.products.Get(ctx, id)
+}
+
+// UpdateProduct replaces the details of a product.
+func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft) error {
+	d, err := s.checked(ctx, d, id)
+	if err != nil {
+		return err
+	}
+	return s.changed(s.products.Update(ctx, id, d))
+}
+
+// checked cleans up a draft and makes sure that it makes sense. The id is 0 for a new product.
+func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (domain.ProductDraft, error) {
+	d.Name = strings.TrimSpace(d.Name)
+	if d.Name == "" {
+		return d, fmt.Errorf("%w: a product needs a name", domain.ErrInvalid)
+	}
+	if d.DefaultUnit == "pcs" && d.GramsPerPiece == nil {
+		return d, fmt.Errorf("%w: enter how much one piece weighs", domain.ErrInvalid)
+	}
+	if d.Protein+d.Fat+d.Carbs > 101 { // labels are rounded
+		return d, fmt.Errorf("%w: 100 g cannot contain more than 100 g of protein, fat and carbs", domain.ErrInvalid)
+	}
+	if d.Barcode != "" {
+		other, err := s.products.ByBarcode(ctx, d.Barcode)
+		switch {
+		case err == nil && other.ID != id:
+			return d, fmt.Errorf("%w: %s already has this barcode", domain.ErrConflict, other.Name)
+		case err != nil && !errors.Is(err, domain.ErrNotFound):
+			return d, err
+		}
+	}
+	return d, nil
+}
+
+// SetStock changes how much of a product is left.
+func (s *Fridge) SetStock(ctx context.Context, id int64, status string) error {
+	return s.changed(s.products.SetStock(ctx, id, status))
+}
+
+// DeleteProduct removes a product.
+func (s *Fridge) DeleteProduct(ctx context.Context, id int64) error {
+	return s.changed(s.products.Delete(ctx, id))
+}
+
+// ShoppingList returns all items, open ones first.
+func (s *Fridge) ShoppingList(ctx context.Context) ([]domain.ShoppingItem, error) {
+	return s.shopping.List(ctx)
+}
+
+// AddToList puts something on the shopping list. Something that is already waiting there is not added twice.
+func (s *Fridge) AddToList(ctx context.Context, item domain.ShoppingItem) error {
+	item.Name = strings.TrimSpace(item.Name)
+	if item.Name == "" {
+		return fmt.Errorf("%w: what do you need?", domain.ErrInvalid)
+	}
+	items, err := s.shopping.List(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(items, func(i domain.ShoppingItem) bool {
+		return !i.IsBought && sameName(i.Name, item.Name) && i.Quantity == item.Quantity
+	}) {
+		return nil
+	}
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return err
+	}
+	if p := findProduct(products, item.Name); p != nil {
+		item.ProductID, item.StoreCategory = &p.ID, p.Category
+	}
+	_, err = s.shopping.Add(ctx, item)
+	return s.changed(err)
+}
+
+// Buy checks items off the list and puts them in the fridge. Things the fridge does not know yet become new products.
+func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
+	items, err := s.shopping.List(ctx)
+	if err != nil {
+		return err
+	}
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return err
+	}
+	purchases := make([]domain.Purchase, 0, len(ids))
+	created := map[string]bool{} // new products by name, so that two recipes needing eggs create them once
+	var again []int64
+	for _, id := range ids {
+		at := slices.IndexFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id })
+		if at < 0 {
+			return fmt.Errorf("%w: shopping item %d", domain.ErrNotFound, id)
+		}
+		item := items[at]
+		if item.ProductID == nil {
+			if p := findProduct(products, item.Name); p != nil {
+				item.ProductID = &p.ID
+			}
+		}
+		if item.ProductID == nil {
+			if created[nameKey(item.Name)] {
+				again = append(again, id)
+				continue
+			}
+			created[nameKey(item.Name)] = true
+		}
+		purchases = append(purchases, domain.Purchase{ItemID: id, ProductID: item.ProductID, Product: domain.ProductDraft{
+			Name: item.Name, Category: item.StoreCategory, StockStatus: domain.StockHave, DefaultUnit: "g",
+		}})
+	}
+	if err := s.shopping.Buy(ctx, purchases); err != nil {
+		return err
+	}
+	if len(again) > 0 { // their product exists now
+		return s.Buy(ctx, again...)
+	}
+	return s.changed(nil)
+}
+
+// PutBack undoes a check mark. The product keeps its stock level, because nobody knows what it was before.
+func (s *Fridge) PutBack(ctx context.Context, id int64) error {
+	return s.changed(s.shopping.PutBack(ctx, id))
+}
+
+// RemoveFromList deletes an item from the shopping list.
+func (s *Fridge) RemoveFromList(ctx context.Context, id int64) error {
+	return s.changed(s.shopping.Delete(ctx, id))
+}
+
+// ClearBought deletes everything that is checked off.
+func (s *Fridge) ClearBought(ctx context.Context) error {
+	return s.changed(s.shopping.DeleteBought(ctx))
+}
+
+func (s *Fridge) changed(err error) error {
+	if err == nil {
+		s.hub.Publish(TopicFridge)
+	}
+	return err
+}
+
+func nameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+func sameName(a, b string) bool { return nameKey(a) == nameKey(b) }
+
+func findProduct(products []domain.Product, name string) *domain.Product {
+	for i := range products {
+		if sameName(products[i].Name, name) {
+			return &products[i]
+		}
+	}
+	return nil
+}

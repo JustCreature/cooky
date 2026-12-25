@@ -15,13 +15,14 @@ const TopicRecipes = "recipes"
 
 // Recipes manages the recipe library.
 type Recipes struct {
-	repo *repo.Recipes
-	hub  *events.Hub
+	repo     *repo.Recipes
+	products *repo.Products
+	hub      *events.Hub
 }
 
 // NewRecipes returns a Recipes service.
-func NewRecipes(r *repo.Recipes, hub *events.Hub) *Recipes {
-	return &Recipes{repo: r, hub: hub}
+func NewRecipes(r *repo.Recipes, products *repo.Products, hub *events.Hub) *Recipes {
+	return &Recipes{repo: r, products: products, hub: hub}
 }
 
 // List returns all recipes, newest first.
@@ -34,19 +35,15 @@ func (s *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
 
 // Create adds a recipe to the library.
 func (s *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (domain.Recipe, error) {
-	return s.create(ctx, d, nil)
+	return s.create(ctx, d, false)
 }
 
-// CreateWithShopping adds a recipe and puts its ingredients on the shopping list.
+// CreateWithShopping adds a recipe and puts the ingredients that are not in the kitchen on the shopping list.
 func (s *Recipes) CreateWithShopping(ctx context.Context, d domain.RecipeDraft) (domain.Recipe, error) {
-	shopping := make([]domain.ShoppingItem, 0, len(d.Ingredients))
-	for _, i := range d.Ingredients {
-		shopping = append(shopping, domain.ShoppingItem{Name: i.Name, Quantity: i.Quantity(), StoreCategory: i.StoreCategory})
-	}
-	return s.create(ctx, d, shopping)
+	return s.create(ctx, d, true)
 }
 
-func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shopping []domain.ShoppingItem) (domain.Recipe, error) {
+func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (domain.Recipe, error) {
 	d.Title = strings.TrimSpace(d.Title)
 	if d.Title == "" || len(d.Steps) == 0 {
 		return domain.Recipe{}, fmt.Errorf("%w: a recipe needs a title and at least one step", domain.ErrInvalid)
@@ -57,11 +54,32 @@ func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shopping []d
 	for i := range d.Steps {
 		d.Steps[i].StepNum = i + 1
 	}
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return domain.Recipe{}, err
+	}
+	var shopping []domain.ShoppingItem
+	for i := range d.Ingredients {
+		item := &d.Ingredients[i]
+		product := findProduct(products, item.Name)
+		item.ProductID = nil
+		if product != nil {
+			item.ProductID = &product.ID
+		}
+		if shop && (product == nil || product.StockStatus != domain.StockHave) {
+			shopping = append(shopping, domain.ShoppingItem{
+				ProductID: item.ProductID, Name: item.Name, Quantity: item.Quantity(), StoreCategory: item.StoreCategory,
+			})
+		}
+	}
 	id, err := s.repo.Create(ctx, d, shopping)
 	if err != nil {
 		return domain.Recipe{}, err
 	}
 	s.hub.Publish(TopicRecipes)
+	if len(shopping) > 0 {
+		s.hub.Publish(TopicFridge)
+	}
 	return s.repo.Get(ctx, id)
 }
 

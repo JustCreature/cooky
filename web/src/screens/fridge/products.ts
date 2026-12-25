@@ -1,0 +1,40 @@
+import { api, change, type Schemas } from "../../api/client";
+import { color } from "../../theme";
+import { showError, showToast } from "../../ui/toast";
+
+export type Product = Schemas["Product"];
+export type Draft = Schemas["ProductDraft"];
+export type Stock = Draft["stock_status"];
+export type Category = Draft["category"];
+
+export const stocks = [
+  { value: "have", label: "Have", tint: color.green },
+  { value: "low", label: "Low", tint: color.accent },
+  { value: "out", label: "Out", tint: color.red },
+] as const;
+
+export const categories: readonly { value: Category; label: string; emoji: string }[] = [
+  { value: "produce", label: "Produce", emoji: "🥬" },
+  { value: "pantry", label: "Pantry", emoji: "🥫" },
+  { value: "dairy", label: "Dairy", emoji: "🧀" },
+  { value: "protein", label: "Protein", emoji: "🍳" },
+  { value: "bakery", label: "Bakery", emoji: "🍞" },
+  { value: "frozen", label: "Frozen", emoji: "🧊" },
+  { value: "other", label: "Other", emoji: "🧺" },
+];
+
+export const emojiOf = (category: Category) => categories.find(({ value }) => value === category)?.emoji ?? "🧺";
+
+/** Bought from the shopping list, and nobody has entered its nutrition yet. */
+export const lacksNutrition = (p: Draft) => p.kcal_100g + p.protein_100g + p.fat_100g + p.carbs_100g === 0;
+
+export function setStock(product: Product, stock_status: Stock) {
+  const params = { path: { id: product.id } };
+  change("fridge", api.PATCH("/api/fridge/products/{id}/stock", { params, body: { stock_status } })).catch(showError);
+}
+
+export function putOnList(product: Product) {
+  change("fridge", api.POST("/api/shopping", { body: { name: product.name, store_category: product.category } }))
+    .then(() => showToast(`${product.name} is on the shopping list`))
+    .catch(showError);
+}

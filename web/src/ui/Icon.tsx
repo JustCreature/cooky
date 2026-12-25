@@ -16,6 +16,7 @@ const paths = {
   sparkles: "M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM19 3v4M17 5h4M18.5 17v4M16.5 19h4",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   check: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6",
+  cart: "M3 4h2.5l2.3 11h10.4L20.5 7H6.2M9 20h.01M17 20h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

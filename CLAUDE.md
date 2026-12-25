@@ -9,12 +9,15 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 ## Rules
 
 - Never commit to `main` or merge a PR without the owner's explicit approval.
+- Merge only PRs the owner approved, one by one. PR titles: `[STAGE N] -n- <name>`.
 - Stacked PRs, updated by rebase. Split by meaning, under 2k lines, 3k at most.
 - Integration tests first; unit tests only for tricky pure logic; Playwright with one Chrome for UI.
 - Backend layers: `handler` (endpoints) → `service` (business logic) → `repo` (all SQL). No skipping layers.
 - Every endpoint goes through Huma so it appears in Swagger (`/api/docs`). Run `make openapi` after API changes.
 - Use `make` targets, not ad-hoc commands. `make check` must pass before a push.
 - The repo is public: no keys, no personal data. Secrets go in `.env`.
+- Always tell the owner when a secret may be compromised, even when unsure.
+- Asked to check PR comments: fetch all with `gh`, assess them critically, fix what is necessary, reply to each, never resolve.
 
 ## Design decisions
 

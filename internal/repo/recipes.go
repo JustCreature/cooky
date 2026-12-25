@@ -50,8 +50,8 @@ func (r *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
 	}
 	recipe.Ingredients, err = collect(ctx, r.db, func(rows *sql.Rows) (domain.Ingredient, error) {
 		var i domain.Ingredient
-		return i, rows.Scan(&i.Name, &i.Amount, &i.Unit, &i.StoreCategory)
-	}, "SELECT name, amount, unit, store_category FROM recipe_ingredients WHERE recipe_id = ? ORDER BY id", id)
+		return i, rows.Scan(&i.ProductID, &i.Name, &i.Amount, &i.Unit, &i.StoreCategory)
+	}, "SELECT product_id, name, amount, unit, store_category FROM recipe_ingredients WHERE recipe_id = ? ORDER BY id", id)
 	return recipe, err
 }
 
@@ -75,15 +75,15 @@ func (r *Recipes) Create(ctx context.Context, d domain.RecipeDraft, shopping []d
 		return 0, fmt.Errorf("create recipe: %w", err)
 	}
 	for _, i := range d.Ingredients {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO recipe_ingredients (recipe_id, name, amount, unit, store_category)
-			VALUES (?, ?, ?, ?, ?)`, id, i.Name, i.Amount, i.Unit, i.StoreCategory); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO recipe_ingredients (recipe_id, product_id, name, amount, unit, store_category)
+			VALUES (?, ?, ?, ?, ?, ?)`, id, i.ProductID, i.Name, i.Amount, i.Unit, i.StoreCategory); err != nil {
 			return 0, fmt.Errorf("create ingredient: %w", err)
 		}
 	}
 	for _, i := range shopping {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO shopping_items (recipe_id, name, quantity_text, store_category)
-			VALUES (?, ?, ?, ?)`, id, i.Name, i.Quantity, i.StoreCategory); err != nil {
-			return 0, fmt.Errorf("create shopping item: %w", err)
+		i.RecipeID = &id
+		if _, err := insertShopping(ctx, tx, i); err != nil {
+			return 0, err
 		}
 	}
 	return id, tx.Commit()
