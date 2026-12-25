@@ -305,7 +305,7 @@ func TestBotTokenStaysOutOfTheLog(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	k := start(t)
+	k := startAlone(t) // the log is global
 	k.remote.telegram.hangUp.Store(true)
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()

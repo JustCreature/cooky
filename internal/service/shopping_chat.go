@@ -22,11 +22,10 @@ Never guess: leave a field empty when the message says nothing about it. Keep th
 // UpdateShopping applies a report such as "bought everything except lemon" to the shopping list and the fridge.
 func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.ShoppingUpdate, error) {
 	var done domain.ShoppingUpdate
-	list, err := s.fridge.ShoppingList(ctx)
+	list, err := s.stillNeeded(ctx)
 	if err != nil {
 		return done, err
 	}
-	list = slices.DeleteFunc(list, func(i domain.ShoppingItem) bool { return i.IsBought })
 	products, err := s.fridge.Products(ctx)
 	if err != nil {
 		return done, err
@@ -54,14 +53,28 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		return done, err
 	}
 
-	// Gemini only suggests. Ids that do not exist are dropped instead of failing the whole message.
+	// Gemini only suggests. Ids that do not exist are dropped instead of failing the whole message, and
+	// something that it puts into several fields counts once.
+	bought := map[string]bool{} // by name, because some of it is not in the fridge yet
+	buy := func(name string) bool {
+		if bought[nameKey(name)] {
+			return false
+		}
+		bought[nameKey(name)] = true
+		done.Bought = append(done.Bought, name)
+		return true
+	}
 	var ids []int64
 	for _, item := range list {
-		if slices.Contains(plan.Bought, item.ID) {
-			ids = append(ids, item.ID)
-			done.Bought = append(done.Bought, item.Name)
-		} else {
-			done.Left = append(done.Left, item.Name)
+		if !slices.Contains(plan.Bought, item.ID) {
+			continue
+		}
+		ids = append(ids, item.ID)
+		buy(item.Name)
+		for _, p := range products {
+			if item.ProductID != nil && *item.ProductID == p.ID { // it can have another name, such as "Eier"
+				bought[nameKey(p.Name)] = true
+			}
 		}
 	}
 	if len(ids) > 0 {
@@ -69,16 +82,24 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 			return done, err
 		}
 	}
+	var unknown []domain.ProductDraft
+	for _, extra := range plan.Extra {
+		draft := plausible(domain.ProductDraft{Name: extra.Name, Category: extra.Category, StockStatus: domain.StockHave})
+		if p := findProduct(products, draft.Name); p != nil {
+			plan.Restock = append(plan.Restock, p.ID)
+		} else if draft.Name != "" {
+			unknown = append(unknown, draft)
+		}
+	}
 	for _, p := range products {
 		level := ""
-		if slices.Contains(plan.Restock, p.ID) {
+		if slices.Contains(plan.Restock, p.ID) && buy(p.Name) {
 			level = domain.StockHave
-			done.Bought = append(done.Bought, p.Name)
 		}
 		for _, change := range plan.Stock {
-			if change.ID == p.ID && (change.Level == domain.StockLow || change.Level == domain.StockOut) {
+			// "We were out of milk, so I got some": what was just bought is not empty.
+			if change.ID == p.ID && !bought[nameKey(p.Name)] && (change.Level == domain.StockLow || change.Level == domain.StockOut) {
 				level = change.Level
-				done.Stock = append(done.Stock, p.Name+": "+level)
 			}
 		}
 		if level == "" {
@@ -87,16 +108,17 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		if err := s.fridge.SetStock(ctx, p.ID, level); err != nil {
 			return done, err
 		}
+		if level != domain.StockHave {
+			done.Stock = append(done.Stock, p.Name+": "+level)
+		}
 	}
-	for _, extra := range plan.Extra {
-		draft := plausible(domain.ProductDraft{Name: extra.Name, Category: extra.Category, StockStatus: domain.StockHave})
-		if draft.Name == "" || findProduct(products, draft.Name) != nil {
+	for _, draft := range unknown {
+		if !buy(draft.Name) {
 			continue
 		}
 		if _, err := s.fridge.AddProduct(ctx, draft, domain.SourceShopping); err != nil {
 			return done, err
 		}
-		done.Bought = append(done.Bought, draft.Name)
 	}
 	for _, item := range plan.Add {
 		name := plausible(domain.ProductDraft{Name: item.Name, Category: item.Category})
@@ -108,7 +130,16 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		}
 		done.Added = append(done.Added, name.Name)
 	}
-	return done, nil
+	list, err = s.stillNeeded(ctx)
+	for _, item := range list {
+		done.Left = append(done.Left, item.Name)
+	}
+	return done, err
+}
+
+func (s *Assistant) stillNeeded(ctx context.Context) ([]domain.ShoppingItem, error) {
+	list, err := s.fridge.ShoppingList(ctx)
+	return slices.DeleteFunc(list, func(i domain.ShoppingItem) bool { return i.IsBought }), err
 }
 
 func shoppingQuestion(message string, list []domain.ShoppingItem, products []domain.Product) (string, error) {

@@ -83,6 +83,12 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func start(t *testing.T) kitchen {
 	t.Helper()
 	t.Parallel()
+	return startAlone(t)
+}
+
+// startAlone is for tests that change something global. They run before all parallel tests continue.
+func startAlone(t *testing.T) kitchen {
+	t.Helper()
 	fake := &remote{photo: photo(t, "")}
 	external := httptest.NewServer(fake)
 	clk := &clock{}

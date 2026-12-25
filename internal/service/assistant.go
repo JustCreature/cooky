@@ -22,7 +22,7 @@ Rules:
 - "est_timer_sec" is the waiting or cooking time that deserves a kitchen timer, and 0 for steps such as chopping.
 - "est_total_sec" is the realistic total time including preparation.
 - Use g or ml where possible, pcs for countable items, and tbsp or tsp only for small amounts.
-- When an ingredient is one of the products listed as being in the kitchen, use exactly that product name.`
+- When an ingredient is one of the products listed below, also one that is running low or out of stock, use exactly that product name.`
 
 	intentRules = `Classify a message that someone sent to their kitchen assistant.
 - "recipe": they want to cook or eat something. "text" is the wish, with every detail they mentioned.

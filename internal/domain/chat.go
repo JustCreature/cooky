@@ -30,5 +30,5 @@ type Intent struct {
 // ShoppingUpdate says what a chat message changed.
 type ShoppingUpdate struct {
 	Bought, Added, Stock []string
-	Left                 []string // still on the list, without the new items
+	Left                 []string // on the list after the change
 }
