@@ -9,7 +9,16 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
 
   await page.getByRole("button", { name: "Copy prompt" }).click();
   await expect(page.getByRole("alert")).toContainText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Recipe: Tofu Ramen (2 servings)");
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  expect(await copied()).toContain("Recipe: Tofu Ramen (2 servings)");
+
+  // The prompt has the time that is left at the tap, not when the page was loaded.
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  const broth = page.getByRole("group", { name: "Step 1" });
+  await broth.getByRole("button", { name: "Start timer" }).click();
+  await expect(broth.getByRole("timer")).toHaveText(/^04:5[0-7]$/);
+  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await expect.poll(copied).toMatch(/timer running, 29[0-7] seconds left/);
 
   await page.getByRole("button", { name: "Ask Gemini" }).click();
   await page.getByRole("button", { name: "How do I know it is done?" }).click();
@@ -21,6 +30,26 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
   await expect(page.getByRole("log")).toBeHidden();
 
   page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Stop cooking" }).click();
   await page.getByRole("button", { name: "Delete recipe" }).click();
   await expect(page.getByText("No recipes yet")).toBeVisible();
+});
+
+test("shows errors on top of the chat", async ({ page, request }) => {
+  const created = await request.post("/api/recipes/generate", { data: { wish: "ramen with tofu" } });
+  const { id } = (await created.json()) as { id: number };
+  await page.route("**/api/recipes/*/ask", (route) => route.fulfill({ status: 503, json: { detail: "Gemini is overloaded" } }));
+  await page.goto(`/#cook/${id}`);
+  await page.getByRole("button", { name: "Ask Gemini" }).click();
+  await page.getByRole("button", { name: "What can I use instead?" }).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText("Gemini is overloaded");
+  // Text and visibility checks do not notice when the dialog covers the message.
+  const uncovered = await alert.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+  expect(uncovered).toBe(true);
+  await expect(page.getByLabel("Your question")).toHaveValue("What can I use instead?");
+  await request.delete(`/api/recipes/${id}`);
 });

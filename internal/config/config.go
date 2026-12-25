@@ -43,7 +43,7 @@ func Load() (Config, error) {
 		PhotosURL:    env("PHOTOS_URL", "https://picsum.photos"),
 		GeminiURL:    env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
 		GeminiKey:    env("GEMINI_API_KEY", ""),
-		GeminiModels: strings.Split(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash"), ","),
+		GeminiModels: parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
 	}, nil
 }
 
@@ -55,6 +55,17 @@ func (c Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") 
 
 // BackgroundDir is where daily background photos are cached.
 func (c Config) BackgroundDir() string { return filepath.Join(c.DataDir, "backgrounds") }
+
+// parseList reads a comma-separated list. Spaces around entries and empty entries are ignored.
+func parseList(list string) []string {
+	var parts []string
+	for part := range strings.SplitSeq(list, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
 
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
