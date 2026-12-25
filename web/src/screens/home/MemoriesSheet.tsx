@@ -7,6 +7,7 @@ import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 
 export const formatDay = (day: string) =>
   new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
@@ -15,14 +16,13 @@ export function MemoriesSheet({ onClose }: { onClose: () => void }) {
   const { data } = useData("memories", () => unwrap(api.GET("/api/memories")));
   const [text, setText] = useState("");
   const [date, setDate] = useState("");
-  const add = () => {
-    change("memories", api.POST("/api/memories", { body: { text, event_date: date || undefined } }))
-      .then(() => {
-        setText("");
-        setDate("");
-      })
-      .catch(showError);
-  };
+  const [busy, run] = useBusy();
+  const add = () =>
+    run(async () => {
+      await change("memories", api.POST("/api/memories", { body: { text, event_date: date || undefined } }));
+      setText("");
+      setDate("");
+    });
   return (
     <Sheet title="Memories" onClose={onClose}>
       <View style={styles.row}>
@@ -30,7 +30,7 @@ export function MemoriesSheet({ onClose }: { onClose: () => void }) {
       </View>
       <View style={styles.row}>
         <Field aria-label="Date" placeholder="Date, like 2024-07-31 (optional)" inputMode="numeric" value={date} onChangeText={setDate} />
-        <Button label="Add" name="Save memory" kind="primary" disabled={text.trim() === ""} onPress={add} />
+        <Button label="Add" name="Save memory" kind="primary" disabled={busy || text.trim() === ""} onPress={add} />
       </View>
       {data?.length === 0 && <Note>No memories yet</Note>}
       {data?.map((memory) => (

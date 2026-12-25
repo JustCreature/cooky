@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -72,6 +74,97 @@ func TestMemoryWithoutGeminiAndAfterDeleting(t *testing.T) {
 	}
 }
 
+func TestOneMemoryADayWithoutGemini(t *testing.T) {
+	k := start(t)
+	k.remote.down.Store(true)
+	for i := range 4 {
+		k.remember(t, fmt.Sprintf("Memory %d", i), "")
+	}
+	shown := map[string]bool{}
+	for day := range 4 {
+		k.clock.Set(time.Date(2026, 12, 25+day, 23, 1, 0, 0, time.UTC)) // 00:01 in Berlin
+		first := k.memoryOfTheDay(t)
+		for range 5 {
+			k.clock.Advance(4 * time.Hour)
+			if again := k.memoryOfTheDay(t); again.ID != first.ID || again.Story != first.Text {
+				t.Errorf("day %d: %+v became %+v", day, first, again)
+			}
+		}
+		shown[first.Text] = true
+	}
+	if len(shown) != 4 {
+		t.Errorf("shown on four days: %v", shown)
+	}
+}
+
+func TestMemoryChangesAtMidnightWhileGeminiIsDown(t *testing.T) {
+	k := start(t)
+	k.remember(t, "We got lost in Lisbon", "")
+	k.remember(t, "First flat", "")
+	k.remote.down.Store(true)
+	k.clock.Set(time.Date(2026, 12, 25, 22, 55, 0, 0, time.UTC)) // 23:55 in Berlin
+	before := k.memoryOfTheDay(t)
+	k.clock.Advance(6 * time.Minute)
+	after := k.memoryOfTheDay(t)
+	if after.ID == before.ID {
+		t.Errorf("still yesterday's memory: %+v", after)
+	}
+	k.remote.down.Store(false)
+	k.remote.gemini.set(`{"story":"Now with a wink"}`, nil)
+	k.clock.Advance(20 * time.Minute)
+	if told := k.memoryOfTheDay(t); told.ID != after.ID || told.Story != "Now with a wink" {
+		t.Errorf("when Gemini is back = %+v, want a story about %q", told, after.Text)
+	}
+}
+
+func TestDeletingAMemoryWhileGeminiTellsIt(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.gate = make(chan struct{})
+	k.remote.gemini.set(`{"story":"Too late"}`, nil)
+	note := k.remember(t, "The goose burned", "")
+	status := make(chan int)
+	go func() {
+		res, err := k.Client().Get(k.URL + "/api/memories/today") //nolint:noctx // ends with the server
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = res.Body.Close()
+		status <- res.StatusCode
+	}()
+	eventually(t, "the question", func() bool { return k.remote.gemini.waiting.Load() == 1 })
+	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/memories/%d", note.ID), nil)
+	close(k.remote.gemini.gate)
+	if code := <-status; code != http.StatusOK {
+		t.Errorf("status = %d, want 200", code)
+	}
+	if m := k.memoryOfTheDay(t); m != nil {
+		t.Errorf("a deleted memory is shown: %+v", m)
+	}
+}
+
+func TestMemoryCommand(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "/memory Our song was https://youtu.be/dQw4w9WgXcQ")
+	k.remote.telegram.receive(partnerA, "/memory\nWe danced in the rain")
+	var texts []string
+	eventually(t, "both memories", func() bool {
+		texts = nil
+		for _, m := range call[[]domain.Memory](t, k, http.MethodGet, "/api/memories", nil) {
+			texts = append(texts, m.Text)
+		}
+		return len(texts) == 2
+	})
+	slices.Sort(texts)
+	if texts[0] != "Our song was https://youtu.be/dQw4w9WgXcQ" || texts[1] != "We danced in the rain" {
+		t.Errorf("memories = %q", texts)
+	}
+	if drops := call[[]domain.MediaDrop](t, k, http.MethodGet, "/api/media", nil); len(drops) != 0 {
+		t.Errorf("the link also went to the Media tab: %+v", drops)
+	}
+}
+
 func TestMemoriesFromFilesAndTelegram(t *testing.T) {
 	k := start(t)
 	dir := filepath.Join(k.dir, "memories")
@@ -80,6 +173,7 @@ func TestMemoriesFromFilesAndTelegram(t *testing.T) {
 	}
 	for name, content := range map[string]string{
 		"2024-07-31 beach.txt": "Sand in the pasta\n", "undated.md": "We adopted a cactus", "empty.txt": " ", "photo.jpg": "x", "2024-99-99.txt": "bad date",
+		"huge.txt": "Long ago" + strings.Repeat("\n", 80_000),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
@@ -24,6 +25,7 @@ const TopicMemories = "memories"
 
 const (
 	maxMemory     = 20_000 // characters
+	maxMemoryFile = maxMemory * utf8.UTFMax
 	importPause   = 10 * time.Minute
 	storyRetry    = 15 * time.Minute
 	storyRequests = `You tell a couple their "Memory of the Day" on the kitchen screen. Retell their note as a short, warm story with a wink:
@@ -42,9 +44,8 @@ type Memories struct {
 	zone   *time.Location
 	now    func() time.Time
 
-	mu       sync.Mutex // one screen lets Gemini write the story, the others wait for it
-	fallback domain.DailyMemory
-	retryAt  time.Time
+	mu      sync.Mutex // one screen lets Gemini write the story, the others wait for it
+	retryAt time.Time  // when to ask Gemini again after a failure
 }
 
 // NewMemories returns a Memories service that imports text files from dir.
@@ -82,11 +83,6 @@ func validMemory(m domain.Memory) (domain.Memory, error) {
 
 // Delete removes a memory.
 func (s *Memories) Delete(ctx context.Context, id int64) error {
-	s.mu.Lock()
-	if s.fallback.ID == id {
-		s.fallback = domain.DailyMemory{}
-	}
-	s.mu.Unlock()
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
@@ -94,29 +90,31 @@ func (s *Memories) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
-// Today returns the memory of the day, or ErrNotFound when there are no memories at all.
+// Today returns the memory of the day, or ErrNotFound when there are no memories at all. The memory is chosen once
+// a day, also without Gemini. Until Gemini has told it, the note itself is the story.
 func (s *Memories) Today(ctx context.Context) (domain.DailyMemory, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	day := now.In(s.zone).Format(time.DateOnly)
 	today, err := s.repo.OfDay(ctx, day)
-	if !errors.Is(err, domain.ErrNotFound) {
+	if errors.Is(err, domain.ErrNotFound) {
+		if err = s.repo.Pick(ctx, day); err == nil {
+			today, err = s.repo.OfDay(ctx, day)
+		}
+	}
+	if err != nil || today.Story != "" {
 		return today, err
 	}
-	if s.fallback.ID != 0 && now.Before(s.retryAt) {
-		return s.fallback, nil
-	}
-	if today.Memory, err = s.repo.Pick(ctx, day); err != nil {
-		return today, err
-	}
-	if today.Story, err = s.tell(ctx, today.Memory, day); err != nil {
+	if !now.Before(s.retryAt) {
+		if today.Story, err = s.tell(ctx, today.Memory, day); err == nil {
+			return today, s.repo.SaveStory(ctx, day, today)
+		}
 		slog.WarnContext(ctx, "memory of the day failed", "err", err)
-		today.Story = today.Text // the note itself is good enough for now
-		s.fallback, s.retryAt = today, now.Add(storyRetry)
-		return today, nil
+		s.retryAt = now.Add(storyRetry)
 	}
-	return today, s.repo.SaveDay(ctx, day, today)
+	today.Story = today.Text
+	return today, nil
 }
 
 func (s *Memories) tell(ctx context.Context, m domain.Memory, day string) (string, error) {
@@ -166,6 +164,14 @@ func (s *Memories) importFiles(ctx context.Context) error {
 		name := file.Name()
 		ext := strings.ToLower(filepath.Ext(name))
 		if !file.Type().IsRegular() || (ext != ".txt" && ext != ".md") || slices.Contains(known, name) {
+			continue
+		}
+		info, err := file.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxMemoryFile {
+			slog.WarnContext(ctx, "memory file skipped, it is too large", "file", name, "bytes", info.Size())
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(s.dir, name)) //nolint:gosec // the path comes from our own directory listing
