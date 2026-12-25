@@ -89,6 +89,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cooking/used": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a product that goes into the dish */
+        post: operations["use-product"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cooking/used/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a product that was not used */
+        delete: operations["remove-used-product"];
+        options?: never;
+        head?: never;
+        /** Correct how much of a product was used */
+        patch: operations["correct-used-product"];
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -624,6 +659,10 @@ export interface components {
             role: "user" | "assistant";
             text: string;
         };
+        CorrectUsedInputBody: {
+            /** Format: double */
+            grams: number;
+        };
         CreateItemInputBody: {
             /**
              * Format: date-time
@@ -693,6 +732,8 @@ export interface components {
             name: string;
         };
         FinishInputBody: {
+            /** @description Also log the dish in the food diary */
+            meal?: components["schemas"]["MealLog"];
             /** @enum {string} */
             outcome: "completed" | "abandoned";
         };
@@ -767,6 +808,17 @@ export interface components {
             kcal: number;
             /** Format: double */
             protein: number;
+        };
+        MealLog: {
+            /** Format: date */
+            date: string;
+            /**
+             * Format: int64
+             * @description The rest goes to the other person
+             */
+            me_percent: number;
+            /** @enum {string} */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
         };
         NewEntry: {
             /**
@@ -915,6 +967,8 @@ export interface components {
         Recipe: {
             /** Format: int64 */
             est_total_sec: number;
+            /** @description Every ingredient is at home */
+            from_fridge: boolean;
             /** @description The fridge knows the calories of at least one ingredient, so a part of the dish can be logged */
             has_nutrition: boolean;
             /** Format: int64 */
@@ -952,6 +1006,8 @@ export interface components {
         RecipeSummary: {
             /** Format: int64 */
             est_total_sec: number;
+            /** @description Every ingredient is at home */
+            from_fridge: boolean;
             /** @description The fridge knows the calories of at least one ingredient, so a part of the dish can be logged */
             has_nutrition: boolean;
             /** Format: int64 */
@@ -990,6 +1046,8 @@ export interface components {
             status: "active" | "completed" | "abandoned";
             /** @description One per recipe step, in order */
             timers: components["schemas"]["Timer"][];
+            /** @description Fridge products that went into the dish */
+            used: components["schemas"]["Used"][];
         };
         ShoppingItem: {
             /** Format: int64 */
@@ -1079,6 +1137,34 @@ export interface components {
         };
         UploadOutputBody: {
             name: string;
+        };
+        UseInputBody: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            product_id: number;
+            /**
+             * @default g
+             * @enum {string}
+             */
+            unit: "g" | "ml" | "pcs";
+        };
+        Used: {
+            /** Format: double */
+            carbs: number;
+            /** Format: double */
+            fat: number;
+            /** Format: double */
+            grams: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            kcal: number;
+            name: string;
+            /** Format: int64 */
+            product_id?: number;
+            /** Format: double */
+            protein: number;
         };
         Weather: {
             /** @example Cloudy */
@@ -1293,6 +1379,153 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "use-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-used-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "correct-used-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectUsedInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

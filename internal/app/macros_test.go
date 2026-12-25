@@ -21,11 +21,11 @@ func (k kitchen) log(t *testing.T, entry map[string]any) {
 	call[any](t, k, http.MethodPost, "/api/macros/diary", body)
 }
 
-// diary lists a day as "person meal name amount kcal", with one line per entry.
-func (k kitchen) diary(t *testing.T, date string) string {
+// diary lists today as "person meal name amount kcal", with one line per entry.
+func (k kitchen) diary(t *testing.T) string {
 	t.Helper()
 	var out []string
-	for _, e := range call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+date, nil) {
+	for _, e := range call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+today, nil) {
 		out = append(out, fmt.Sprintf("%s %s %s %s %.0f", e.Person, e.Meal, e.Name, e.Amount, e.Kcal))
 	}
 	return strings.Join(out, "\n")
@@ -49,7 +49,7 @@ func TestFoodDiary(t *testing.T) {
 	k.log(t, map[string]any{"name": "Apple", "macros": map[string]any{"kcal": 80, "protein": 0, "fat": 0, "carbs": 20}, "date": "2026-12-24"})
 
 	want := "me lunch Tofu 150 g 216\nme breakfast Eggs 2 pcs 180\nme dinner Spicy Miso Ramen 55% 484\nwife lunch Croissant  230"
-	if got := k.diary(t, today); got != want {
+	if got := k.diary(t); got != want {
 		t.Errorf("diary =\n%s\nwant\n%s", got, want)
 	}
 	totals := call[[]domain.DayTotal](t, k, http.MethodGet, "/api/macros/totals?from=2026-12-01&to=2026-12-31", nil)
@@ -59,7 +59,7 @@ func TestFoodDiary(t *testing.T) {
 
 	entry := call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+today, nil)[0]
 	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/macros/diary/%d", entry.ID), nil)
-	if got := k.diary(t, today); strings.Contains(got, "Tofu") {
+	if got := k.diary(t); strings.Contains(got, "Tofu") {
 		t.Errorf("after removing tofu: %s", got)
 	}
 }

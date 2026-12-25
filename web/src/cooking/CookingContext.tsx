@@ -46,6 +46,6 @@ export function startCooking(recipeId: number) {
   return change("cooking", api.POST("/api/cooking/start", { body: { recipe_id: recipeId } }));
 }
 
-export function finishCooking(outcome: "completed" | "abandoned") {
-  change("cooking", api.POST("/api/cooking/finish", { body: { outcome } })).catch(showError);
+export function abandonCooking() {
+  change("cooking", api.POST("/api/cooking/finish", { body: { outcome: "abandoned" } })).catch(showError);
 }

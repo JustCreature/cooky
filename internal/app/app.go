@@ -58,7 +58,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
 	uploads := service.NewUploads(cfg.UploadDir(), systemRepo, now)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, hub)
-	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
+	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
 
 	// Recipes can take more than half a minute when Gemini is busy.
 	ai, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels, 75*time.Second)
@@ -76,7 +76,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	var notify func(context.Context, string) error
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
-		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge)
+		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify

@@ -45,12 +45,19 @@ func activeSession(ctx context.Context, q querier) (*domain.Session, error) {
 		var t domain.Timer
 		return t, rows.Scan(timerFields(&t)...)
 	}, "SELECT "+timerColumns+" FROM session_timers t WHERE t.session_id = ? ORDER BY t.step_num", s.ID)
+	if err != nil {
+		return nil, err
+	}
+	s.Used, err = collect(ctx, q, func(rows *sql.Rows) (domain.Used, error) {
+		var u domain.Used
+		return u, rows.Scan(&u.ID, &u.ProductID, &u.Name, &u.Grams, &u.Kcal, &u.Protein, &u.Fat, &u.Carbs)
+	}, `SELECT id, product_id, name, grams_used, kcal, protein, fat, carbs FROM session_ingredients WHERE session_id = ? ORDER BY id`, s.ID)
 	return &s, err
 }
 
-// Start creates an active session with one idle timer per step. It changes nothing when this
-// recipe is already active, and fails when another one is.
-func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, now time.Time) error {
+// Start creates an active session with one idle timer per step and the products that are probably used.
+// It changes nothing when this recipe is already active, and fails when another one is.
+func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, used []domain.Used, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -81,7 +88,38 @@ func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, now time.Time
 			return fmt.Errorf("create timer: %w", err)
 		}
 	}
+	for _, u := range used {
+		if err := insertUsed(ctx, tx, id, u); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
+}
+
+func insertUsed(ctx context.Context, tx execer, sessionID int64, u domain.Used) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_ingredients (session_id, product_id, name, grams_used, kcal, protein, fat, carbs)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, sessionID, u.ProductID, u.Name, u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs); err != nil {
+		return fmt.Errorf("create used product: %w", err)
+	}
+	return nil
+}
+
+// AddUsed records a product that went into the dish.
+func (r *Cooking) AddUsed(ctx context.Context, sessionID int64, u domain.Used) error {
+	return insertUsed(ctx, r.db, sessionID, u)
+}
+
+// UpdateUsed corrects an amount in the active session.
+func (r *Cooking) UpdateUsed(ctx context.Context, u domain.Used) error {
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE session_ingredients SET grams_used = ?, kcal = ?, protein = ?, fat = ?, carbs = ?
+		WHERE id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`,
+		u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs, u.ID))
+}
+
+// RemoveUsed deletes a product from the active session.
+func (r *Cooking) RemoveUsed(ctx context.Context, id int64) error {
+	return mustAffect(r.db.ExecContext(ctx, `DELETE FROM session_ingredients
+		WHERE id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`, id))
 }
 
 // UpdateTimer changes a timer of the active session. Reading and writing happen in one
@@ -127,10 +165,10 @@ func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer, now time.Time) e
 	return nil
 }
 
-// Finish closes the active session. The callback sets its final status and timers. Reading and writing
-// happen in one transaction, so a timer changed on another screen is not overwritten.
+// Finish closes the active session. The callback sets its final status and timers and returns who ate what.
+// Reading and writing happen in one transaction, so a timer or product changed on another screen is not lost.
 // A completed session also marks its recipe as cooked.
-func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) error) error {
+func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) ([]domain.MacroEntry, error)) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -143,7 +181,8 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 	if s == nil {
 		return fmt.Errorf("%w: nothing is being cooked", domain.ErrNotFound)
 	}
-	if err := closeSession(s); err != nil {
+	eaten, err := closeSession(s)
+	if err != nil {
 		return err
 	}
 	total := int(now.Sub(s.StartedAt) / time.Second)
@@ -155,6 +194,9 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		if err := saveTimer(ctx, tx, t, now); err != nil {
 			return err
 		}
+	}
+	if err := insertEntries(ctx, tx, eaten); err != nil {
+		return err
 	}
 	if s.Status == domain.SessionCompleted {
 		if _, err := tx.ExecContext(ctx, "UPDATE recipes SET status = 'cooked', last_actual_sec = ? WHERE id = ?",

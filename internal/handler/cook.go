@@ -45,7 +45,23 @@ type startInput struct {
 
 type finishInput struct {
 	Body struct {
-		Outcome string `json:"outcome" enum:"completed,abandoned"`
+		Outcome string          `json:"outcome" enum:"completed,abandoned"`
+		Meal    *domain.MealLog `json:"meal,omitempty" doc:"Also log the dish in the food diary"`
+	}
+}
+
+type useInput struct {
+	Body struct {
+		ProductID int64   `json:"product_id"`
+		Amount    float64 `json:"amount" exclusiveMinimum:"0" maximum:"10000"`
+		Unit      string  `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
+	}
+}
+
+type correctUsedInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Grams float64 `json:"grams" minimum:"0" maximum:"10000"`
 	}
 }
 
@@ -125,7 +141,30 @@ func registerCooking(api huma.API, svc *service.Cooking) {
 		Summary: "Finish or abandon the session in progress", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *finishInput) (*struct{}, error) {
-		return nil, svc.Finish(ctx, in.Body.Outcome == domain.SessionCompleted)
+		return nil, svc.Finish(ctx, in.Body.Outcome == domain.SessionCompleted, in.Body.Meal)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "use-product", Method: http.MethodPost, Path: "/api/cooking/used", Tags: tags,
+		Summary: "Record a product that goes into the dish", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *useInput) (*struct{}, error) {
+		return nil, svc.Use(ctx, in.Body.ProductID, in.Body.Amount, in.Body.Unit)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "correct-used-product", Method: http.MethodPatch, Path: "/api/cooking/used/{id}", Tags: tags,
+		Summary: "Correct how much of a product was used", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *correctUsedInput) (*struct{}, error) {
+		return nil, svc.CorrectUsed(ctx, in.ID, in.Body.Grams)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "remove-used-product", Method: http.MethodDelete, Path: "/api/cooking/used/{id}", Tags: tags,
+		Summary: "Remove a product that was not used", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, svc.RemoveUsed(ctx, in.ID)
 	})
 
 	register(api, huma.Operation{

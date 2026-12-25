@@ -18,6 +18,7 @@ const paths = {
   check: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6",
   cart: "M3 4h2.5l2.3 11h10.4L20.5 7H6.2M9 20h.01M17 20h.01",
   scan: "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M11 8v8M13.5 8v8M16 8v8",
+  scale: "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 11a4 4 0 0 1 8 0zM12 11l1.5-2",
 } as const;
 
 export type IconName = keyof typeof paths;

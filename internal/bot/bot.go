@@ -31,6 +31,8 @@ I can also add kitchen tasks:
 And I keep the shopping list and the fridge up to date:
 "Bought everything except lemon", "We are out of milk", "What do we need?"
 
+Out of ideas? "What can we cook in under 20 min with what we have?"
+
 Shortcuts: /cook ramen, /task take out the compost, /list`
 )
 
@@ -41,11 +43,12 @@ type Bot struct {
 	assistant *service.Assistant
 	home      *service.Home
 	fridge    *service.Fridge
+	recipes   *service.Recipes
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge) *Bot {
-	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge}
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes) *Bot {
+	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes}
 }
 
 // Run handles messages until ctx ends, then waits for the replies in progress.
@@ -160,9 +163,31 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 		return summary(update), nil
 	case domain.IntentList:
 		return b.shoppingList(ctx)
+	case domain.IntentIdeas:
+		return b.ideas(ctx, intent)
 	default:
 		return help, nil
 	}
+}
+
+func (b *Bot) ideas(ctx context.Context, want domain.Intent) (string, error) {
+	recipes, err := b.recipes.Ideas(ctx, want.MaxMinutes, want.FromFridge)
+	if err != nil {
+		return "", err
+	}
+	if len(recipes) == 0 {
+		return "None of our recipes fits. Tell me what you feel like and I will write a new one.", nil
+	}
+	var s strings.Builder
+	s.WriteString("You could cook:\n")
+	for _, r := range recipes[:min(len(recipes), 10)] {
+		fmt.Fprintf(&s, "• %s, %d min", r.Title, r.EstTotalSec/60)
+		if r.FromFridge {
+			s.WriteString(" (everything is at home)")
+		}
+		s.WriteString("\n")
+	}
+	return strings.TrimSpace(s.String()), nil
 }
 
 func (b *Bot) shoppingList(ctx context.Context) (string, error) {

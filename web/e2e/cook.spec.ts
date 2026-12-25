@@ -44,6 +44,7 @@ test("cooks a recipe with timers, from the library to the finished dish", async 
   await broth.getByRole("button", { name: "Done" }).click();
   await expect(broth.getByText(/^Actual 00:\d\d \/ Est 03:00$/)).toBeVisible();
   await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Finish without logging" }).click();
   await expect(page.getByRole("button", { name: /Open active cooking/ })).toBeHidden();
   await page.getByRole("radio", { name: "Cooked" }).click();
   await expect(page.getByRole("link", { name: "Miso Ramen" })).toBeVisible();
@@ -87,4 +88,34 @@ test("a second dish cannot replace the one on the stove", async ({ page, request
   await page.goto(`/#cook/${second}`);
   await page.getByRole("button", { name: "Start cooking" }).click();
   await expect(page.getByRole("alert")).toContainText("finish cooking Miso Ramen first");
+});
+
+test("logs the finished meal for both people and updates the fridge", async ({ page, request }) => {
+  const noodles = { name: "Ramen noodles", category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: 350, protein_100g: 11, fat_100g: 2, carbs_100g: 70 };
+  await request.post("/api/fridge/products", { data: noodles });
+  const id = await addRecipe(request, "Miso Ramen");
+  await page.goto("/#cook");
+  await page.getByRole("radio", { name: "From fridge" }).click();
+  await page.getByRole("link", { name: "Miso Ramen" }).click();
+  await expect(page.getByText("350 kcal · 11 g protein per serving")).toBeVisible();
+  await request.post("/api/cooking/start", { data: { recipe_id: id } });
+
+  const grams = page.getByLabel("Grams of Ramen noodles");
+  await expect(grams).toHaveValue("200");
+  await grams.fill("400");
+  await grams.press("Enter");
+  await expect(page.getByText("Total 1400 kcal")).toBeVisible();
+
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByLabel("Share of You in percent").fill("60");
+  await expect(page.getByText("You 60% (840 kcal)")).toBeVisible();
+  await page.getByRole("radio", { name: "Dinner" }).click();
+  await page.getByRole("button", { name: "Finish & log meal" }).click();
+
+  const ranOut = page.getByRole("dialog", { name: "Is anything low or out?" });
+  await ranOut.getByRole("radio", { name: "Out" }).click();
+  await expect(ranOut.getByRole("radio", { name: "Out" })).toBeChecked();
+  await ranOut.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("tab", { name: "Macros" }).click();
+  await expect(page.getByRole("group", { name: "Dinner" })).toContainText("840 kcal");
 });

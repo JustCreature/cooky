@@ -14,7 +14,7 @@ function session(...secondsLeft: number[]): Session {
     status: "running",
     ends_at: new Date(now + left * 1000).toISOString(),
   }));
-  return { id: 1, recipe_id: 1, recipe_title: "Ramen", status: "active", started_at: "", timers };
+  return { id: 1, recipe_id: 1, recipe_title: "Ramen", status: "active", started_at: "", timers, used: [] };
 }
 
 test.each([

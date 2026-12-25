@@ -40,6 +40,32 @@ type Session struct {
 	Status      string    `json:"status" enum:"active,completed,abandoned"`
 	StartedAt   time.Time `json:"started_at"`
 	Timers      []Timer   `json:"timers" nullable:"false" doc:"One per recipe step, in order"`
+	Used        []Used    `json:"used" nullable:"false" doc:"Fridge products that went into the dish"`
+}
+
+// Total is what the whole dish contains.
+func (s Session) Total() Macros {
+	var total Macros
+	for _, u := range s.Used {
+		total = total.Plus(u.Macros)
+	}
+	return total
+}
+
+// Used is an amount of a product that went into the dish.
+type Used struct {
+	ID        int64   `json:"id"`
+	ProductID *int64  `json:"product_id,omitempty"`
+	Name      string  `json:"name"`
+	Grams     float64 `json:"grams"`
+	Macros
+}
+
+// MealLog says who ate how much of the finished dish.
+type MealLog struct {
+	Date      string `json:"date" format:"date"`
+	Meal      string `json:"meal" enum:"breakfast,lunch,dinner,snack"`
+	MePercent int    `json:"me_percent" minimum:"0" maximum:"100" doc:"The rest goes to the other person"`
 }
 
 // Timer tracks one step of a session. A running timer that passes EndsAt keeps running,

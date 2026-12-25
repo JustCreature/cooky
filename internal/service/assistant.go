@@ -29,6 +29,8 @@ Rules:
 - "task": they want to remember or do a chore. "text" is the chore as a short instruction, such as "Take out the compost".
 - "shopping": they report what they bought, ask to put things on the shopping list, or say that food is running out. "text" repeats the message.
 - "list": they ask what is on the shopping list. "text" is empty.
+- "ideas": they ask which dish they could cook, without naming one, for example "what can we cook in under 20 min?".
+  "max_minutes" is the time limit or 0, and "from_fridge" is true when they want to use what is at home.
 - "other": anything else. "text" is empty.
 Keep the language of the message.`
 
@@ -101,9 +103,10 @@ func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (doma
 func (s *Assistant) Understand(ctx context.Context, message string) (domain.Intent, error) {
 	var intent domain.Intent
 	err := s.quick.JSON(ctx, intentRules, message, object(map[string]any{
-		"kind": choice(domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentOther),
-		"text": text(),
-	}, "kind", "text"), &intent)
+		"kind": choice(domain.IntentRecipe, domain.IntentTask, domain.IntentShopping,
+			domain.IntentList, domain.IntentIdeas, domain.IntentOther),
+		"text": text(), "max_minutes": map[string]any{"type": "integer"}, "from_fridge": map[string]any{"type": "boolean"},
+	}, "kind", "text", "max_minutes", "from_fridge"), &intent)
 	return intent, err
 }
 
