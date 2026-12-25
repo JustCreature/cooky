@@ -15,6 +15,8 @@ type HomeItem struct {
 	Title       string     `json:"title"`
 	DueAt       *time.Time `json:"due_at,omitempty" doc:"Always set for calendar events"`
 	IsCompleted bool       `json:"is_completed"`
+	AllDay      bool       `json:"all_day,omitempty"`
+	ReadOnly    bool       `json:"read_only,omitempty" doc:"From a calendar that is managed elsewhere; the id is 0"`
 }
 
 // Weather is the current local weather.

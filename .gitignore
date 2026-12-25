@@ -13,6 +13,7 @@ client_secret*.json
 *.db
 *.db-wal
 *.db-shm
+/data-dev/
 
 # Build output
 /bin/

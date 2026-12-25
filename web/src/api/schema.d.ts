@@ -1046,6 +1046,7 @@ export interface components {
             status: "ok";
         };
         HomeItem: {
+            all_day?: boolean;
             /**
              * Format: date-time
              * @description Always set for calendar events
@@ -1054,6 +1055,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             is_completed: boolean;
+            /** @description From a calendar that is managed elsewhere; the id is 0 */
+            read_only?: boolean;
             title: string;
             /** @enum {string} */
             type: "task" | "calendar";

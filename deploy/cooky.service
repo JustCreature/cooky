@@ -1,0 +1,30 @@
+[Unit]
+Description=Kitchen Hub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=cooky
+WorkingDirectory=/opt/cooky
+Environment=DATA_DIR=/var/lib/cooky
+EnvironmentFile=/etc/cooky/env
+ExecStart=/opt/cooky/bin/cooky
+Restart=always
+RestartSec=3
+
+StateDirectory=cooky
+StateDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

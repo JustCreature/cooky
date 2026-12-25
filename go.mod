@@ -8,6 +8,7 @@ ignore ./web
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/makiuchi-d/gozxing v0.1.1
+	github.com/teambition/rrule-go v1.8.2
 	golang.org/x/image v0.49.0
 	google.golang.org/genai v1.85.0
 	modernc.org/sqlite v1.64.0

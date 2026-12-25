@@ -42,13 +42,19 @@ Each file becomes one memory; a name like `2024-07-31 beach.txt` sets the date. 
 Gemini gets the text of one memory a day to write the story. With a free Google AI Studio key,
 Google may use what you send to improve its products, so leave out what nobody else should read.
 
-## On the iPad
+## Keep it running
 
-Install [Tailscale](https://tailscale.com) on the laptop and the iPad, then run `make serve-https`.
-Open the `https://….ts.net` address in Safari and choose Share → Add to Home Screen.
-Copy Prompt needs this HTTPS address.
+`make laptop-start` runs the app in the background on a Mac, and `make serve-https` publishes it to your
+[Tailscale](https://tailscale.com) network. [docs/deployment.md](docs/deployment.md) explains this, the move to a
+Raspberry Pi, and how to set up the iPad.
 
 The app has no login: everyone in your tailnet can use it. Do not expose it to the internet.
+
+## Google Calendar
+
+In Google Calendar on a computer, open Settings → your calendar → *Integrate calendar* and copy the
+**Secret address in iCal format** into `CALENDAR_URLS`. Events of today appear on Home, read-only, within ten minutes.
+Treat the address like a password; Google can reset it on the same page.
 
 ## Backups
 

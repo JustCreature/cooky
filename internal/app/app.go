@@ -14,6 +14,7 @@ import (
 	"github.com/JustCreature/cooky/internal/foodfacts"
 	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/handler"
+	"github.com/JustCreature/cooky/internal/ical"
 	"github.com/JustCreature/cooky/internal/photos"
 	"github.com/JustCreature/cooky/internal/repo"
 	"github.com/JustCreature/cooky/internal/service"
@@ -50,7 +51,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 
 	systemRepo := repo.NewSystem(db)
 	system := service.NewSystem(systemRepo, cfg.BackupDir())
-	home := service.NewHome(repo.NewHome(db), hub, cfg.Zone, now)
+	calendars := service.NewCalendars(&ical.Client{HTTP: client, Zone: cfg.Zone}, cfg.CalendarURLs, hub)
+	home := service.NewHome(repo.NewHome(db), calendars, hub, cfg.Zone, now)
 	ambient := service.NewAmbient(
 		&weather.Client{HTTP: client, BaseURL: cfg.WeatherURL, Latitude: cfg.Latitude, Longitude: cfg.Longitude},
 		&photos.Client{HTTP: client, BaseURL: cfg.PhotosURL},
@@ -97,7 +99,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 			notify = chat.Notify
 		}
 	}
-	jobs = append(jobs, media.Run, music.Run, memories.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
+	jobs = append(jobs, media.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{
 		jobs:   jobs,

@@ -69,6 +69,36 @@ func TestCalendarShowsTheLocalDay(t *testing.T) {
 	}
 }
 
+const googleCalendar = `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:1
+DTSTART;VALUE=DATE:20261225
+SUMMARY:Christmas
+END:VEVENT
+BEGIN:VEVENT
+UID:2
+DTSTART;TZID=Europe/Berlin:20261204T190000
+RRULE:FREQ=WEEKLY
+SUMMARY:Movie night
+END:VEVENT
+END:VCALENDAR
+`
+
+func TestGoogleCalendarIsMixedIn(t *testing.T) {
+	k := start(t)
+	call[any](t, k, http.MethodPost, "/api/home/items", map[string]any{"type": "calendar", "title": "Call mum", "due_at": "2026-12-25T12:00:00Z"})
+	k.remote.calendar.Store(true)
+	k.runJobs(t)
+	var got home
+	eventually(t, "the calendar", func() bool {
+		got = call[home](t, k, http.MethodGet, "/api/home", nil)
+		return titles(got.Events) == "Christmas, Call mum, Movie night"
+	})
+	if !got.Events[0].AllDay || !got.Events[0].ReadOnly || got.Events[1].ReadOnly || got.Events[2].DueAt.Format("15:04") != "18:00" {
+		t.Errorf("events = %+v", got.Events)
+	}
+}
+
 func TestInvalidItemsAreRejected(t *testing.T) {
 	k := start(t)
 	for name, body := range map[string]map[string]any{

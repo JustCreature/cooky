@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,24 +17,36 @@ const TopicHome = "home"
 
 // Home manages kitchen tasks and calendar events.
 type Home struct {
-	repo *repo.Home
-	hub  *events.Hub
-	zone *time.Location
-	now  func() time.Time
+	repo      *repo.Home
+	calendars *Calendars
+	hub       *events.Hub
+	zone      *time.Location
+	now       func() time.Time
 }
 
 // NewHome returns a Home service. The zone decides when "today" starts and ends.
-func NewHome(r *repo.Home, hub *events.Hub, zone *time.Location, now func() time.Time) *Home {
-	return &Home{repo: r, hub: hub, zone: zone, now: now}
+func NewHome(r *repo.Home, calendars *Calendars, hub *events.Hub, zone *time.Location, now func() time.Time) *Home {
+	return &Home{repo: r, calendars: calendars, hub: hub, zone: zone, now: now}
 }
 
 // Today returns today's events and all tasks.
 func (s *Home) Today(ctx context.Context) (events, tasks []domain.HomeItem, err error) {
 	year, month, day := s.now().In(s.zone).Date()
 	from := time.Date(year, month, day, 0, 0, 0, 0, s.zone)
-	if events, err = s.repo.Events(ctx, from, from.AddDate(0, 0, 1)); err != nil {
+	to := from.AddDate(0, 0, 1)
+	if events, err = s.repo.Events(ctx, from, to); err != nil {
 		return nil, nil, err
 	}
+	events = append(events, s.calendars.Between(from, to)...)
+	slices.SortStableFunc(events, func(a, b domain.HomeItem) int {
+		if a.AllDay != b.AllDay {
+			if a.AllDay {
+				return -1
+			}
+			return 1
+		}
+		return a.DueAt.Compare(*b.DueAt)
+	})
 	tasks, err = s.repo.Tasks(ctx)
 	return events, tasks, err
 }

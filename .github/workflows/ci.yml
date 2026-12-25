@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [lint-go, test-go, lint-web, test-web, secrets, e2e]
+        target: [lint-go, test-go, lint-web, test-web, secrets, e2e, build-pi]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

@@ -5,7 +5,7 @@ LOAD_ENV := if [ -f .env ]; then set -a; . ./.env; set +a; fi
 NPM := npm --prefix web
 
 .PHONY: help setup dev dev-web build build-web run lint lint-go lint-web fmt test test-go test-web e2e \
-	openapi secrets check backup serve-https
+	openapi secrets check backup serve-https build-pi deploy-pi laptop-start laptop-stop
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -78,3 +78,15 @@ backup: build ## Snapshot the database into data/backups
 
 serve-https: ## Publish the local server to your tailnet over HTTPS
 	tailscale serve --bg http://127.0.0.1:8080
+
+laptop-start: build ## Keep the app running on this Mac, also after a restart; run it again to update
+	./deploy/laptop.sh start
+
+laptop-stop: ## Stop the background service on this Mac
+	./deploy/laptop.sh stop
+
+build-pi: build-web ## Build bin/cooky-arm64 for a Raspberry Pi with a 64-bit system
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags embedweb -trimpath -o bin/cooky-arm64 ./cmd/server
+
+deploy-pi: build-pi ## Install or update the app on a Raspberry Pi: make deploy-pi PI=pi@raspberrypi.local
+	./deploy/deploy-pi.sh "$(PI)"
