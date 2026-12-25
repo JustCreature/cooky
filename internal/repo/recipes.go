@@ -88,7 +88,22 @@ func (r *Recipes) SetFavorite(ctx context.Context, id int64, favorite bool) erro
 	return mustAffect(r.db.ExecContext(ctx, "UPDATE recipes SET is_favorite = ? WHERE id = ?", favorite, id))
 }
 
-// Delete removes a recipe, its ingredients and its cooking history.
+// Delete removes a recipe, its ingredients and its cooking history, unless it is being cooked right now.
 func (r *Recipes) Delete(ctx context.Context, id int64) error {
-	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM recipes WHERE id = ?", id))
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	active, err := activeSession(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if active != nil && active.RecipeID == id {
+		return fmt.Errorf("%w: finish cooking this recipe first", domain.ErrConflict)
+	}
+	if err := mustAffect(tx.ExecContext(ctx, "DELETE FROM recipes WHERE id = ?", id)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

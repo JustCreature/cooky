@@ -439,7 +439,7 @@ export interface components {
             actual_sec?: number;
             /**
              * Format: int64
-             * @description Sum of the -1m and +1m taps
+             * @description How far the -1m and +1m taps moved the end
              */
             adjust_sec: number;
             /**

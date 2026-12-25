@@ -10,6 +10,7 @@ import (
 
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // collect runs a query and scans every row. The result is never nil, so it encodes as a JSON array.

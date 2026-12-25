@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import type { Schemas } from "../../api/client";
 import { controlTimer, useServerNow } from "../../cooking/CookingContext";
-import { formatSeconds, remaining, type Timer } from "../../cooking/timers";
+import { canShorten, formatSeconds, remaining, type Timer } from "../../cooking/timers";
 import { color, radius } from "../../theme";
 import { Button } from "../../ui/controls";
 
@@ -28,7 +28,7 @@ function Controls({ timer }: { timer: Timer }) {
   const act = (action: Parameters<typeof controlTimer>[1], delta?: number) => () => controlTimer(id, action, delta);
   const adjust = (
     <>
-      <Button label="-1m" name="Remove one minute" onPress={act("adjust", -60)} />
+      <Button label="-1m" name="Remove one minute" disabled={!canShorten(timer)} onPress={act("adjust", -60)} />
       <Button label="+1m" name="Add one minute" onPress={act("adjust", 60)} />
     </>
   );

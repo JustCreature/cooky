@@ -4,11 +4,12 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { finishCooking, startCooking, useCooking, useServerNow } from "../../cooking/CookingContext";
-import { formatSeconds, type Session } from "../../cooking/timers";
+import { elapsed, formatSeconds, type Session } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Note } from "../../ui/controls";
 import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import { StepCard } from "./StepCard";
 
 type Recipe = Schemas["Recipe"];
@@ -62,6 +63,7 @@ interface HeaderProps {
 
 function Header({ recipe, session, reading, onToggle }: HeaderProps) {
   const params = { path: { id: recipe.id } };
+  const [starting, run] = useBusy();
   const remove = async () => {
     if (!window.confirm(`Delete ${recipe.title}?`)) return;
     await change("recipes", api.DELETE("/api/recipes/{id}", { params }));
@@ -85,7 +87,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
         {session ? (
           <Button label="Finish" kind="primary" onPress={() => finishCooking("completed")} />
         ) : (
-          <Button label="Start cooking" kind="primary" onPress={() => startCooking(recipe.id)} />
+          <Button label="Start cooking" kind="primary" disabled={starting} onPress={() => run(() => startCooking(recipe.id))} />
         )}
         <Button label={reading ? "Show steps" : "Full recipe"} onPress={onToggle} />
         <Button label="All recipes" onPress={() => open("cook")} />
@@ -114,7 +116,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
 }
 
 function Elapsed({ session }: { session: Session }) {
-  const seconds = Math.max(0, (useServerNow() - Date.parse(session.started_at)) / 1000);
+  const seconds = elapsed(session, useServerNow());
   return (
     <View>
       <Text style={styles.meta}>Elapsed</Text>

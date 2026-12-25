@@ -36,7 +36,7 @@ func New(cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) 
 	)
 
 	recipeRepo, cookingRepo := repo.NewRecipes(db), repo.NewCooking(db)
-	recipes := service.NewRecipes(recipeRepo, cookingRepo, hub)
+	recipes := service.NewRecipes(recipeRepo, hub)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
 
 	return &App{

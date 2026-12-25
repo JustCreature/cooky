@@ -392,7 +392,7 @@ components:
           format: int64
           type: integer
         adjust_sec:
-          description: Sum of the -1m and +1m taps
+          description: How far the -1m and +1m taps moved the end
           format: int64
           type: integer
         ends_at:

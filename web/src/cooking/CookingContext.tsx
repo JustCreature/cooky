@@ -43,7 +43,7 @@ export function controlTimer(id: number, action: Action, deltaSec?: number) {
 }
 
 export function startCooking(recipeId: number) {
-  change("cooking", api.POST("/api/cooking/start", { body: { recipe_id: recipeId } })).catch(showError);
+  return change("cooking", api.POST("/api/cooking/start", { body: { recipe_id: recipeId } }));
 }
 
 export function finishCooking(outcome: "completed" | "abandoned") {

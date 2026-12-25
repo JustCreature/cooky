@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useCooking, useServerNow } from "../cooking/CookingContext";
-import { formatSeconds, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
+import { elapsed, formatSeconds, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
 import { color } from "../theme";
 import { Icon } from "../ui/Icon";
 import { open, useRoute } from "./tabs";
@@ -16,7 +16,7 @@ function Pill({ session }: { session: Session }) {
   const now = useServerNow();
   const route = useRoute();
   const [urgent] = runningTimers(session, now);
-  const seconds = urgent ? remaining(urgent, now) : (now - Date.parse(session.started_at)) / 1000;
+  const seconds = urgent ? remaining(urgent, now) : elapsed(session, now);
   // The cooking page shows its timers itself, and the bubble would cover their buttons.
   const watching = route.tab === "cook" && route.id === session.recipe_id;
   const alert = watching ? undefined : timerAlert(session, now);

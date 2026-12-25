@@ -26,8 +26,13 @@ func timerFields(t *domain.Timer) []any {
 
 // Active returns the session in progress, or nil.
 func (r *Cooking) Active(ctx context.Context) (*domain.Session, error) {
+	return activeSession(ctx, r.db)
+}
+
+// activeSession is Active for use inside a transaction, where the answer stays true until the commit.
+func activeSession(ctx context.Context, q querier) (*domain.Session, error) {
 	var s domain.Session
-	err := r.db.QueryRowContext(ctx, `SELECT s.id, s.recipe_id, r.title, s.status, s.started_at
+	err := q.QueryRowContext(ctx, `SELECT s.id, s.recipe_id, r.title, s.status, s.started_at
 		FROM cooking_sessions s JOIN recipes r ON r.id = s.recipe_id WHERE s.status = 'active'`).
 		Scan(&s.ID, &s.RecipeID, &s.RecipeTitle, &s.Status, &s.StartedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -36,23 +41,38 @@ func (r *Cooking) Active(ctx context.Context) (*domain.Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read active session: %w", err)
 	}
-	s.Timers, err = collect(ctx, r.db, func(rows *sql.Rows) (domain.Timer, error) {
+	s.Timers, err = collect(ctx, q, func(rows *sql.Rows) (domain.Timer, error) {
 		var t domain.Timer
 		return t, rows.Scan(timerFields(&t)...)
 	}, "SELECT "+timerColumns+" FROM session_timers t WHERE t.session_id = ? ORDER BY t.step_num", s.ID)
 	return &s, err
 }
 
-// Start creates an active session with one idle timer per step.
+// Start creates an active session with one idle timer per step. It changes nothing when this
+// recipe is already active, and fails when another one is.
 func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	active, err := activeSession(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if active != nil {
+		if active.RecipeID == recipe.ID {
+			return nil
+		}
+		return fmt.Errorf("%w: finish cooking %s first", domain.ErrConflict, active.RecipeTitle)
+	}
 	var id int64
-	if err := tx.QueryRowContext(ctx, "INSERT INTO cooking_sessions (recipe_id, started_at) VALUES (?, ?) RETURNING id",
-		recipe.ID, now.UTC()).Scan(&id); err != nil {
+	err = tx.QueryRowContext(ctx, `INSERT INTO cooking_sessions (recipe_id, started_at)
+		SELECT id, ? FROM recipes WHERE id = ? RETURNING id`, now.UTC(), recipe.ID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) { // deleted since the caller read it
+		return domain.ErrNotFound
+	}
+	if err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
 	for _, step := range recipe.Steps {
@@ -106,16 +126,28 @@ func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer) error {
 	return nil
 }
 
-// Finish closes a session with its final timers. A completed session also marks its recipe as cooked.
-func (r *Cooking) Finish(ctx context.Context, s domain.Session, now time.Time) error {
+// Finish closes the active session. The callback sets its final status and timers. Reading and writing
+// happen in one transaction, so a timer changed on another screen is not overwritten.
+// A completed session also marks its recipe as cooked.
+func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) error) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	s, err := activeSession(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if s == nil {
+		return fmt.Errorf("%w: nothing is being cooked", domain.ErrNotFound)
+	}
+	if err := closeSession(s); err != nil {
+		return err
+	}
 	total := int(now.Sub(s.StartedAt) / time.Second)
-	if err := mustAffect(tx.ExecContext(ctx, `UPDATE cooking_sessions SET status = ?, finished_at = ?, actual_total_sec = ?
-		WHERE id = ? AND status = 'active'`, s.Status, now.UTC(), total, s.ID)); err != nil {
+	if err := mustAffect(tx.ExecContext(ctx, "UPDATE cooking_sessions SET status = ?, finished_at = ?, actual_total_sec = ? WHERE id = ?",
+		s.Status, now.UTC(), total, s.ID)); err != nil {
 		return err
 	}
 	for _, t := range s.Timers {
