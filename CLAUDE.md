@@ -36,6 +36,11 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- `git rebase --onto <new base> <old base> <branch>`: with the branch's own tip as old base, its commits vanish without an error.
+  Count the commits after every step.
+- Malformed input must never silently become 0. Read form numbers with `readAmount` or `parseWhole`, which report the field.
+- Dialogs of `react-native-web` lie above everything in `#root`. What must stay visible, like the toast, needs a portal into `body`.
+- systemd: `EnvironmentFile=` wins over `Environment=`, whatever the order. Fixed values go into `ExecStart=/usr/bin/env NAME=…`.
 - `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`.
 - A UI test that fails now and then: repeat it with logging (`--repeat-each`) before touching the timeout. It was a real bug.
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that
