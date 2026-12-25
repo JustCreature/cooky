@@ -9,14 +9,21 @@ export const api = createClient<paths>({ baseUrl: window.location.origin });
 
 interface Result<T> {
   data?: T;
-  error?: Schemas["ErrorModel"];
+  error?: unknown; // the API answers with an ErrorModel, but proxies and middleware send text or nothing
+  response: Response;
 }
 
 /** Returns the data of an API call, or throws an Error with a readable message. */
 export async function unwrap<T>(request: Promise<Result<T>>): Promise<T> {
-  const { data, error } = await request;
-  if (error) throw new Error(error.detail ?? error.title ?? "Something went wrong");
+  const { data, error, response } = await request;
+  if (!response.ok) throw new Error(errorText(error) || `Something went wrong (HTTP ${response.status})`);
   return data as T;
+}
+
+function errorText(error: unknown): string | undefined {
+  if (typeof error === "string") return error.trim();
+  const { detail, title } = (error ?? {}) as Partial<Schemas["ErrorModel"]>;
+  return detail ?? title;
 }
 
 /** Runs a change and refreshes everything that shows the topic, even while the live connection is down. */

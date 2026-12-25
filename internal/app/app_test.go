@@ -44,11 +44,13 @@ type remote struct {
 	down     atomic.Bool
 	weather  atomic.Int32 // number of weather requests
 	pictures atomic.Int32 // number of picture requests
+	refused  atomic.Int32 // number of requests while down
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case f.down.Load():
+		f.refused.Add(1)
 		http.Error(w, "down", http.StatusBadGateway)
 	case r.URL.Path == "/v1/forecast":
 		f.weather.Add(1)

@@ -18,6 +18,7 @@ import (
 const (
 	weatherFresh = 15 * time.Minute
 	weatherStale = 3 * time.Hour
+	photoRetry   = 10 * time.Minute
 )
 
 // Ambient provides the weather and the daily background photo. Both keep working
@@ -33,7 +34,8 @@ type Ambient struct {
 	last      domain.Weather
 	lastAt    time.Time
 
-	photoMu sync.Mutex
+	photoMu       sync.Mutex
+	photoFailedAt time.Time
 }
 
 // NewAmbient returns an Ambient service that caches photos in photoDir.
@@ -66,9 +68,12 @@ func (s *Ambient) Background(ctx context.Context) (domain.Image, error) {
 	s.photoMu.Lock()
 	defer s.photoMu.Unlock()
 	today := filepath.Join(s.photoDir, s.now().In(s.zone).Format(time.DateOnly)+".webp")
-	if _, err := os.Stat(today); err != nil {
-		if err := s.download(ctx, today); err != nil {
+	// While the internet is down, do not let every request wait for the timeout.
+	if _, err := os.Stat(today); err != nil && s.now().Sub(s.photoFailedAt) >= photoRetry {
+		// A page that is closed too early must not count as a failed download.
+		if err := s.download(context.WithoutCancel(ctx), today); err != nil {
 			slog.WarnContext(ctx, "background download failed", "err", err)
+			s.photoFailedAt = s.now()
 		}
 	}
 	files, err := s.cached()
@@ -85,7 +90,7 @@ func (s *Ambient) Background(ctx context.Context) (domain.Image, error) {
 		}
 	}
 	data, err := os.ReadFile(newest) //nolint:gosec // the path comes from our own directory listing
-	return domain.Image{ContentType: "image/webp", Data: data}, err
+	return domain.Image{ContentType: "image/webp", Data: data, Stale: newest != today}, err
 }
 
 func (s *Ambient) download(ctx context.Context, target string) error {

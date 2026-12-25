@@ -6,6 +6,7 @@ import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { clockTime, dayKey, longDate } from "../../ui/time";
 import { showError, showToast } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 
 export function CalendarCard({ events }: { events: Schemas["HomeItem"][] }) {
   const [adding, setAdding] = useState(false);
@@ -39,6 +40,7 @@ function EventForm({ onSaved }: { onSaved: () => void }) {
     const now = new Date();
     return `${dayKey(now)}T${clockTime(now)}`;
   });
+  const [busy, run] = useBusy();
   const save = async () => {
     const due = new Date(when);
     await change("home", api.POST("/api/home/items", { body: { type: "calendar", title, due_at: due.toISOString() } }));
@@ -73,10 +75,8 @@ function EventForm({ onSaved }: { onSaved: () => void }) {
           label="Save"
           name="Save event"
           kind="primary"
-          disabled={title.trim() === "" || when === ""}
-          onPress={() => {
-            save().catch(showError);
-          }}
+          disabled={busy || title.trim() === "" || when === ""}
+          onPress={() => run(save)}
         />
       </View>
     </View>

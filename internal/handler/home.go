@@ -117,6 +117,10 @@ func registerHome(api huma.API, home *service.Home, ambient *service.Ambient) {
 		if err != nil {
 			return nil, err
 		}
-		return &imageOutput{ContentType: img.ContentType, CacheControl: "private, max-age=3600", Body: img.Data}, nil
+		cache := "private, max-age=3600"
+		if img.Stale {
+			cache = "no-store" // the current photo may arrive at any time
+		}
+		return &imageOutput{ContentType: img.ContentType, CacheControl: cache, Body: img.Data}, nil
 	})
 }
