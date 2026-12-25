@@ -5,6 +5,7 @@ const port = Number(process.env.E2E_PORT ?? 18090);
 const url = `http://127.0.0.1:${port}`;
 const fakes = `http://127.0.0.1:${port + 9}`;
 const zone = "Europe/Berlin"; // browser and server must agree on what "today" is
+process.env.TZ = zone; // and so must the tests, because CI runs in UTC
 
 // One real Chrome, one worker: all tests share one server and one database.
 export default defineConfig({

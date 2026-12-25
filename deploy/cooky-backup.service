@@ -7,12 +7,14 @@ After=network-online.target
 Type=oneshot
 User=cooky
 WorkingDirectory=/opt/cooky
-Environment=DATA_DIR=/var/lib/cooky RCLONE_CONFIG=/var/lib/cooky/rclone.conf
 EnvironmentFile=/etc/cooky/env
 # Does nothing until RCLONE_REMOTE is set in /etc/cooky/env.
 ExecCondition=/bin/sh -c 'test -n "$RCLONE_REMOTE"'
-ExecStart=/opt/cooky/scripts/backup.sh
+# Set here and not with Environment=, because the file above would win over that.
+ExecStart=/usr/bin/env DATA_DIR=/var/lib/cooky RCLONE_CONFIG=/var/lib/cooky/rclone.conf /opt/cooky/scripts/backup.sh
+SyslogIdentifier=cooky-backup
 StateDirectory=cooky
+StateDirectoryMode=0750
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes

@@ -84,6 +84,29 @@ END:VEVENT
 END:VCALENDAR
 `
 
+// The movie night is shared. It is the 25th: the train arrives today, the visit lasts until tomorrow.
+const partnerCalendar = `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:2
+DTSTART;TZID=Europe/Berlin:20261204T190000
+RRULE:FREQ=WEEKLY
+SUMMARY:Movie night
+END:VEVENT
+BEGIN:VEVENT
+UID:3
+DTSTART;TZID=Europe/Berlin:20261224T220000
+DTEND;TZID=Europe/Berlin:20261225T003000
+SUMMARY:Night train
+END:VEVENT
+BEGIN:VEVENT
+UID:4
+DTSTART;TZID=Europe/Berlin:20261224T180000
+DTEND;TZID=Europe/Berlin:20261226T100000
+SUMMARY:Visit
+END:VEVENT
+END:VCALENDAR
+`
+
 func TestGoogleCalendarIsMixedIn(t *testing.T) {
 	k := start(t)
 	call[any](t, k, http.MethodPost, "/api/home/items", map[string]any{"type": "calendar", "title": "Call mum", "due_at": "2026-12-25T12:00:00Z"})
@@ -92,10 +115,14 @@ func TestGoogleCalendarIsMixedIn(t *testing.T) {
 	var got home
 	eventually(t, "the calendar", func() bool {
 		got = call[home](t, k, http.MethodGet, "/api/home", nil)
-		return titles(got.Events) == "Christmas, Call mum, Movie night"
+		return titles(got.Events) == "Visit, Christmas, Night train, Call mum, Movie night"
 	})
-	if !got.Events[0].AllDay || !got.Events[0].ReadOnly || got.Events[1].ReadOnly || got.Events[2].DueAt.Format("15:04") != "18:00" {
+	visit, christmas, train, mum, movie := got.Events[0], got.Events[1], got.Events[2], got.Events[3], got.Events[4]
+	if !visit.AllDay || !christmas.AllDay || !christmas.ReadOnly || mum.ReadOnly || mum.EndsAt != nil || movie.EndsAt != nil || movie.DueAt.Format("15:04") != "18:00" {
 		t.Errorf("events = %+v", got.Events)
+	}
+	if train.AllDay || train.EndsAt == nil || train.EndsAt.Format(time.RFC3339) != "2026-12-24T23:30:00Z" {
+		t.Errorf("event that began yesterday = %+v", train)
 	}
 }
 

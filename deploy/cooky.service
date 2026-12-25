@@ -6,9 +6,10 @@ After=network-online.target
 [Service]
 User=cooky
 WorkingDirectory=/opt/cooky
-Environment=DATA_DIR=/var/lib/cooky
 EnvironmentFile=/etc/cooky/env
-ExecStart=/opt/cooky/bin/cooky
+# Set here and not with Environment=, because the file above would win over that.
+ExecStart=/usr/bin/env DATA_DIR=/var/lib/cooky /opt/cooky/bin/cooky
+SyslogIdentifier=cooky
 Restart=always
 RestartSec=3
 

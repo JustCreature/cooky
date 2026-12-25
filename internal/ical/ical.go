@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +28,9 @@ type Client struct {
 
 // Fetch downloads and reads a calendar. Errors never contain the address, because it is secret.
 func (c *Client) Fetch(ctx context.Context, address string) (Calendar, error) {
+	if rest, ok := strings.CutPrefix(address, "webcal://"); ok { // how browsers link to calendars
+		address = "https://" + rest
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, errors.New("calendar: the address is not valid")
@@ -42,9 +47,12 @@ func (c *Client) Fetch(ctx context.Context, address string) (Calendar, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("calendar: %s", res.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxSize))
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("calendar: %w", err)
+	}
+	if len(data) > maxSize {
+		return nil, fmt.Errorf("calendar: larger than %d MB", maxSize>>20)
 	}
 	return Parse(string(data), c.Zone)
 }
@@ -76,6 +84,7 @@ type property struct {
 
 // Parse reads the events of a calendar. Events that make no sense are skipped.
 func Parse(data string, zone *time.Location) (Calendar, error) {
+	zones := zoneNames{home: zone, known: map[string]*time.Location{}}
 	if !strings.HasPrefix(strings.TrimPrefix(data, "\ufeff"), "BEGIN:VCALENDAR") {
 		return nil, errors.New("calendar: this is not an iCalendar file")
 	}
@@ -94,7 +103,7 @@ func Parse(data string, zone *time.Location) (Calendar, error) {
 			}
 		case "END":
 			if p.value == "VEVENT" {
-				if e, err := newEntry(event, zone); err != nil {
+				if e, err := newEntry(event, zones); err != nil {
 					slog.Warn("calendar event skipped", "err", err)
 				} else {
 					calendar = append(calendar, e)
@@ -130,14 +139,14 @@ func parseLine(line string) property {
 	return p
 }
 
-func newEntry(properties []property, zone *time.Location) (entry, error) {
+func newEntry(properties []property, zones zoneNames) (entry, error) {
 	var e entry
-	var rule string
+	var rule, duration string
 	var skipped []time.Time
 	var err error
 	keep := func(p property) (t time.Time) {
 		var problem error
-		if t, problem = parseTime(p, p.value, zone); problem != nil {
+		if t, problem = parseTime(p, p.value, zones); problem != nil {
 			err = problem
 		}
 		return t
@@ -154,13 +163,15 @@ func newEntry(properties []property, zone *time.Location) (entry, error) {
 			e.Start, e.AllDay = keep(p), len(p.value) == len("20261225")
 		case "DTEND":
 			e.End = keep(p)
+		case "DURATION":
+			duration = p.value
 		case "RECURRENCE-ID":
 			e.replaces = keep(p)
 		case "RRULE":
 			rule = p.value
 		case "EXDATE":
 			for value := range strings.SplitSeq(p.value, ",") {
-				t, problem := parseTime(p, value, zone)
+				t, problem := parseTime(p, value, zones)
 				if problem != nil {
 					return e, problem
 				}
@@ -176,6 +187,11 @@ func newEntry(properties []property, zone *time.Location) (entry, error) {
 	}
 	if e.Title == "" {
 		e.Title = "Busy"
+	}
+	if e.End.IsZero() && duration != "" {
+		if e.End, err = addDuration(e.Start, duration); err != nil {
+			return e, err
+		}
 	}
 	if e.End.IsZero() || e.End.Before(e.Start) {
 		e.End = e.Start
@@ -203,12 +219,25 @@ func newEntry(properties []property, zone *time.Location) (entry, error) {
 	return e, nil
 }
 
-func parseTime(p property, value string, zone *time.Location) (time.Time, error) {
-	if name := p.params["TZID"]; name != "" {
-		if named, err := time.LoadLocation(name); err == nil {
-			zone = named
-		}
+// Weeks, days, hours, minutes and seconds, like "P2W" or "P1DT2H30M".
+var durationFormat = regexp.MustCompile(`^\+?P(?:(\d{1,6})W)?(?:(\d{1,6})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,6})M)?(?:(\d{1,6})S)?)?$`)
+
+// addDuration counts days in the calendar, because a day with a clock change does not have 24 hours.
+func addDuration(start time.Time, value string) (time.Time, error) {
+	parts := durationFormat.FindStringSubmatch(value)
+	if parts == nil {
+		return start, fmt.Errorf("duration %q", value)
 	}
+	var n [5]int
+	for i := range n {
+		n[i], _ = strconv.Atoi(parts[i+1]) // a missing part is 0
+	}
+	clock := time.Duration(n[2])*time.Hour + time.Duration(n[3])*time.Minute + time.Duration(n[4])*time.Second
+	return start.AddDate(0, 0, 7*n[0]+n[1]).Add(clock), nil
+}
+
+func parseTime(p property, value string, zones zoneNames) (time.Time, error) {
+	zone := zones.find(p.params["TZID"])
 	switch {
 	case len(value) == len("20261225"):
 		return time.ParseInLocation("20060102", value, zone)

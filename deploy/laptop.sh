@@ -10,42 +10,55 @@ domain="gui/$(id -u)"
 
 stop() {
   launchctl bootout "$domain/$label" 2>/dev/null || true
-  # bootout returns before the app has closed the database
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    launchctl print "$domain/$label" >/dev/null 2>&1 || return 0
+  # bootout returns before the app has closed the database, and launchd kills an app that takes too long.
+  tries=30
+  while launchctl print "$domain/$label" >/dev/null 2>&1; do
+    tries=$((tries - 1))
+    if [ "$tries" -eq 0 ]; then
+      echo "the running copy does not stop; look at: launchctl print $domain/$label" >&2
+      return 1
+    fi
     sleep 1
   done
 }
 
+xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+
 case "${1:-}" in
 stop)
-  stop
   rm -f "$plist"
+  stop
   echo "stopped; the data stays in $root/data"
   ;;
 start)
   stop
   mkdir -p "$HOME/Library/LaunchAgents" data
   cp bin/cooky bin/cooky-service # so that "make build" does not touch the running app
+  root_xml=$(xml "$root")
+  label_xml=$(xml "$label")
   cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>$label</string>
-  <key>WorkingDirectory</key><string>$root</string>
+  <key>Label</key><string>$label_xml</string>
+  <key>WorkingDirectory</key><string>$root_xml</string>
   <key>ProgramArguments</key>
-  <array><string>$root/deploy/laptop-run.sh</string></array>
+  <array><string>$root_xml/deploy/laptop-run.sh</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$root/data/service.log</string>
-  <key>StandardErrorPath</key><string>$root/data/service.log</string>
+  <key>StandardOutPath</key><string>$root_xml/data/service.log</string>
+  <key>StandardErrorPath</key><string>$root_xml/data/service.log</string>
 </dict>
 </plist>
 PLIST
   launchctl bootstrap "$domain" "$plist"
   if [ -f .env ]; then set -a; . ./.env; set +a; fi
-  address="http://${ADDR:-127.0.0.1:8080}"
+  address="${ADDR:-127.0.0.1:8080}"
+  case "$address" in
+  :* | 0.0.0.0:* | "[::]:"*) address="127.0.0.1:${address##*:}" ;; # these mean "listen everywhere"
+  esac
+  address="http://$address"
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
     # Ask for the name, because another app may answer on a port that is in use.
@@ -56,8 +69,8 @@ PLIST
   done
   tail -n 3 data/service.log >&2
   echo "the app did not start; if the address is in use, set another port with ADDR in .env" >&2
-  stop
   rm -f "$plist"
+  stop || true
   exit 1
   ;;
 *)
