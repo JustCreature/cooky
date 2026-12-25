@@ -793,6 +793,9 @@ components:
         est_total_sec:
           format: int64
           type: integer
+        has_nutrition:
+          description: The fridge knows the calories of at least one ingredient, so a part of the dish can be logged
+          type: boolean
         id:
           format: int64
           type: integer
@@ -837,6 +840,7 @@ components:
         - is_favorite
         - servings
         - est_total_sec
+        - has_nutrition
       type: object
     RecipeDraft:
       additionalProperties: false
@@ -888,6 +892,9 @@ components:
         est_total_sec:
           format: int64
           type: integer
+        has_nutrition:
+          description: The fridge knows the calories of at least one ingredient, so a part of the dish can be logged
+          type: boolean
         id:
           format: int64
           type: integer
@@ -914,6 +921,7 @@ components:
         - is_favorite
         - servings
         - est_total_sec
+        - has_nutrition
       type: object
     ScanResult:
       additionalProperties: false

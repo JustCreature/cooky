@@ -4,9 +4,9 @@ import { StyleSheet, Text, View } from "react-native";
 import { api, change } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
-import { parseAmount } from "../../ui/numbers";
+import { parseWhole } from "../../ui/numbers";
 import { Sheet } from "../../ui/Sheet";
-import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import type { Profile } from "./stats";
 
 const goals = [
@@ -34,17 +34,24 @@ function Goals({ profile }: { profile: Profile }) {
     fat: String(profile.goals.fat),
     protein: String(profile.goals.protein),
   }));
-  const amount = (key: keyof typeof numbers) => Math.round(parseAmount(numbers[key]) ?? 0);
-  const save = () => {
-    const body = { display_name: name, goals: { kcal: amount("kcal"), carbs: amount("carbs"), fat: amount("fat"), protein: amount("protein") } };
-    change("macros", api.PUT("/api/household/{person}", { params: { path: { person: profile.person } }, body })).catch(showError);
-  };
-  const saved = name === profile.display_name && goals.every(({ key }) => amount(key) === profile.goals[key]);
+  const [busy, run] = useBusy();
+  const save = () =>
+    run(async () => {
+      const read = { kcal: 0, carbs: 0, fat: 0, protein: 0 };
+      for (const { key, label } of goals) {
+        const value = parseWhole(numbers[key]);
+        if (value === undefined) throw new Error(`${label}: enter a whole number`);
+        read[key] = value;
+      }
+      const body = { display_name: name, goals: read };
+      await change("macros", api.PUT("/api/household/{person}", { params: { path: { person: profile.person } }, body }));
+    });
+  const saved = name === profile.display_name && goals.every(({ key }) => parseWhole(numbers[key]) === profile.goals[key]);
   return (
     <View role="group" aria-label={`Goals of ${profile.display_name}`} style={styles.person}>
       <View style={styles.row}>
         <Field aria-label="Name" value={name} onChangeText={setName} />
-        <Button label={saved ? "Saved" : "Save"} name="Save goals" kind={saved ? "plain" : "primary"} disabled={saved} onPress={save} />
+        <Button label={saved ? "Saved" : "Save"} name="Save goals" kind={saved ? "plain" : "primary"} disabled={saved || busy} onPress={save} />
       </View>
       <View style={styles.row}>
         {goals.map(({ key, label }) => (

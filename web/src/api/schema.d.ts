@@ -915,6 +915,8 @@ export interface components {
         Recipe: {
             /** Format: int64 */
             est_total_sec: number;
+            /** @description The fridge knows the calories of at least one ingredient, so a part of the dish can be logged */
+            has_nutrition: boolean;
             /** Format: int64 */
             id: number;
             ingredients: components["schemas"]["Ingredient"][];
@@ -950,6 +952,8 @@ export interface components {
         RecipeSummary: {
             /** Format: int64 */
             est_total_sec: number;
+            /** @description The fridge knows the calories of at least one ingredient, so a part of the dish can be logged */
+            has_nutrition: boolean;
             /** Format: int64 */
             id: number;
             is_favorite: boolean;

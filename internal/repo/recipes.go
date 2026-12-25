@@ -10,7 +10,11 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const summaryColumns = "id, title, status, is_favorite, servings, est_total_sec, last_actual_sec"
+// The last column is true when an ingredient adds calories that the fridge knows. Same rules as nutrition() in the service.
+const summaryColumns = `id, title, status, is_favorite, servings, est_total_sec, last_actual_sec,
+	EXISTS (SELECT 1 FROM recipe_ingredients i JOIN fridge_products p ON p.id = i.product_id
+		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND p.source <> 'shopping' AND p.kcal_100g > 0
+		AND (i.unit <> 'pcs' OR p.grams_per_piece IS NOT NULL))`
 
 // Recipes stores recipes and their ingredients.
 type Recipes struct{ db *sql.DB }
@@ -19,7 +23,7 @@ type Recipes struct{ db *sql.DB }
 func NewRecipes(db *sql.DB) *Recipes { return &Recipes{db: db} }
 
 func summaryFields(r *domain.RecipeSummary) []any {
-	return []any{&r.ID, &r.Title, &r.Status, &r.IsFavorite, &r.Servings, &r.EstTotalSec, &r.LastActualSec}
+	return []any{&r.ID, &r.Title, &r.Status, &r.IsFavorite, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition}
 }
 
 // List returns all recipes, newest first.

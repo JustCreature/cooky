@@ -5,10 +5,10 @@ import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color, radius } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
-import { parseAmount } from "../../ui/numbers";
+import { parseAmount, readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
-import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import { lacksNutrition } from "../fridge/products";
 import type { Person, Profile } from "./stats";
 
@@ -43,11 +43,12 @@ export function AddFoodSheet({ date, meal: firstMeal, people, person: firstPerso
   const [meal, setMeal] = useState(firstMeal);
   const [person, setPerson] = useState(firstPerson);
   const [source, setSource] = useState<Source>("fridge");
-  const add = (food: Partial<NewEntry>) => {
-    change("macros", api.POST("/api/macros/diary", { body: { unit: "g", ...food, date, meal, person } }))
-      .then(onClose)
-      .catch(showError);
-  };
+  const [, run] = useBusy();
+  const add: OnAdd = (food) =>
+    run(async () => {
+      await change("macros", api.POST("/api/macros/diary", { body: { unit: "g", ...food(), date, meal, person } }));
+      onClose();
+    });
   return (
     <Sheet title="Add food" onClose={onClose}>
       <View style={styles.row}>
@@ -67,7 +68,8 @@ export function AddFoodSheet({ date, meal: firstMeal, people, person: firstPerso
   );
 }
 
-type OnAdd = (food: Partial<NewEntry>) => void;
+/** Takes a function, because reading the form throws a message when a number is malformed. */
+type OnAdd = (food: () => Partial<NewEntry>) => void;
 
 function FromFridge({ onAdd }: { onAdd: OnAdd }) {
   const { data } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
@@ -101,7 +103,7 @@ function FromFridge({ onAdd }: { onAdd: OnAdd }) {
             name="Save food"
             kind="primary"
             disabled={!value}
-            onPress={() => onAdd({ product_id: product.id, amount: value, unit: product.default_unit })}
+            onPress={() => onAdd(() => ({ product_id: product.id, amount: value, unit: product.default_unit }))}
           />
         </View>
       )}
@@ -110,24 +112,36 @@ function FromFridge({ onAdd }: { onAdd: OnAdd }) {
 }
 
 function FromRecipe({ onAdd }: { onAdd: OnAdd }) {
-  const { data } = useData("recipes", () => unwrap(api.GET("/api/recipes")));
+  const { data } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
   const [id, setId] = useState<number>();
   const [percent, setPercent] = useState("50");
+  const recipe = data?.find((candidate) => candidate.id === id && candidate.has_nutrition);
   const value = parseAmount(percent);
   return (
     <>
       <Chooser
         label="Search recipes"
         empty="No recipes yet"
-        options={data?.map(({ id, title, status }) => ({ id, name: title, detail: status === "cooked" ? "Cooked" : "Planned" }))}
+        options={data?.map(({ id, title, status, has_nutrition }) => ({
+          id,
+          name: title,
+          detail: !has_nutrition ? "No nutrition in the fridge yet" : status === "cooked" ? "Cooked" : "Planned",
+          disabled: !has_nutrition,
+        }))}
         selected={id}
         onSelect={setId}
       />
-      {id !== undefined && (
+      {recipe && (
         <View style={styles.row}>
           <Field aria-label="Percent of the dish" placeholder="Percent of the dish" inputMode="decimal" value={percent} onChangeText={setPercent} />
           <Text style={styles.detail}>% of the dish</Text>
-          <Button label="Add" name="Save food" kind="primary" disabled={!value || value > 100} onPress={() => onAdd({ recipe_id: id, percent: value })} />
+          <Button
+            label="Add"
+            name="Save food"
+            kind="primary"
+            disabled={!value || value > 100}
+            onPress={() => onAdd(() => ({ recipe_id: recipe.id, percent: value }))}
+          />
         </View>
       )}
     </>
@@ -144,7 +158,12 @@ const byHand = [
 function ByHand({ onAdd }: { onAdd: OnAdd }) {
   const [name, setName] = useState("");
   const [numbers, setNumbers] = useState({ kcal: "", carbs: "", fat: "", protein: "" });
-  const amount = (key: keyof typeof numbers) => parseAmount(numbers[key]) ?? 0;
+  const read = () => ({
+    kcal: readAmount(numbers.kcal, "Kcal") ?? 0,
+    carbs: readAmount(numbers.carbs, "Carbs") ?? 0,
+    fat: readAmount(numbers.fat, "Fat") ?? 0,
+    protein: readAmount(numbers.protein, "Protein") ?? 0,
+  });
   return (
     <>
       <Field aria-label="Food name" placeholder="What was it?" value={name} onChangeText={setName} />
@@ -165,8 +184,8 @@ function ByHand({ onAdd }: { onAdd: OnAdd }) {
           label="Add"
           name="Save food"
           kind="primary"
-          disabled={name.trim() === "" || amount("kcal") === 0}
-          onPress={() => onAdd({ name, macros: { kcal: amount("kcal"), carbs: amount("carbs"), fat: amount("fat"), protein: amount("protein") } })}
+          disabled={name.trim() === "" || numbers.kcal.trim() === ""}
+          onPress={() => onAdd(() => ({ name, macros: read() }))}
         />
       </View>
     </>
@@ -176,7 +195,7 @@ function ByHand({ onAdd }: { onAdd: OnAdd }) {
 interface ChooserProps {
   label: string;
   empty: string;
-  options?: { id: number; name: string; detail: string }[];
+  options?: { id: number; name: string; detail: string; disabled?: boolean }[];
   selected?: number;
   onSelect: (id: number) => void;
 }
@@ -189,14 +208,15 @@ function Chooser({ label, empty, options, selected, onSelect }: ChooserProps) {
       <Field aria-label={label} placeholder={label} value={search} onChangeText={setSearch} />
       {found?.length === 0 && <Note>{search ? "Nothing found" : empty}</Note>}
       <View role="radiogroup" aria-label="Results" style={styles.list}>
-        {found?.slice(0, maxResults).map(({ id, name, detail }) => (
+        {found?.slice(0, maxResults).map(({ id, name, detail, disabled = false }) => (
           <Pressable
             key={id}
             role="radio"
             aria-label={name}
             aria-checked={id === selected}
+            disabled={disabled}
             onPress={() => onSelect(id)}
-            style={[styles.option, id === selected && styles.selected]}
+            style={[styles.option, id === selected && styles.selected, disabled && styles.disabled]}
           >
             <Text style={styles.name}>{name}</Text>
             <Text style={styles.detail}>{detail}</Text>
@@ -224,6 +244,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
   },
   selected: { borderColor: color.accent, backgroundColor: color.accentSoft },
+  disabled: { opacity: 0.5 },
   name: { flex: 1, color: color.text, fontSize: 16 },
   detail: { color: color.muted, fontSize: 13 },
 });

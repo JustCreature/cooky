@@ -11,7 +11,7 @@ import { AddFoodSheet, type Meal } from "./AddFoodSheet";
 import { DiaryCard } from "./DiaryCard";
 import { GoalsSheet } from "./GoalsSheet";
 import { MonthCard } from "./MonthCard";
-import { addDays, addMonths, type Person } from "./stats";
+import { monthPeriod, type Person, trendPeriod } from "./stats";
 import { SummaryCard } from "./SummaryCard";
 import { TrendCard } from "./TrendCard";
 
@@ -25,13 +25,17 @@ export function MacrosScreen() {
   const [adding, setAdding] = useState<Meal>();
   const [editingGoals, setEditingGoals] = useState(false);
 
-  // One request covers the calendar and the 30 days of the trend.
-  const [from, to] = [[month, addDays(date, -29)].sort()[0] ?? month, [addDays(addMonths(month, 1), -1), date].sort()[1] ?? date];
-  const { data: people, error } = useData("macros", () => unwrap(api.GET("/api/household")));
-  const { data: totals } = useData("macros", () => unwrap(api.GET("/api/macros/totals", { params: { query: { from, to } } })), `${from} ${to}`);
-  const { data: entries } = useData("macros", () => unwrap(api.GET("/api/macros/diary", { params: { query: { date } } })), date);
+  // The calendar can show any month, while the trend and the streak belong to the chosen day.
+  const period = trendPeriod(date);
+  const household = useData("macros", () => unwrap(api.GET("/api/household")));
+  const calendar = useData("macros", () => unwrap(api.GET("/api/macros/totals", { params: { query: monthPeriod(month) } })), month);
+  const history = useData("macros", () => unwrap(api.GET("/api/macros/totals", { params: { query: period } })), period.from);
+  const diary = useData("macros", () => unwrap(api.GET("/api/macros/diary", { params: { query: { date } } })), date);
 
-  if (!people || !totals || !entries) return <Note>{error ? `Could not load the diary: ${error}` : "Loading…"}</Note>;
+  const error = household.error ?? calendar.error ?? history.error ?? diary.error;
+  const problem = error === undefined ? null : <Note>{`Could not load the diary: ${error}`}</Note>;
+  const [people, totals, past, entries] = [household.data, calendar.data, history.data, diary.data];
+  if (!people || !totals || !past || !entries) return problem ?? <Note>Loading…</Note>;
   const shown = people.filter(({ person }) => who === "both" || person === who);
   const choose = (day: string) => {
     setChosen(day === today ? undefined : day);
@@ -49,11 +53,12 @@ export function MacrosScreen() {
         />
         <Button label="Goals" onPress={() => setEditingGoals(true)} />
       </View>
+      {problem}
       <View style={[styles.columns, roomy && styles.row]}>
         <View style={[styles.column, roomy && styles.side]}>
           <MonthCard month={month} date={date} today={today} people={shown} totals={totals} onMonth={setMonth} onDate={choose} />
           {shown.map((person) => (
-            <TrendCard key={person.person} person={person} totals={totals} date={date} onDate={choose} />
+            <TrendCard key={person.person} person={person} totals={past} date={date} onDate={choose} />
           ))}
         </View>
         <View style={[styles.column, roomy && styles.fill]}>

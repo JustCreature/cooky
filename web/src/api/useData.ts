@@ -10,6 +10,7 @@ export interface Loaded<T> {
 /**
  * Loads data and reloads it when the server reports a change of the topic, when the
  * connection comes back, and when the key changes. Old data stays visible meanwhile.
+ * Data that depends on several topics names all of them, separated by spaces.
  */
 export function useData<T>(topic: string, load: () => Promise<T>, key: string | number = ""): Loaded<T> {
   const [state, setState] = useState<Loaded<T>>({});
@@ -28,7 +29,7 @@ export function useData<T>(topic: string, load: () => Promise<T>, key: string | 
     };
     void refresh();
     const stop = live.onEvent((type) => {
-      if (type === topic || type === "connected") void refresh();
+      if (topic.split(" ").includes(type) || type === "connected") void refresh();
     });
     return () => {
       latest = -1;
