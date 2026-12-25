@@ -37,9 +37,20 @@ func New(ctx context.Context, key, baseURL string, models []string, timeout time
 	return &Client{api: api, models: models, timeout: timeout}, nil
 }
 
+// Attachment is a picture or video that belongs to a question.
+type Attachment struct {
+	MIME string
+	Data []byte
+}
+
 // JSON asks for an answer that follows the JSON schema and decodes it into out.
-func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out any) error {
-	text, err := c.generate(ctx, genai.Text(prompt), &genai.GenerateContentConfig{
+func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out any, attachments ...Attachment) error {
+	parts := make([]*genai.Part, 0, len(attachments)+1)
+	for _, a := range attachments {
+		parts = append(parts, genai.NewPartFromBytes(a.Data, a.MIME))
+	}
+	parts = append(parts, genai.NewPartFromText(prompt))
+	text, err := c.generate(ctx, []*genai.Content{genai.NewContentFromParts(parts, genai.RoleUser)}, &genai.GenerateContentConfig{
 		SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
 		ResponseMIMEType:   "application/json",
 		ResponseJsonSchema: schema,

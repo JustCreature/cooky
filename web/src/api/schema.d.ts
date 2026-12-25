@@ -109,6 +109,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fridge/barcode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look up a product by the digits of its barcode */
+        post: operations["scan-barcode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fridge/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Typical nutrition values for food without a label */
+        post: operations["estimate-nutrition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fridge/products": {
         parameters: {
             query?: never;
@@ -160,6 +194,26 @@ export interface paths {
         head?: never;
         /** Set how much is left: have, low or out */
         patch: operations["set-product-stock"];
+        trace?: never;
+    };
+    "/api/fridge/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recognise a product on a photo of its barcode or nutrition table
+         * @description Returns a suggestion and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
+         */
+        post: operations["scan-photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/health": {
@@ -406,6 +460,40 @@ export interface paths {
         patch: operations["update-shopping-item"];
         trace?: never;
     };
+    "/api/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store a small copy of a picture */
+        post: operations["upload-picture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A stored picture */
+        get: operations["get-picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -439,6 +527,9 @@ export interface components {
             /** @description Location of the new snapshot on the server */
             path: string;
         };
+        BarcodeInputBody: {
+            barcode: string;
+        };
         ChatMessage: {
             /** @enum {string} */
             role: "user" | "assistant";
@@ -453,6 +544,36 @@ export interface components {
             title: string;
             /** @enum {string} */
             type: "task" | "calendar";
+        };
+        CreateProductInputBody: {
+            barcode?: string;
+            /** Format: double */
+            carbs_100g: number;
+            /** @enum {string} */
+            category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @enum {string} */
+            default_unit: "g" | "ml" | "pcs";
+            /** Format: double */
+            fat_100g: number;
+            /**
+             * Format: double
+             * @description Required when default_unit is pcs
+             */
+            grams_per_piece?: number;
+            /** @description Name of an uploaded picture */
+            image?: string;
+            /** Format: double */
+            kcal_100g: number;
+            name: string;
+            /** Format: double */
+            protein_100g: number;
+            /**
+             * @default manual
+             * @enum {string}
+             */
+            source: "manual" | "off" | "gemini";
+            /** @enum {string} */
+            stock_status: "have" | "low" | "out";
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -494,6 +615,9 @@ export interface components {
              * @example https://example.com/errors/example
              */
             type: string;
+        };
+        EstimateInputBody: {
+            name: string;
         };
         FinishInputBody: {
             /** @enum {string} */
@@ -540,6 +664,10 @@ export interface components {
             /** @enum {string} */
             unit: "g" | "ml" | "pcs" | "tbsp" | "tsp";
         };
+        PhotoInputBody: {
+            /** @description JPEG, PNG or WebP picture, base64 encoded */
+            photo: string;
+        };
         Product: {
             barcode?: string;
             /** Format: double */
@@ -557,6 +685,8 @@ export interface components {
             grams_per_piece?: number;
             /** Format: int64 */
             id: number;
+            /** @description Name of an uploaded picture */
+            image?: string;
             /** Format: double */
             kcal_100g: number;
             name: string;
@@ -584,6 +714,8 @@ export interface components {
              * @description Required when default_unit is pcs
              */
             grams_per_piece?: number;
+            /** @description Name of an uploaded picture */
+            image?: string;
             /** Format: double */
             kcal_100g: number;
             name: string;
@@ -641,6 +773,16 @@ export interface components {
             /** @enum {string} */
             status: "planned" | "cooked";
             title: string;
+        };
+        ScanResult: {
+            draft: components["schemas"]["ProductDraft"];
+            /**
+             * Format: int64
+             * @description Set when the fridge already knows this product
+             */
+            product_id?: number;
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "gemini";
         };
         Session: {
             /** Format: int64 */
@@ -740,6 +882,9 @@ export interface components {
         };
         UpdateShoppingInputBody: {
             is_bought: boolean;
+        };
+        UploadOutputBody: {
+            name: string;
         };
         Weather: {
             /** @example Cloudy */
@@ -1010,6 +1155,108 @@ export interface operations {
             };
         };
     };
+    "scan-barcode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BarcodeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "estimate-nutrition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EstimateInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResult"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-products": {
         parameters: {
             query?: never;
@@ -1048,7 +1295,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductDraft"];
+                "application/json": components["schemas"]["CreateProductInputBody"];
             };
         };
         responses: {
@@ -1248,6 +1495,57 @@ export interface operations {
             };
         };
     };
+    "scan-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanResult"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-health": {
         parameters: {
             query?: never;
@@ -1315,7 +1613,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description WebP picture */
+            /** @description The picture */
             200: {
                 headers: {
                     "Cache-Control"?: string;
@@ -2050,6 +2348,90 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "upload-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
             };
             /** @description Not Found */
             404: {

@@ -1,9 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius } from "../../theme";
 import { Button } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
-import { emojiOf, lacksNutrition, type Product, putOnList, setStock, stocks } from "./products";
+import { emojiOf, lacksNutrition, pictureUrl, type Product, putOnList, setStock, stocks } from "./products";
 
 export function ProductCard({ product, onEdit }: { product: Product; onEdit: () => void }) {
   const out = product.stock_status === "out";
@@ -11,7 +11,11 @@ export function ProductCard({ product, onEdit }: { product: Product; onEdit: () 
     <View role="group" aria-label={product.name} style={[styles.card, out && styles.out]}>
       <Pressable role="button" aria-label={`Edit ${product.name}`} onPress={onEdit} style={styles.top}>
         <View style={styles.picture}>
-          <Text style={styles.emoji}>{emojiOf(product.category)}</Text>
+          {product.image ? (
+            <Image source={{ uri: pictureUrl(product.image) }} style={StyleSheet.absoluteFill} />
+          ) : (
+            <Text style={styles.emoji}>{emojiOf(product.category)}</Text>
+          )}
         </View>
         <View style={styles.fill}>
           <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
@@ -51,6 +55,7 @@ const styles = StyleSheet.create({
   picture: {
     width: 56,
     height: 56,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: color.control,

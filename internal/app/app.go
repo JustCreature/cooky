@@ -11,6 +11,7 @@ import (
 	"github.com/JustCreature/cooky/internal/bot"
 	"github.com/JustCreature/cooky/internal/config"
 	"github.com/JustCreature/cooky/internal/events"
+	"github.com/JustCreature/cooky/internal/foodfacts"
 	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/photos"
@@ -54,7 +55,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
 	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
-	fridge := service.NewFridge(productRepo, repo.NewShopping(db), hub)
+	uploads := service.NewUploads(cfg.UploadDir())
+	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, hub)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
 
 	// Recipes can take more than half a minute when Gemini is busy.
@@ -67,6 +69,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		return nil, err
 	}
 	assistant := service.NewAssistant(ai, quick, recipes, cooking, ctx.Done())
+	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
 	var notify func(context.Context, string) error
 	var jobs []func(context.Context)
@@ -85,7 +88,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		System: system,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Hub: hub, Web: web,
+			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Hub: hub, Web: web,
 		}),
 	}, nil
 }

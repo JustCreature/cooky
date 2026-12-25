@@ -67,6 +67,15 @@ components:
       required:
         - path
       type: object
+    BarcodeInputBody:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+      required:
+        - barcode
+      type: object
     ChatMessage:
       additionalProperties: false
       properties:
@@ -102,6 +111,85 @@ components:
       required:
         - type
         - title
+      type: object
+    CreateProductInputBody:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+        carbs_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        default_unit:
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+        fat_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        grams_per_piece:
+          description: Required when default_unit is pcs
+          format: double
+          maximum: 10000
+          minimum: 0.1
+          type: number
+        image:
+          description: Name of an uploaded picture
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
+        kcal_100g:
+          format: double
+          maximum: 950
+          minimum: 0
+          type: number
+        name:
+          maxLength: 120
+          minLength: 1
+          type: string
+        protein_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        source:
+          default: manual
+          enum:
+            - manual
+            - "off"
+            - gemini
+          type: string
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+      required:
+        - name
+        - category
+        - stock_status
+        - default_unit
+        - kcal_100g
+        - protein_100g
+        - fat_100g
+        - carbs_100g
       type: object
     ErrorDetail:
       additionalProperties: false
@@ -154,6 +242,16 @@ components:
             - https://example.com/errors/example
           format: uri
           type: string
+      type: object
+    EstimateInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 120
+          minLength: 2
+          type: string
+      required:
+        - name
       type: object
     FinishInputBody:
       additionalProperties: false
@@ -270,6 +368,17 @@ components:
         - unit
         - store_category
       type: object
+    PhotoInputBody:
+      additionalProperties: false
+      properties:
+        photo:
+          contentEncoding: base64
+          description: JPEG, PNG or WebP picture, base64 encoded
+          minLength: 1
+          type: string
+      required:
+        - photo
+      type: object
     Product:
       additionalProperties: false
       properties:
@@ -311,6 +420,10 @@ components:
         id:
           format: int64
           type: integer
+        image:
+          description: Name of an uploaded picture
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
         kcal_100g:
           format: double
           maximum: 950
@@ -392,6 +505,10 @@ components:
           maximum: 10000
           minimum: 0.1
           type: number
+        image:
+          description: Name of an uploaded picture
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
         kcal_100g:
           format: double
           maximum: 950
@@ -545,6 +662,26 @@ components:
         - is_favorite
         - servings
         - est_total_sec
+      type: object
+    ScanResult:
+      additionalProperties: false
+      properties:
+        draft:
+          $ref: "#/components/schemas/ProductDraft"
+        product_id:
+          description: Set when the fridge already knows this product
+          format: int64
+          type: integer
+        source:
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - gemini
+          type: string
+      required:
+        - draft
+        - source
       type: object
     Session:
       additionalProperties: false
@@ -754,6 +891,14 @@ components:
       required:
         - is_bought
       type: object
+    UploadOutputBody:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+      required:
+        - name
+      type: object
     Weather:
       additionalProperties: false
       properties:
@@ -949,6 +1094,80 @@ paths:
       summary: Live updates (Server-Sent Events)
       tags:
         - System
+  /api/fridge/barcode:
+    post:
+      operationId: scan-barcode
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BarcodeInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanResult"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Look up a product by the digits of its barcode
+      tags:
+        - Fridge
+  /api/fridge/estimate:
+    post:
+      operationId: estimate-nutrition
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EstimateInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanResult"
+          description: OK
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Typical nutrition values for food without a label
+      tags:
+        - Fridge
   /api/fridge/products:
     get:
       operationId: list-products
@@ -976,7 +1195,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ProductDraft"
+              $ref: "#/components/schemas/CreateProductInputBody"
         required: true
       responses:
         "201":
@@ -1125,6 +1344,44 @@ paths:
       summary: "Set how much is left: have, low or out"
       tags:
         - Fridge
+  /api/fridge/scan:
+    post:
+      description: Returns a suggestion and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
+      operationId: scan-photo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhotoInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanResult"
+          description: OK
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Recognise a product on a photo of its barcode or nutrition table
+      tags:
+        - Fridge
   /api/health:
     get:
       operationId: get-health
@@ -1174,7 +1431,7 @@ paths:
                 contentMediaType: application/octet-stream
                 format: binary
                 type: string
-          description: WebP picture
+          description: The picture
           headers:
             Cache-Control:
               schema:
@@ -1735,3 +1992,74 @@ paths:
       summary: Check an item off (this restocks the fridge) or put it back
       tags:
         - Shopping
+  /api/uploads:
+    post:
+      operationId: upload-picture
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhotoInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Store a small copy of a picture
+      tags:
+        - Fridge
+  /api/uploads/{name}:
+    get:
+      operationId: get-picture
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            image/jpeg:
+              schema:
+                contentMediaType: application/octet-stream
+                format: binary
+                type: string
+          description: The picture
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: A stored picture
+      tags:
+        - Fridge

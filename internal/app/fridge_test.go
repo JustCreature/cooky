@@ -167,7 +167,7 @@ func TestRenamingAProductConnectsWhatWaitedForIt(t *testing.T) {
 // Several items are only bought at once from the chat, so this test calls the service.
 func TestBuyingTheSameNewThingTwice(t *testing.T) {
 	k := start(t)
-	fridge := service.NewFridge(repo.NewProducts(k.conn), repo.NewShopping(k.conn), k.hub)
+	fridge := service.NewFridge(repo.NewProducts(k.conn), repo.NewShopping(k.conn), service.NewUploads(t.TempDir()), k.hub)
 	for _, item := range []domain.ShoppingItem{{Name: "Eggs", Quantity: "2 pcs"}, {Name: "eggs", Quantity: "4 pcs"}, {Name: "Miso"}} {
 		if err := fridge.AddToList(t.Context(), item); err != nil {
 			t.Fatal(err)

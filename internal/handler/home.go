@@ -106,12 +106,7 @@ func registerHome(api huma.API, home *service.Home, ambient *service.Ambient) {
 	register(api, huma.Operation{
 		OperationID: "get-background", Method: http.MethodGet, Path: "/api/home/background", Tags: tags,
 		Summary: "Background photo of the day", Errors: []int{http.StatusServiceUnavailable},
-		Responses: map[string]*huma.Response{"200": {
-			Description: "WebP picture",
-			Content: map[string]*huma.MediaType{
-				"image/webp": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}},
-			},
-		}},
+		Responses: pictureResponse("image/webp"),
 	}, func(ctx context.Context, _ *struct{}) (*imageOutput, error) {
 		img, err := ambient.Background(ctx)
 		if err != nil {

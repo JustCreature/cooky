@@ -25,6 +25,8 @@ export const categories: readonly { value: Category; label: string; emoji: strin
 
 export const emojiOf = (category: Category) => categories.find(({ value }) => value === category)?.emoji ?? "🧺";
 
+export const pictureUrl = (name: string) => `/api/uploads/${name}`;
+
 /** Bought from the shopping list, and nobody has entered its nutrition yet. */
 export const lacksNutrition = (p: Product) => p.source === "shopping";
 

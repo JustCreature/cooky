@@ -29,6 +29,7 @@ export default defineConfig({
         TIMEZONE: zone,
         WEATHER_URL: fakes,
         PHOTOS_URL: fakes,
+        FOOD_FACTS_URL: fakes,
         GEMINI_URL: fakes,
         GEMINI_API_KEY: "test",
       },

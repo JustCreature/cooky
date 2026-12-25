@@ -12,13 +12,32 @@ const recipe = {
   steps: [{ title: "Simmer broth", text: "Simmer gently.", est_timer_sec: 300 }],
 };
 
-/** Returns a recipe when JSON is requested, and otherwise repeats the last question. */
+const estimate = {
+  found: true,
+  name: "Lemon",
+  barcode: "",
+  category: "produce",
+  default_unit: "pcs",
+  kcal_100g: 29,
+  protein_100g: 1.1,
+  fat_100g: 0.3,
+  carbs_100g: 9.3,
+  grams_per_piece: 85,
+};
+
+/** Picks the answer that fits the requested JSON schema. */
+function structured(schema) {
+  if (schema.properties.found) return estimate;
+  return recipe;
+}
+
+/** Returns structured data when JSON is requested, and otherwise repeats the last question. */
 async function answerAsGemini(req, res) {
   let raw = "";
   for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw);
   const question = body.contents.at(-1).parts[0].text;
-  const text = body.generationConfig?.responseMimeType ? JSON.stringify(recipe) : `You asked: ${question}`;
+  const text = body.generationConfig?.responseMimeType ? JSON.stringify(structured(body.generationConfig.responseJsonSchema)) : `You asked: ${question}`;
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] } }] }));
 }
@@ -32,6 +51,9 @@ createServer((req, res) => {
   } else if (pathname.startsWith("/seed/")) {
     res.setHeader("Content-Type", "image/webp");
     res.end(pixel);
+  } else if (pathname === "/api/v2/product/4012345678901.json") {
+    const nutriments = { "energy-kcal_100g": 198, proteins_100g: 12, fat_100g: 6, carbohydrates_100g: 26 };
+    res.end(JSON.stringify({ status: 1, product: { product_name: "Miso paste", nutriments } }));
   } else if (pathname.startsWith("/v1/models/")) {
     answerAsGemini(req, res);
   } else {

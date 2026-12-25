@@ -24,6 +24,7 @@ type Config struct {
 	PhotosURL   string
 	GeminiURL   string
 	TelegramURL string
+	FactsURL    string // Open Food Facts
 
 	GeminiKey        string
 	GeminiModels     []string // write recipes and answer questions, tried in order
@@ -55,6 +56,7 @@ func Load() (Config, error) {
 		GeminiKey:        env("GEMINI_API_KEY", ""),
 		GeminiModels:     parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
 		GeminiFastModels: parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
+		FactsURL:         env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
 		TelegramURL:      env("TELEGRAM_URL", "https://api.telegram.org"),
 		TelegramToken:    env("TELEGRAM_BOT_TOKEN", ""),
 		TelegramUserIDs:  users,
@@ -69,6 +71,9 @@ func (c Config) BackupDir() string { return filepath.Join(c.DataDir, "backups") 
 
 // BackgroundDir is where daily background photos are cached.
 func (c Config) BackgroundDir() string { return filepath.Join(c.DataDir, "backgrounds") }
+
+// UploadDir is where product and recipe pictures are stored.
+func (c Config) UploadDir() string { return filepath.Join(c.DataDir, "uploads") }
 
 // parseList reads a comma-separated list. Spaces around entries and empty entries are ignored.
 func parseList(list string) []string {
