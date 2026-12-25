@@ -27,7 +27,7 @@ type redirectOutput struct {
 type callbackInput struct {
 	State string `query:"state"`
 	Code  string `query:"code"`
-	Error string `query:"error" doc:"Set when the person refused"`
+	Error string `query:"error" doc:"Set instead of the code: access_denied when the person refused"`
 }
 
 type commandInput struct {
@@ -68,11 +68,11 @@ func registerMusic(api huma.API, svc *service.Music) {
 	register(api, huma.Operation{
 		OperationID: "finish-music-login", Method: http.MethodGet, Path: "/api/music/callback", Tags: tags,
 		Summary: "Spotify returns here after the sign-in", DefaultStatus: http.StatusFound,
+		Description: "The browser opens this address itself, so it always leads back to the app: to `/`, or to `/?music=failed` when the sign-in failed.",
 	}, func(ctx context.Context, in *callbackInput) (*redirectOutput, error) {
-		if in.Error != "" {
-			slog.WarnContext(ctx, "spotify sign-in refused")
-		} else if err := svc.FinishLogin(ctx, in.State, in.Code); err != nil {
-			return nil, err
+		if err := svc.FinishLogin(ctx, in.State, in.Code, in.Error); err != nil {
+			slog.WarnContext(ctx, "spotify sign-in failed", "err", err, "reason", in.Error)
+			return &redirectOutput{Status: http.StatusFound, Location: "/?music=failed"}, nil
 		}
 		return &redirectOutput{Status: http.StatusFound, Location: "/"}, nil
 	})

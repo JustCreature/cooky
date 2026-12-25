@@ -29,7 +29,7 @@ type spotifyFake struct {
 	speaker   string
 	volume    int
 	track     int
-	polls     int
+	requests  int
 }
 
 func (f *spotifyFake) set(change func(*spotifyFake)) {
@@ -67,8 +67,9 @@ func (f *spotifyFake) player(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	f.requests++
 	if f.limited {
-		w.Header().Set("Retry-After", "60")
+		w.Header().Set("Retry-After", "20")
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}
@@ -83,7 +84,6 @@ func (f *spotifyFake) player(w http.ResponseWriter, r *http.Request) {
 	}
 	switch command {
 	case "GET ":
-		f.polls++
 		if f.idle {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -180,8 +180,8 @@ func TestSpotifySignInAndControls(t *testing.T) {
 	if m.Artist != "Nina, Simone" || m.Artwork != "https://i.example/300.jpg" || m.Speaker.Name != "Kitchen tv" || m.Speaker.Volume != 40 || m.Playing {
 		t.Errorf("music = %+v", m)
 	}
-	if code, _ := k.location(t, "/api/music/callback?code=good&state="+state); code != 422 {
-		t.Errorf("using a sign-in twice = %d, want 422", code)
+	if code, to := k.location(t, "/api/music/callback?code=good&state="+state); code != http.StatusFound || to.String() != "/?music=failed" {
+		t.Errorf("using a sign-in twice = %d %s", code, to)
 	}
 
 	call[any](t, k, http.MethodPost, "/api/music/control/play", nil)
@@ -248,7 +248,82 @@ func TestSpotifyProblems(t *testing.T) {
 	if !k.music(t).Connected {
 		t.Error("a temporary problem must not end the sign-in")
 	}
-	if code, _ := k.location(t, "/api/music/callback?code=bad&state=made-up"); code != 422 {
-		t.Errorf("made-up sign-in = %d, want 422", code)
+}
+
+func TestSpotifyLimitIsKept(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.connectMusic(t)
+	eventually(t, "the current track", func() bool { return k.music(t).Title == "Track 1" })
+	requests := 0
+	k.remote.spotify.set(func(f *spotifyFake) { f.limited, requests = true, f.requests })
+	play := func() (int, string) {
+		code, body := k.send(t, http.MethodPost, "/api/music/control/play", nil)
+		return code, string(body)
 	}
+	play() // Spotify asks for a break of 20 seconds
+	k.clock.Advance(19500 * time.Millisecond)
+	for range 3 {
+		if code, body := play(); code != 503 || !strings.Contains(body, "wait 1s") {
+			t.Errorf("tap during the break = %d %s", code, body)
+		}
+	}
+	k.remote.spotify.set(func(f *spotifyFake) {
+		if f.limited = false; f.requests != requests+1 {
+			t.Errorf("%d requests during the break, want none", f.requests-requests-1)
+		}
+	})
+	k.clock.Advance(time.Second)
+	if code, body := play(); code != 204 {
+		t.Errorf("after the break = %d %s", code, body)
+	}
+}
+
+func TestSpotifySignInFails(t *testing.T) {
+	k := start(t)
+	_, stop := k.hub.Subscribe()
+	defer stop()
+	challenge := ""
+	login := func() string {
+		_, page := k.location(t, "/api/music/login")
+		challenge = page.Query().Get("code_challenge")
+		k.remote.spotify.set(func(f *spotifyFake) { f.challenge = challenge })
+		return page.Query().Get("state")
+	}
+	expect := func(what, query, want string) {
+		t.Helper()
+		if code, to := k.location(t, "/api/music/callback?"+query); code != http.StatusFound || to.String() != want {
+			t.Errorf("%s = %d %s, want %s", what, code, to, want)
+		}
+	}
+	const failed = "/?music=failed"
+	expect("made-up sign-in", "code=good&state=made-up", failed)
+	expect("wrong code", "code=bad&state="+login(), failed)
+
+	state := login()
+	expect("no code", "state="+state, failed)
+	expect("no code, second try", "code=good&state="+state, failed)
+	state = login()
+	expect("cancelled", "error=access_denied&state="+state, "/")
+	expect("cancelled, second try", "code=good&state="+state, failed)
+	expect("problem at Spotify", "error=server_error&state="+login(), failed)
+
+	state = login()
+	k.clock.Advance(11 * time.Minute)
+	expect("too late", "code=good&state="+state, failed)
+	if k.music(t).Connected {
+		t.Error("connected without a sign-in")
+	}
+
+	oldest := login()
+	k.clock.Advance(time.Second)
+	kept := login()
+	keptChallenge := challenge
+	for range 15 {
+		k.clock.Advance(time.Second)
+		login()
+	}
+	k.remote.spotify.set(func(f *spotifyFake) { f.challenge = keptChallenge })
+	expect("one of too many sign-ins", "code=good&state="+oldest, failed)
+	expect("the oldest that is kept", "code=good&state="+kept, "/")
 }

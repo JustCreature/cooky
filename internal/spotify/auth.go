@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 const (
 	scopes       = "user-read-playback-state user-modify-playback-state"
 	loginTime    = 10 * time.Minute
+	maxLogins    = 16 // unfinished sign-ins; more are not from people
 	expiryMargin = time.Minute
 )
 
@@ -51,6 +54,11 @@ func (c *Client) LoginURL() string {
 			delete(c.logins, key)
 		}
 	}
+	if len(c.logins) >= maxLogins {
+		delete(c.logins, slices.MinFunc(slices.Collect(maps.Keys(c.logins)), func(a, b string) int {
+			return c.logins[a].expires.Compare(c.logins[b].expires)
+		}))
+	}
 	c.logins[state] = login{verifier, c.Now().Add(loginTime)}
 	c.mu.Unlock()
 
@@ -70,9 +78,19 @@ func (c *Client) FinishLogin(ctx context.Context, state, code string) error {
 	if !ok || c.Now().After(l.expires) {
 		return fmt.Errorf("%w: this sign-in is too old, please start again", domain.ErrInvalid)
 	}
+	if code == "" {
+		return fmt.Errorf("%w: Spotify sent no code", domain.ErrInvalid)
+	}
 	return c.exchange(ctx, url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.RedirectURL}, "code_verifier": {l.verifier},
 	})
+}
+
+// CancelLogin forgets a sign-in that the person refused.
+func (c *Client) CancelLogin(state string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.logins, state)
 }
 
 // SignedIn tells whether there is a stored sign-in.

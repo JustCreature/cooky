@@ -69,8 +69,12 @@ func (s *Music) LoginURL() (string, error) {
 	return s.spotify.LoginURL(), nil
 }
 
-// FinishLogin completes the sign-in.
-func (s *Music) FinishLogin(ctx context.Context, state, code string) error {
+// FinishLogin completes the sign-in. The refusal is why Spotify sent no code; a person who cancels is not an error.
+func (s *Music) FinishLogin(ctx context.Context, state, code, refusal string) error {
+	if refusal == "access_denied" {
+		s.spotify.CancelLogin(state)
+		return nil
+	}
 	if err := s.spotify.FinishLogin(ctx, state, code); err != nil {
 		return err
 	}
@@ -156,7 +160,6 @@ func (s *Music) refreshSoon() {
 func (s *Music) Run(ctx context.Context) {
 	var next time.Time // when Spotify may be asked again
 	for {
-		wait := pollScreens
 		if s.hub.Watched() && s.State().Connected && !time.Now().Before(next) {
 			next = time.Now().Add(s.refresh(ctx))
 		}
@@ -164,17 +167,13 @@ func (s *Music) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.wake:
-			wait = settle
-			if until := time.Until(next); until > pollIdle {
-				continue // Spotify asked for a longer break
-			}
 			next = time.Time{}
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(wait):
+			case <-time.After(settle):
 			}
-		case <-time.After(wait):
+		case <-time.After(pollScreens):
 		}
 	}
 }
@@ -186,7 +185,7 @@ func (s *Music) refresh(ctx context.Context) time.Duration {
 		var limit *spotify.LimitError
 		if errors.As(err, &limit) {
 			slog.WarnContext(ctx, "spotify limit reached", "wait", limit.Wait)
-			return max(limit.Wait, pollIdle+time.Second)
+			return max(limit.Wait, pollIdle)
 		}
 		if ctx.Err() == nil {
 			slog.WarnContext(ctx, "spotify playback failed", "err", err)

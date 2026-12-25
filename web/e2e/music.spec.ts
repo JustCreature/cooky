@@ -27,3 +27,12 @@ test("connects Spotify and controls the music", async ({ page }) => {
   await page.getByRole("button", { name: "Disconnect Spotify" }).click();
   await expect(page.getByRole("button", { name: "Connect Spotify" })).toBeVisible();
 });
+
+test("explains a failed sign-in once", async ({ page }) => {
+  await page.goto("/api/music/callback?code=good&state=made-up");
+  await expect(page.getByRole("alert")).toContainText("sign-in did not work");
+  await expect(page).toHaveURL("/");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Connect Spotify" })).toBeVisible();
+  await expect(page.getByRole("alert")).toBeHidden();
+});

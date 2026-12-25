@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { type DimensionValue, ScrollView, StyleSheet, View } from "react-native";
 
 import { useLiveConnection } from "./api/useLive";
@@ -9,6 +10,7 @@ import { MacrosScreen } from "./screens/macros/MacrosScreen";
 import { MediaScreen } from "./screens/media/MediaScreen";
 import { Background } from "./shell/Background";
 import { BottomNav } from "./shell/BottomNav";
+import { reportFailedSignIn } from "./shell/signIn";
 import { type TabId, useRoute } from "./shell/tabs";
 import { TopBar } from "./shell/TopBar";
 import { color } from "./theme";
@@ -16,6 +18,7 @@ import { Toast } from "./ui/toast";
 
 export function App() {
   useLiveConnection();
+  useEffect(reportFailedSignIn, []);
   const { tab, id } = useRoute();
   return (
     <CookingProvider>

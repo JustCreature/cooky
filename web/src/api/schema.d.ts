@@ -556,7 +556,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Spotify returns here after the sign-in */
+        /**
+         * Spotify returns here after the sign-in
+         * @description The browser opens this address itself, so it always leads back to the app: to `/`, or to `/?music=failed` when the sign-in failed.
+         */
         get: operations["finish-music-login"];
         put?: never;
         post?: never;
@@ -3058,7 +3061,7 @@ export interface operations {
             query?: {
                 state?: string;
                 code?: string;
-                /** @description Set when the person refused */
+                /** @description Set instead of the code: access_denied when the person refused */
                 error?: string;
             };
             header?: never;
