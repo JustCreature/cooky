@@ -1577,6 +1577,38 @@ components:
         - fat
         - carbs
       type: object
+    VoiceInputBody:
+      additionalProperties: false
+      properties:
+        audio:
+          contentEncoding: base64
+          description: WAV recording, base64 encoded; used when there is no text
+          type: string
+        text:
+          examples:
+            - stop the timer
+          maxLength: 1000
+          type: string
+      type: object
+    VoiceReply:
+      additionalProperties: false
+      properties:
+        heard:
+          description: What was understood
+          type: string
+        language:
+          description: Language of the text
+          examples:
+            - en
+          type: string
+        text:
+          description: To be read aloud
+          type: string
+      required:
+        - heard
+        - text
+        - language
+      type: object
     VolumeInputBody:
       additionalProperties: false
       properties:
@@ -3886,3 +3918,41 @@ paths:
       summary: A stored picture
       tags:
         - Fridge
+  /api/voice:
+    post:
+      description: Controls timers and steps, updates the shopping list and tasks, and answers questions. Simple timer commands work without Gemini.
+      operationId: say
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceReply"
+          description: OK
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Do what someone said, and answer
+      tags:
+        - Voice

@@ -20,3 +20,5 @@ export const radius = { control: 10, card: 14 } as const;
 export const compactWidth = 780;
 /** Below this width, the volume slider is hidden (PRD section 3). */
 export const narrowWidth = 720;
+/** Below this width, only what matters most fits into the top bar. */
+export const phoneWidth = 480;

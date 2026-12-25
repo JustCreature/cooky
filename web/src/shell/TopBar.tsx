@@ -4,17 +4,20 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { api, change, type Schemas, unwrap } from "../api/client";
 import { useData } from "../api/useData";
 import { useConnected } from "../api/useLive";
-import { color, narrowWidth, radius } from "../theme";
+import { color, narrowWidth, phoneWidth, radius } from "../theme";
 import { Button } from "../ui/controls";
 import { Icon, type IconName } from "../ui/Icon";
 import { showError } from "../ui/toast";
+import { VoiceControl } from "../voice/VoiceControl";
 import { SpeakerSheet } from "./SpeakerSheet";
 
 type Command = "play" | "pause" | "next" | "previous";
 
 /** Music strip. The server asks Spotify what plays; every screen only shows the answer. */
 export function TopBar() {
-  const narrow = useWindowDimensions().width < narrowWidth;
+  const { width } = useWindowDimensions();
+  const narrow = width < narrowWidth;
+  const phone = width < phoneWidth;
   const live = useConnected();
   const [choosing, setChoosing] = useState(false);
   const { data: music } = useData("music", () => unwrap(api.GET("/api/music")));
@@ -36,10 +39,10 @@ export function TopBar() {
         <Text numberOfLines={1} style={styles.subtitle}>{music ? describe(music) : ""}</Text>
       </View>
       {music?.configured && !connected ? (
-        <Button label="Connect Spotify" onPress={() => window.location.assign("/api/music/login")} />
+        <Button label={phone ? "Connect" : "Connect Spotify"} name="Connect Spotify" onPress={() => window.location.assign("/api/music/login")} />
       ) : (
         <>
-          <Control icon="previous" label="Previous track" disabled={!connected} onPress={control("previous")} />
+          {!phone && <Control icon="previous" label="Previous track" disabled={!connected} onPress={control("previous")} />}
           <Control
             icon={music?.playing ? "pause" : "play"}
             label={music?.playing ? "Pause" : "Play"}
@@ -48,12 +51,13 @@ export function TopBar() {
           />
           <Control icon="next" label="Next track" disabled={!connected} onPress={control("next")} />
           {!narrow && <Volume value={music?.speaker.volume ?? 0} disabled={!connected || !music?.speaker.has_volume} />}
-          <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setChoosing(true)} />
+          {!phone && <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setChoosing(true)} />}
         </>
       )}
-      <View role="status" style={styles.status}>
+      <VoiceControl />
+      <View role="status" aria-label={live ? "Live" : "Offline"} style={[styles.status, phone && styles.dotOnly]}>
         <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
-        <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>
+        {!phone && <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>}
       </View>
       {choosing && <SpeakerSheet onClose={() => setChoosing(false)} />}
     </View>
@@ -153,5 +157,6 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   volume: { flexDirection: "row", alignItems: "center", gap: 8, width: 130 },
   status: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 62 },
+  dotOnly: { minWidth: 0 },
   dot: { width: 8, height: 8, borderRadius: 4 },
 });

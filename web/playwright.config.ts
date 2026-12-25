@@ -21,6 +21,8 @@ export default defineConfig({
     viewport: { width: 1024, height: 768 },
     timezoneId: zone,
     trace: "retain-on-failure",
+    permissions: ["microphone"],
+    launchOptions: { args: ["--use-fake-device-for-media-stream"] },
   },
   webServer: [
     { command: "node e2e/fakes.mjs", url: `${fakes}/health`, env: { PORT: String(port + 9) } },
