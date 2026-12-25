@@ -1,6 +1,10 @@
 package ical
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +68,93 @@ SUMMARY:Broken
 END:VEVENT
 END:VCALENDAR
 `
+
+const outlook = `BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:call
+DTSTART;TZID="Eastern Standard Time":20261225T120000
+DURATION:PT1H30M
+SUMMARY:Call
+END:VEVENT
+BEGIN:VEVENT
+UID:trip
+DURATION:P3D
+DTSTART;VALUE=DATE:20261224
+SUMMARY:Trip
+END:VEVENT
+BEGIN:VEVENT
+UID:clocks
+DTSTART;TZID=W. Europe Standard Time:20270327T120000
+DURATION:P1D
+SUMMARY:Clocks change
+END:VEVENT
+BEGIN:VEVENT
+UID:course
+DTSTART:20260601T080000Z
+DURATION:P1W
+SUMMARY:Course
+END:VEVENT
+BEGIN:VEVENT
+UID:unknown
+DTSTART;TZID=Customized Time Zone:20261225T100000
+SUMMARY:Unknown zone
+END:VEVENT
+BEGIN:VEVENT
+UID:odd
+DTSTART:20261225T080000Z
+DURATION:soon
+SUMMARY:Odd
+END:VEVENT
+END:VCALENDAR
+`
+
+func TestOutlookEvents(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calendar, err := Parse(outlook, berlin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range calendar {
+		got = append(got, e.Title+" "+e.Start.In(berlin).Format("Jan 2 15:04")+" - "+e.End.In(berlin).Format("Jan 2 15:04"))
+	}
+	want := []string{
+		"Call Dec 25 18:00 - Dec 25 19:30",
+		"Trip Dec 24 00:00 - Dec 27 00:00",
+		"Clocks change Mar 27 12:00 - Mar 28 12:00",
+		"Course Jun 1 10:00 - Jun 8 10:00",
+		"Unknown zone Dec 25 10:00 - Dec 25 10:00",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+	for name, zone := range windowsZones {
+		if _, err := time.LoadLocation(zone); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestFetch(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, export)
+		if r.URL.Path == "/huge.ics" {
+			_, _ = w.Write(make([]byte, maxSize))
+		}
+	}))
+	defer srv.Close()
+	client := Client{HTTP: srv.Client(), Zone: time.UTC}
+	address := strings.Replace(srv.URL, "https://", "webcal://", 1)
+	if calendar, err := client.Fetch(t.Context(), address+"/basic.ics"); err != nil || len(calendar) != 7 {
+		t.Errorf("%d events, err %v; want 7", len(calendar), err)
+	}
+	if calendar, err := client.Fetch(t.Context(), address+"/huge.ics"); err == nil {
+		t.Errorf("half of a calendar was accepted, with %d events", len(calendar))
+	}
+}
 
 func TestBetween(t *testing.T) {
 	berlin, err := time.LoadLocation("Europe/Berlin")

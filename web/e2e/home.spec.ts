@@ -51,3 +51,16 @@ test("adds a calendar event for today", async ({ page }) => {
   await expect(page.getByText("19:30")).toBeVisible();
   await page.getByRole("button", { name: "Delete Ramen night" }).click();
 });
+
+test("shows when an event from yesterday ends", async ({ page }) => {
+  const end = new Date();
+  end.setHours(0, 30, 0, 0);
+  const begin = new Date(end.getTime() - 3 * 3_600_000);
+  const train = { id: 0, type: "calendar", title: "Night train", is_completed: false, read_only: true };
+  await page.route("**/api/home", (route) =>
+    route.fulfill({ json: { events: [{ ...train, due_at: begin.toISOString(), ends_at: end.toISOString() }], tasks: [] } }),
+  );
+  await page.goto("/");
+  await expect(page.getByText("Night train")).toBeVisible();
+  await expect(page.getByText("until 00:30")).toBeVisible();
+});

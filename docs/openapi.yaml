@@ -313,6 +313,10 @@ components:
           description: Always set for calendar events
           format: date-time
           type: string
+        ends_at:
+          description: Only for an event that began before today and ends today
+          format: date-time
+          type: string
         id:
           format: int64
           type: integer

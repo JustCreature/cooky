@@ -29,18 +29,31 @@ func NewCalendars(client *ical.Client, addresses []string, hub *events.Hub) *Cal
 	return &Calendars{client: client, addresses: addresses, hub: hub, latest: map[string]ical.Calendar{}}
 }
 
-// Between returns the events in [from, to).
+// Between returns the events in [from, to). One that is in several calendars, like a shared invitation, comes once.
 func (s *Calendars) Between(from, to time.Time) []domain.HomeItem {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var items []domain.HomeItem
+	type look struct { // what the screen shows of an event
+		title string
+		start int64
+	}
+	shown := map[look]bool{}
 	for _, address := range s.addresses {
 		for _, e := range s.latest[address].Between(from, to) {
-			start := e.Start.UTC()
-			items = append(items, domain.HomeItem{
-				Type: domain.ItemCalendar, Title: e.Title, DueAt: &start, ReadOnly: true,
-				AllDay: e.AllDay || e.Start.Before(from), // it also fills the morning when it began yesterday
-			})
+			if shown[look{e.Title, e.Start.Unix()}] {
+				continue
+			}
+			shown[look{e.Title, e.Start.Unix()}] = true
+			start, end := e.Start.UTC(), e.End.UTC()
+			item := domain.HomeItem{Type: domain.ItemCalendar, Title: e.Title, DueAt: &start, ReadOnly: true}
+			switch {
+			case e.AllDay, !e.Start.After(from) && !e.End.Before(to):
+				item.AllDay = true
+			case e.Start.Before(from):
+				item.EndsAt = &end // its start says nothing about today
+			}
+			items = append(items, item)
 		}
 	}
 	return items

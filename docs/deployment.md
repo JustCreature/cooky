@@ -21,8 +21,8 @@ Reels need `yt-dlp`: `brew install yt-dlp`. Instagram changes often, so upgrade 
 You need a Pi 4 or 5 with the 64-bit Raspberry Pi OS and SSH access.
 
 1. **Install:** `make deploy-pi PI=pi@raspberrypi.local`. Run the same command for every update.
-2. **Settings:** on the Pi, `sudo nano /etc/cooky/env`. Copy the values from your `.env`, but leave out `DATA_DIR`.
-   Write values without quotes or spaces.
+2. **Settings:** on the Pi, `sudo nano /etc/cooky/env`. Copy the values from your `.env`. `DATA_DIR` has no effect there:
+   the data is always in `/var/lib/cooky`. Write values without quotes or spaces.
 3. **Move the data.** Stop both sides first, so that no change is lost:
 
    ```bash

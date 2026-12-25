@@ -74,6 +74,8 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		foodFacts(w, r)
 	case r.URL.Path == "/secret/basic.ics" && f.calendar.Load():
 		_, _ = io.WriteString(w, googleCalendar)
+	case r.URL.Path == "/partner/basic.ics" && f.calendar.Load():
+		_, _ = io.WriteString(w, partnerCalendar)
 	case r.URL.Path == "/api/token":
 		f.spotify.signIn(w, r)
 	case strings.HasPrefix(r.URL.Path, "/v1/me/player"):
@@ -122,7 +124,7 @@ func startAlone(t *testing.T) kitchen {
 	cfg.YouTubeURL, cfg.YTImageURL, cfg.YTDLP = external.URL, external.URL, fakeYTDLP(t)
 	cfg.SpotifyAccountsURL, cfg.SpotifyURL, cfg.SpotifyClientID = external.URL, external.URL, "client"
 	cfg.PublicURL = "https://kitchen.example"
-	cfg.CalendarURLs = []string{external.URL + "/secret/basic.ics", external.URL + "/missing.ics"}
+	cfg.CalendarURLs = []string{external.URL + "/secret/basic.ics", external.URL + "/missing.ics", external.URL + "/partner/basic.ics"}
 	cfg.GeminiFastModels = []string{"fast"}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())

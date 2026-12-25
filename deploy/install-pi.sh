@@ -7,7 +7,7 @@ install -d /opt/cooky/bin /opt/cooky/scripts
 install -d -m 0750 -o cooky -g cooky /var/lib/cooky
 install -d -m 0700 /etc/cooky
 if [ ! -f /etc/cooky/env ]; then
-  # systemd sets DATA_DIR; an empty value here would win over it
+  # cooky.service sets DATA_DIR itself
   sed '/^DATA_DIR=/d' env.example > /etc/cooky/env
   chmod 600 /etc/cooky/env
 fi

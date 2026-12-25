@@ -19,7 +19,7 @@ export function CalendarCard({ events }: { events: Schemas["HomeItem"][] }) {
       {events.length === 0 && <Note>Nothing planned today</Note>}
       {events.map((event) => (
         <View key={`${event.id} ${event.due_at} ${event.title}`} style={styles.row}>
-          <Text style={styles.time}>{event.all_day ? "All day" : event.due_at && clockTime(new Date(event.due_at))}</Text>
+          <Text style={styles.time}>{timeText(event)}</Text>
           <Text style={styles.title}>{event.title}</Text>
           {!event.read_only && (
             <Button
@@ -34,6 +34,12 @@ export function CalendarCard({ events }: { events: Schemas["HomeItem"][] }) {
       ))}
     </Card>
   );
+}
+
+function timeText({ all_day, due_at, ends_at }: Schemas["HomeItem"]): string {
+  if (all_day) return "All day";
+  if (ends_at) return `until ${clockTime(new Date(ends_at))}`; // began before today
+  return due_at ? clockTime(new Date(due_at)) : "";
 }
 
 function EventForm({ onSaved }: { onSaved: () => void }) {

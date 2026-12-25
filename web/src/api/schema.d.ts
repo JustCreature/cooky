@@ -1052,6 +1052,11 @@ export interface components {
              * @description Always set for calendar events
              */
             due_at?: string;
+            /**
+             * Format: date-time
+             * @description Only for an event that began before today and ends today
+             */
+            ends_at?: string;
             /** Format: int64 */
             id: number;
             is_completed: boolean;
