@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -19,6 +20,7 @@ type geminiFake struct {
 	broken map[string]int // model name to HTTP status
 	asked  string
 	models []string
+	gate   chan struct{} // when set, answers wait until it is closed
 }
 
 func (g *geminiFake) set(answer string, broken map[string]int) {
@@ -28,6 +30,9 @@ func (g *geminiFake) set(answer string, broken map[string]int) {
 }
 
 func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if g.gate != nil {
+		<-g.gate
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	model, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/models/"), ":")
@@ -97,6 +102,7 @@ func TestUnusableAnswersCreateNothing(t *testing.T) {
 		"not JSON": "Sure! Here is a recipe",
 		"no steps": `{"title":"Air","servings":2,"steps":[],"ingredients":[]}`,
 		"bad unit": `{"title":"Soup","servings":2,"steps":[{"title":"Cook"}],"ingredients":[{"name":"Stock","amount":2,"unit":"cups"}]}`,
+		"nameless": `{"title":"Soup","servings":2,"steps":[{"title":"Cook"},{"title":" ","text":"Season."}],"ingredients":[]}`,
 	} {
 		k.remote.gemini.set(answer, nil)
 		if code, body := k.send(t, http.MethodPost, "/api/recipes/generate", wish); code < 400 {
@@ -105,6 +111,26 @@ func TestUnusableAnswersCreateNothing(t *testing.T) {
 	}
 	if list := call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil); len(list) != 0 {
 		t.Errorf("recipes = %+v, want none", list)
+	}
+}
+
+func TestNamesFromGeminiAreCleaned(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(`{"title":"Soup","servings":2,"steps":[{"title":" Cook "}],"ingredients":[
+		{"name":" Stock ","amount":500,"unit":"ml"},{"name":" ","amount":0,"unit":""}]}`, nil)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes/generate", wish)
+	if recipe.Steps[0].Title != "Cook" || len(recipe.Ingredients) != 1 || recipe.Ingredients[0].Name != "Stock" {
+		t.Errorf("recipe = %+v", recipe)
+	}
+}
+
+func TestStoppingTheServerEndsRecipesInProgress(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.gate = make(chan struct{})
+	defer close(k.remote.gemini.gate)
+	time.AfterFunc(100*time.Millisecond, k.stop)
+	if code, body := k.send(t, http.MethodPost, "/api/recipes/generate", wish); code != 500 {
+		t.Errorf("got %d %s, want 500", code, body)
 	}
 }
 

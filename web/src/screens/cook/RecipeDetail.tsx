@@ -7,6 +7,7 @@ import { finishCooking, startCooking, useCooking, useServerNow } from "../../coo
 import { elapsed, formatSeconds, type Session } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color } from "../../theme";
+import { copyText } from "../../ui/clipboard";
 import { Button, Card, CardHeader, Note } from "../../ui/controls";
 import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
@@ -66,13 +67,11 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
   const [asking, setAsking] = useState(false);
   const params = { path: { id: recipe.id } };
   const [starting, run] = useBusy();
-  // Loaded ahead of time: Safari only allows copying directly inside the tap.
-  const prompt = useData("cooking", () => unwrap(api.GET("/api/recipes/{id}/prompt", { params })), recipe.id).data?.text;
   const copy = async () => {
-    if (!prompt) return;
     // Browsers hide the clipboard on plain http:// addresses.
     if (!window.isSecureContext) throw new Error("Copying needs the https:// address of Kitchen Hub");
-    await navigator.clipboard.writeText(prompt);
+    // Loaded now, so that the prompt has the current step and the time left.
+    await copyText(unwrap(api.GET("/api/recipes/{id}/prompt", { params })).then(({ text }) => text));
     showToast("Copied. Paste it into Gemini.");
   };
   const remove = async () => {
@@ -104,7 +103,6 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
         <Button
           label="Copy prompt"
           icon="copy"
-          disabled={!prompt}
           onPress={() => {
             copy().catch(showError);
           }}

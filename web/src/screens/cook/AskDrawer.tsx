@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
+import { type DimensionValue, Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 
 import { api, type Schemas, unwrap } from "../../api/client";
 import { color, radius } from "../../theme";
@@ -102,6 +102,8 @@ const styles = StyleSheet.create({
     width: 400,
     maxWidth: "92%",
     padding: 16,
+    paddingTop: "max(16px, env(safe-area-inset-top))" as DimensionValue, // the status bar of the installed app
+    paddingBottom: "max(16px, env(safe-area-inset-bottom))" as DimensionValue,
     gap: 12,
     backgroundColor: "#1b1815",
     borderLeftWidth: 1,

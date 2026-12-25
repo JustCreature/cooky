@@ -24,7 +24,8 @@ type App struct {
 	Handler http.Handler
 }
 
-// New assembles the application. Tests pass their own clock and a config that points at fake services.
+// New assembles the application. Work that outlives its request stops when ctx ends.
+// Tests pass their own clock and a config that points at fake services.
 func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) (*App, error) {
 	hub := events.NewHub()
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -45,7 +46,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
-	assistant := service.NewAssistant(ai, recipes, cooking)
+	assistant := service.NewAssistant(ai, recipes, cooking, ctx.Done())
 
 	return &App{
 		Hub:    hub,

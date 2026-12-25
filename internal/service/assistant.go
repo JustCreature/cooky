@@ -35,21 +35,23 @@ var (
 
 // Assistant uses Gemini to write recipes and to answer questions while cooking.
 type Assistant struct {
-	gemini  *gemini.Client
-	recipes *Recipes
-	cooking *Cooking
+	gemini   *gemini.Client
+	recipes  *Recipes
+	cooking  *Cooking
+	stopping <-chan struct{}
 }
 
-// NewAssistant returns an Assistant service.
-func NewAssistant(g *gemini.Client, recipes *Recipes, cooking *Cooking) *Assistant {
-	return &Assistant{gemini: g, recipes: recipes, cooking: cooking}
+// NewAssistant returns an Assistant service. Closing the stopping channel ends recipes in progress.
+func NewAssistant(g *gemini.Client, recipes *Recipes, cooking *Cooking, stopping <-chan struct{}) *Assistant {
+	return &Assistant{gemini: g, recipes: recipes, cooking: cooking, stopping: stopping}
 }
 
 // CreateRecipe writes a recipe for a wish such as "I want to cook ramen", stores it and
 // puts its ingredients on the shopping list. It continues when the caller disconnects,
 // because a suspended iPad should still find the recipe later.
 func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (domain.Recipe, error) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := detach(ctx, s.stopping)
+	defer cancel()
 	var draft domain.RecipeDraft
 	if err := s.gemini.JSON(ctx, recipeRules, wish, recipeSchema(), &draft); err != nil {
 		return domain.Recipe{}, err
@@ -58,10 +60,18 @@ func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (doma
 	draft.Servings = max(1, draft.Servings)
 	draft.EstTotalSec = max(0, draft.EstTotalSec)
 	for i := range draft.Steps {
-		draft.Steps[i].EstTimerSec = min(max(0, draft.Steps[i].EstTimerSec), 86400)
+		step := &draft.Steps[i]
+		if step.Title = strings.TrimSpace(step.Title); step.Title == "" {
+			return domain.Recipe{}, fmt.Errorf("gemini returned no title for step %d", i+1)
+		}
+		step.EstTimerSec = min(max(0, step.EstTimerSec), 86400)
 	}
+	draft.Ingredients = slices.DeleteFunc(draft.Ingredients, func(item domain.Ingredient) bool {
+		return strings.TrimSpace(item.Name) == "" // nothing to show or to buy
+	})
 	for i := range draft.Ingredients {
 		item := &draft.Ingredients[i]
+		item.Name = strings.TrimSpace(item.Name)
 		if !slices.Contains(units, item.Unit) || item.Amount < 0 {
 			return domain.Recipe{}, fmt.Errorf("gemini returned a bad amount for %q: %v %q", item.Name, item.Amount, item.Unit)
 		}

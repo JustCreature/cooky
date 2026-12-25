@@ -3,6 +3,7 @@ package app_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -31,6 +32,7 @@ type kitchen struct {
 	conn   *sql.DB
 	clock  *clock
 	remote *remote
+	stop   context.CancelFunc // tells the app that the server is stopping
 }
 
 type clock struct{ now atomic.Pointer[time.Time] }
@@ -84,18 +86,20 @@ func start(t *testing.T) kitchen {
 		t.Fatal(err)
 	}
 	cfg.GeminiURL, cfg.GeminiKey, cfg.GeminiModels = external.URL, "test-key", []string{"first", "second"}
-	a, err := app.New(t.Context(), cfg, conn, http.NotFoundHandler(), clk.Now)
+	ctx, stop := context.WithCancel(t.Context())
+	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(a.Handler)
 	t.Cleanup(func() {
+		stop()
 		a.Hub.Close()
 		srv.Close()
 		external.Close()
 		_ = conn.Close()
 	})
-	return kitchen{srv, a.Hub, conn, clk, fake}
+	return kitchen{srv, a.Hub, conn, clk, fake, stop}
 }
 
 // send makes a request with an optional JSON body and returns the status and raw answer.
