@@ -11,6 +11,8 @@ const paths = {
   next: "M18 5v14M5 5l10 7-10 7z",
   volume: "M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11",
   cast: "M4 6h16v10h-4M8 16H4V6M8 20l4-5 4 5z",
+  calendar: "M4 6h16v15H4zM4 10.5h16M8 3v5M16 3v5",
+  check: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6",
 } as const;
 
 export type IconName = keyof typeof paths;

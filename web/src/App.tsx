@@ -2,13 +2,15 @@ import { type DimensionValue, ScrollView, StyleSheet, View } from "react-native"
 
 import { useLiveConnection } from "./api/useLive";
 import { ComingSoon } from "./screens/ComingSoon";
+import { HomeScreen } from "./screens/home/HomeScreen";
+import { Background } from "./shell/Background";
 import { BottomNav } from "./shell/BottomNav";
 import { type TabId, useTab } from "./shell/tabs";
 import { TopBar } from "./shell/TopBar";
 import { color } from "./theme";
+import { Toast } from "./ui/toast";
 
-const screens: Record<TabId, { title: string; text: string }> = {
-  home: { title: "Home", text: "Clock, weather, calendar and tasks are next." },
+const comingSoon: Record<Exclude<TabId, "home">, { title: string; text: string }> = {
   cook: { title: "Cook", text: "Recipes and active cooking are on the way." },
   fridge: { title: "Virtual Fridge", text: "Products and the shopping list arrive in Stage 1." },
   macros: { title: "Macros", text: "The food diary arrives in Stage 2." },
@@ -20,11 +22,13 @@ export function App() {
   const [tab, setTab] = useTab();
   return (
     <View style={styles.app}>
+      <Background dimmed={tab !== "home"} />
       <TopBar />
       <ScrollView key={tab} role="main" style={styles.main} contentContainerStyle={styles.content}>
-        <ComingSoon {...screens[tab]} />
+        {tab === "home" ? <HomeScreen /> : <ComingSoon {...comingSoon[tab]} />}
       </ScrollView>
       <BottomNav active={tab} onSelect={setTab} />
+      <Toast />
     </View>
   );
 }

@@ -1,0 +1,99 @@
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View, type ViewStyle } from "react-native";
+
+import { color, radius } from "../theme";
+import { Icon, type IconName } from "./Icon";
+
+export function Card({ style, children }: { style?: ViewStyle; children: ReactNode }) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function CardHeader({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
+  return (
+    <View style={styles.header}>
+      <Icon name={icon} color={color.accent} />
+      <Text role="heading" style={styles.heading}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+interface ButtonProps {
+  label: string;
+  onPress: () => void;
+  icon?: IconName;
+  kind?: "primary" | "plain" | "danger";
+  /** Read by screen readers instead of the label. */
+  name?: string;
+  disabled?: boolean;
+}
+
+export function Button({ label, onPress, icon, kind = "plain", name, disabled = false }: ButtonProps) {
+  const tint = kind === "primary" ? color.onAccent : kind === "danger" ? color.red : color.text;
+  return (
+    <Pressable
+      role="button"
+      aria-label={name ?? label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        kind === "primary" && styles.primary,
+        (disabled || pressed) && styles.dimmed,
+      ]}
+    >
+      {icon && <Icon name={icon} color={tint} size={18} />}
+      {label !== "" && <Text style={[styles.buttonText, { color: tint }]}>{label}</Text>}
+    </Pressable>
+  );
+}
+
+export function Field(props: TextInputProps & { "aria-label": string }) {
+  return <TextInput placeholderTextColor={color.muted} {...props} style={[styles.field, props.style]} />;
+}
+
+export function Note({ children }: { children: ReactNode }) {
+  return <Text style={styles.note}>{children}</Text>;
+}
+
+const styles = StyleSheet.create({
+  card: {
+    padding: 16,
+    gap: 8,
+    backgroundColor: color.card,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: radius.card,
+  },
+  header: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
+  heading: { flex: 1, color: color.text, fontSize: 18, fontWeight: "700" },
+  button: {
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: color.control,
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: radius.control,
+  },
+  primary: { backgroundColor: color.accent, borderColor: color.accent },
+  dimmed: { opacity: 0.5 },
+  buttonText: { fontSize: 15, fontWeight: "600" },
+  field: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    color: color.text,
+    fontSize: 16, // iPad Safari zooms into smaller inputs
+    backgroundColor: "#11100f",
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: radius.control,
+  },
+  note: { color: color.muted, fontSize: 15, paddingVertical: 8 },
+});

@@ -17,11 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/JustCreature/cooky/internal/app"
 	"github.com/JustCreature/cooky/internal/config"
-	"github.com/JustCreature/cooky/internal/events"
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/repo"
-	"github.com/JustCreature/cooky/internal/service"
 	"github.com/JustCreature/cooky/internal/webui"
 )
 
@@ -46,23 +45,26 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
 	conn, err := repo.Open(ctx, cfg.DBPath())
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	system := service.NewSystem(repo.NewSystem(conn), cfg.BackupDir())
+	web, err := webui.Handler()
+	if err != nil {
+		return err
+	}
+	kitchen := app.New(cfg, conn, web, time.Now)
 
 	switch command {
 	case "":
-		web, err := webui.Handler()
-		if err != nil {
-			return err
-		}
-		return serve(ctx, cfg.Addr, handler.Deps{System: system, Hub: events.NewHub(), Web: web})
+		return serve(ctx, cfg.Addr, kitchen)
 	case "backup":
-		path, err := system.Backup(ctx)
+		path, err := kitchen.System.Backup(ctx)
 		if err != nil {
 			return err
 		}
@@ -73,16 +75,16 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 
-func serve(ctx context.Context, addr string, deps handler.Deps) error {
+func serve(ctx context.Context, addr string, kitchen *app.App) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           handler.New(deps),
+		Handler:           kitchen.Handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       time.Minute, // a photo from a phone with a slow connection
 		IdleTimeout:       2 * time.Minute,
 		// No WriteTimeout: /api/events responses stay open.
 	}
-	srv.RegisterOnShutdown(deps.Hub.Close)
+	srv.RegisterOnShutdown(kitchen.Hub.Close)
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()

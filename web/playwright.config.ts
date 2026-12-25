@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const url = "http://127.0.0.1:18090";
+const fakes = "http://127.0.0.1:18099";
 
 // One real Chrome, one worker: all tests share one server and one database.
 export default defineConfig({
@@ -15,11 +16,14 @@ export default defineConfig({
     viewport: { width: 1024, height: 768 },
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: "./scripts/e2e-server.sh",
-    cwd: "..",
-    url: `${url}/api/health`,
-    env: { ADDR: "127.0.0.1:18090" },
-    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
-  },
+  webServer: [
+    { command: "node e2e/fakes.mjs", url: `${fakes}/health` },
+    {
+      command: "./scripts/e2e-server.sh",
+      cwd: "..",
+      url: `${url}/api/health`,
+      env: { ADDR: "127.0.0.1:18090", WEATHER_URL: fakes, PHOTOS_URL: fakes },
+      gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
+    },
+  ],
 });
