@@ -41,7 +41,7 @@ func (s *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (domain.Reci
 func (s *Recipes) CreateWithShopping(ctx context.Context, d domain.RecipeDraft) (domain.Recipe, error) {
 	shopping := make([]domain.ShoppingItem, 0, len(d.Ingredients))
 	for _, i := range d.Ingredients {
-		shopping = append(shopping, domain.ShoppingItem{Name: i.Name, Quantity: quantity(i), StoreCategory: i.StoreCategory})
+		shopping = append(shopping, domain.ShoppingItem{Name: i.Name, Quantity: i.Quantity(), StoreCategory: i.StoreCategory})
 	}
 	return s.create(ctx, d, shopping)
 }

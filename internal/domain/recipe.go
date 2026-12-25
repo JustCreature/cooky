@@ -1,5 +1,7 @@
 package domain
 
+import "strconv"
+
 // Recipe statuses.
 const (
 	RecipePlanned = "planned"
@@ -40,6 +42,14 @@ type Ingredient struct {
 	Amount        float64 `json:"amount" minimum:"0"`
 	Unit          string  `json:"unit" enum:"g,ml,pcs,tbsp,tsp"`
 	StoreCategory string  `json:"store_category" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+}
+
+// Quantity is the amount as text, such as "200 g". It is empty for "to taste".
+func (i Ingredient) Quantity() string {
+	if i.Amount == 0 {
+		return ""
+	}
+	return strconv.FormatFloat(i.Amount, 'f', -1, 64) + " " + i.Unit
 }
 
 // RecipeDraft is the content of a new recipe.

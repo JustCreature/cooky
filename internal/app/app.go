@@ -5,8 +5,10 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"sync"
 	"time"
 
+	"github.com/JustCreature/cooky/internal/bot"
 	"github.com/JustCreature/cooky/internal/config"
 	"github.com/JustCreature/cooky/internal/events"
 	"github.com/JustCreature/cooky/internal/gemini"
@@ -14,6 +16,7 @@ import (
 	"github.com/JustCreature/cooky/internal/photos"
 	"github.com/JustCreature/cooky/internal/repo"
 	"github.com/JustCreature/cooky/internal/service"
+	"github.com/JustCreature/cooky/internal/telegram"
 	"github.com/JustCreature/cooky/internal/weather"
 )
 
@@ -22,6 +25,17 @@ type App struct {
 	Hub     *events.Hub
 	System  *service.System
 	Handler http.Handler
+
+	jobs []func(context.Context)
+}
+
+// Run does the background work until ctx ends: timer alerts and the Telegram bot.
+func (a *App) Run(ctx context.Context) {
+	var running sync.WaitGroup
+	for _, job := range a.jobs {
+		running.Go(func() { job(ctx) })
+	}
+	running.Wait()
 }
 
 // New assembles the application. Work that outlives its request stops when ctx ends.
@@ -42,13 +56,30 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	recipes := service.NewRecipes(recipeRepo, hub)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
 
-	ai, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels)
+	// Recipes can take more than half a minute when Gemini is busy.
+	ai, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels, 75*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	assistant := service.NewAssistant(ai, recipes, cooking, ctx.Done())
+	quick, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiFastModels, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	assistant := service.NewAssistant(ai, quick, recipes, cooking, ctx.Done())
+
+	var notify func(context.Context, string) error
+	var jobs []func(context.Context)
+	if cfg.TelegramToken != "" {
+		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home)
+		jobs = append(jobs, chat.Run)
+		if len(cfg.TelegramUserIDs) > 0 {
+			notify = chat.Notify
+		}
+	}
+	jobs = append(jobs, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{
+		jobs:   jobs,
 		Hub:    hub,
 		System: system,
 		Handler: handler.New(handler.Deps{

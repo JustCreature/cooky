@@ -15,18 +15,16 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// Models get slow under load; recipes regularly take more than half a minute.
-const timeoutPerModel = 75 * time.Second
-
 // Client talks to Gemini.
 type Client struct {
-	api    *genai.Client
-	models []string
+	api     *genai.Client
+	models  []string
+	timeout time.Duration
 }
 
-// New returns a client that tries the models in order. Without a key every call returns
-// domain.ErrUnavailable, so the rest of the app works without Gemini.
-func New(ctx context.Context, key, baseURL string, models []string) (*Client, error) {
+// New returns a client that tries the models in order and gives each one the timeout.
+// Without a key every call returns domain.ErrUnavailable, so the rest of the app works without Gemini.
+func New(ctx context.Context, key, baseURL string, models []string, timeout time.Duration) (*Client, error) {
 	if key == "" {
 		return &Client{}, nil
 	}
@@ -36,7 +34,7 @@ func New(ctx context.Context, key, baseURL string, models []string) (*Client, er
 	if err != nil {
 		return nil, fmt.Errorf("create gemini client: %w", err)
 	}
-	return &Client{api: api, models: models}, nil
+	return &Client{api: api, models: models, timeout: timeout}, nil
 }
 
 // JSON asks for an answer that follows the JSON schema and decodes it into out.
@@ -91,7 +89,7 @@ func (c *Client) generate(ctx context.Context, contents []*genai.Content, cfg *g
 }
 
 func (c *Client) try(ctx context.Context, model string, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeoutPerModel)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	res, err := c.api.Models.GenerateContent(ctx, model, contents, cfg)
 	if err != nil {

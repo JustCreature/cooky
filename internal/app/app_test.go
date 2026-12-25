@@ -33,6 +33,7 @@ type kitchen struct {
 	clock  *clock
 	remote *remote
 	stop   context.CancelFunc // tells the app that the server is stopping
+	app    *app.App
 }
 
 type clock struct{ now atomic.Pointer[time.Time] }
@@ -48,6 +49,7 @@ type remote struct {
 	pictures atomic.Int32 // number of picture requests
 	refused  atomic.Int32 // number of requests while down
 	gemini   geminiFake
+	telegram telegramFake
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +66,8 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "picture for "+r.URL.Path)
 	case strings.HasPrefix(r.URL.Path, "/v1/models/"):
 		f.gemini.ServeHTTP(w, r)
+	case strings.HasPrefix(r.URL.Path, "/botsecret-token/"):
+		f.telegram.ServeHTTP(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -86,6 +90,8 @@ func start(t *testing.T) kitchen {
 		t.Fatal(err)
 	}
 	cfg.GeminiURL, cfg.GeminiKey, cfg.GeminiModels = external.URL, "test-key", []string{"first", "second"}
+	cfg.GeminiFastModels = []string{"fast"}
+	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())
 	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)
 	if err != nil {
@@ -99,7 +105,7 @@ func start(t *testing.T) kitchen {
 		external.Close()
 		_ = conn.Close()
 	})
-	return kitchen{srv, a.Hub, conn, clk, fake, stop}
+	return kitchen{srv, a.Hub, conn, clk, fake, stop, a}
 }
 
 // send makes a request with an optional JSON body and returns the status and raw answer.
