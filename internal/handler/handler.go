@@ -18,6 +18,7 @@ import (
 type Deps struct {
 	System *service.System
 	Hub    *events.Hub
+	Web    http.Handler // serves everything outside /api/
 }
 
 // New returns the complete HTTP handler.
@@ -27,6 +28,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 	})
+	mux.Handle("/", d.Web)
 	// The app has no login (the network is the boundary), so stop other
 	// websites opened in the same browser from changing data.
 	return http.NewCrossOriginProtection().Handler(mux)

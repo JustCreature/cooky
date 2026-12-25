@@ -2,6 +2,9 @@ module github.com/JustCreature/cooky
 
 go 1.26.10
 
+// npm packages can contain Go files.
+ignore ./web
+
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	modernc.org/sqlite v1.64.0

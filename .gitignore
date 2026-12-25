@@ -16,7 +16,7 @@ client_secret*.json
 
 # Build output
 /bin/
-/web/dist/
+/internal/webui/dist/
 /web/.expo/
 /web/expo-env.d.ts
 node_modules/

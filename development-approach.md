@@ -60,6 +60,7 @@ types that handle the request, so the documentation matches the code.
 
 - Swagger UI: `/api/docs`. Raw spec: `/api/openapi.json`.
 - `docs/openapi.yaml` is the committed copy. `make openapi` regenerates it, and a test fails when it is stale.
+- The same command regenerates the TypeScript types in `web/src/api/schema.d.ts`; CI fails when they are stale.
 - Each operation needs a summary, a tag and its possible error codes.
 
 ## Testing
@@ -87,7 +88,8 @@ The `Makefile` is the only entry point; CI calls the same targets. Run `make hel
 | Target | Purpose |
 | :--- | :--- |
 | `make setup` | Install dependencies and pinned tools |
-| `make dev` | Run the app locally |
+| `make dev` / `make dev-web` | Run the server / the web app with hot reload |
+| `make run` | Build everything and run the real binary |
 | `make build` | Build the web bundle and the Go binary |
 | `make lint` / `make test` / `make e2e` | Linters and type checks / Go and Vitest / Playwright |
 | `make check` | Lint and test: run before every push |
