@@ -69,7 +69,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
-	assistant := service.NewAssistant(ai, quick, recipes, cooking, ctx.Done())
+	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, ctx.Done())
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
 	var notify func(context.Context, string) error

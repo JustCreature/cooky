@@ -28,7 +28,10 @@ const (
 I can also add kitchen tasks:
 "Remind me to take out the compost"
 
-Shortcuts: /cook ramen, /task take out the compost`
+And I keep the shopping list and the fridge up to date:
+"Bought everything except lemon", "We are out of milk", "What do we need?"
+
+Shortcuts: /cook ramen, /task take out the compost, /list`
 )
 
 // Bot answers the people on the allowlist and ignores everyone else.
@@ -149,9 +152,51 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 			return "", err
 		}
 		return describe(recipe, list), nil
+	case domain.IntentShopping:
+		update, err := b.assistant.UpdateShopping(ctx, m.Text)
+		if err != nil {
+			return "", err
+		}
+		return summary(update), nil
+	case domain.IntentList:
+		return b.shoppingList(ctx)
 	default:
 		return help, nil
 	}
+}
+
+func (b *Bot) shoppingList(ctx context.Context) (string, error) {
+	items, err := b.fridge.ShoppingList(ctx)
+	if err != nil {
+		return "", err
+	}
+	var s strings.Builder
+	for _, i := range items {
+		if !i.IsBought {
+			fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity))
+		}
+	}
+	if s.Len() == 0 {
+		return "The shopping list is empty.", nil
+	}
+	return "Shopping list:\n" + strings.TrimSpace(s.String()), nil
+}
+
+func summary(u domain.ShoppingUpdate) string {
+	var lines []string
+	add := func(label string, names []string) {
+		if len(names) > 0 {
+			lines = append(lines, label+strings.Join(names, ", "))
+		}
+	}
+	add("✅ Bought: ", u.Bought)
+	add("🛒 Added to the list: ", u.Added)
+	add("📉 Fridge: ", u.Stock)
+	if len(lines) == 0 {
+		return "I did not find anything to change. /list shows what is on the shopping list."
+	}
+	add("Still needed: ", u.Left)
+	return strings.Join(lines, "\n")
 }
 
 // understand handles commands itself and lets Gemini interpret everything else.
@@ -162,6 +207,8 @@ func (b *Bot) understand(ctx context.Context, text string) (domain.Intent, error
 		return domain.Intent{Kind: domain.IntentRecipe, Text: rest}, nil
 	case command == "/task" && rest != "":
 		return domain.Intent{Kind: domain.IntentTask, Text: rest}, nil
+	case command == "/list":
+		return domain.Intent{Kind: domain.IntentList}, nil
 	case command != "" || rest == "":
 		return domain.Intent{Kind: domain.IntentOther}, nil
 	default:

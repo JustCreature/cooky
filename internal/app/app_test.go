@@ -79,8 +79,10 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// start also lets the test run in parallel: every kitchen has its own server, database and fakes.
 func start(t *testing.T) kitchen {
 	t.Helper()
+	t.Parallel()
 	fake := &remote{photo: photo(t, "")}
 	external := httptest.NewServer(fake)
 	clk := &clock{}
