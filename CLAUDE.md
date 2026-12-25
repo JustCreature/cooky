@@ -1,0 +1,34 @@
+# Kitchen Hub (cooky)
+
+Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram bot, Gemini.
+
+- **What to build:** `planning/kitchen-hub-final-prd-implementation-spec.md`
+- **How we work (read before starting):** `development-approach.md`
+- **Look and feel:** `planning/ui_images_proposal/` and the interactive HTML preview in `planning/`
+
+## Rules
+
+- Never commit to `main` or merge a PR without the owner's explicit approval.
+- Stacked PRs, updated by rebase. Split by meaning, under 2k lines, 3k at most.
+- Integration tests first; unit tests only for tricky pure logic; Playwright with one Chrome for UI.
+- Use `make` targets, not ad-hoc commands. `make check` must pass before a push.
+- The repo is public: no keys, no personal data. Secrets go in `.env`.
+
+## Design decisions
+
+- When the PRD and the mockups disagree, the PRD wins. Example: the fridge uses `have / low / out`,
+  not the gram steppers in the mockup.
+- Target device is an iPad with 2 GB RAM: no animation libraries, no `backdrop-filter` blur, few DOM nodes.
+- Timers belong to the server (`ends_at` in UTC). The frontend only displays `ends_at - now`.
+
+## Git on this laptop
+
+Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SSH host (no `-1` alias).
+`gh` is logged in as `JustCreature`.
+
+## Learnings
+
+Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
+merge or delete stale ones, and move anything longer to `development-approach.md`.
+
+- An empty GitHub repo cannot take PRs: `main` needed one empty root commit first.

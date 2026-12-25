@@ -1,0 +1,30 @@
+# Secrets: this repository is PUBLIC
+.env
+.env.*
+!.env.example
+google-api-creds*
+*.pem
+*.key
+
+# Runtime data (database, uploads, backups, personal memories)
+/data/
+
+# Build output
+/bin/
+/web/dist/
+/web/.expo/
+/web/expo-env.d.ts
+node_modules/
+*.tsbuildinfo
+coverage/
+coverage.out
+
+# Playwright
+/web/test-results/
+/web/playwright-report/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
