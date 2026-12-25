@@ -68,6 +68,10 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "picture for "+r.URL.Path)
 	case strings.HasPrefix(r.URL.Path, "/api/v2/product/"):
 		foodFacts(w, r)
+	case r.URL.Path == "/oembed", strings.HasPrefix(r.URL.Path, "/vi/"):
+		f.youTube(w, r)
+	case strings.HasPrefix(r.URL.Path, "/file/botsecret-token/"):
+		f.telegramFile(w, r)
 	case r.URL.Path == "/images/miso.jpg":
 		_, _ = w.Write(f.photo)
 	case strings.HasPrefix(r.URL.Path, "/v1/models/"):
@@ -105,6 +109,7 @@ func startAlone(t *testing.T) kitchen {
 	}
 	cfg.GeminiURL, cfg.GeminiKey, cfg.GeminiModels = external.URL, "test-key", []string{"first", "second"}
 	cfg.FactsURL = external.URL
+	cfg.YouTubeURL, cfg.YTImageURL, cfg.YTDLP = external.URL, external.URL, fakeYTDLP(t)
 	cfg.GeminiFastModels = []string{"fast"}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())

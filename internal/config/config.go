@@ -25,6 +25,10 @@ type Config struct {
 	GeminiURL   string
 	TelegramURL string
 	FactsURL    string // Open Food Facts
+	YouTubeURL  string
+	YTImageURL  string // YouTube preview pictures
+
+	YTDLP string // command that downloads reels
 
 	GeminiKey        string
 	GeminiModels     []string // write recipes and answer questions, tried in order
@@ -57,6 +61,9 @@ func Load() (Config, error) {
 		GeminiModels:     parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
 		GeminiFastModels: parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
 		FactsURL:         env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
+		YouTubeURL:       env("YOUTUBE_URL", "https://www.youtube.com"),
+		YTImageURL:       env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
+		YTDLP:            env("YT_DLP", "yt-dlp"),
 		TelegramURL:      env("TELEGRAM_URL", "https://api.telegram.org"),
 		TelegramToken:    env("TELEGRAM_BOT_TOKEN", ""),
 		TelegramUserIDs:  users,
@@ -74,6 +81,9 @@ func (c Config) BackgroundDir() string { return filepath.Join(c.DataDir, "backgr
 
 // UploadDir is where product and recipe pictures are stored.
 func (c Config) UploadDir() string { return filepath.Join(c.DataDir, "uploads") }
+
+// MediaDir is where downloaded reels are stored.
+func (c Config) MediaDir() string { return filepath.Join(c.DataDir, "media") }
 
 // parseList reads a comma-separated list. Spaces around entries and empty entries are ignored.
 func parseList(list string) []string {

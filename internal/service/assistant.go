@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -47,22 +48,69 @@ var (
 type Assistant struct {
 	gemini   *gemini.Client
 	quick    *gemini.Client
+	video    *gemini.Client
 	recipes  *Recipes
 	cooking  *Cooking
 	fridge   *Fridge
+	media    *Media
 	stopping <-chan struct{}
 }
 
 // NewAssistant returns an Assistant service. The quick client uses small models for
-// decisions that someone is waiting for. Closing the stopping channel ends recipes in progress.
-func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, stopping <-chan struct{}) *Assistant {
-	return &Assistant{gemini: g, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, stopping: stopping}
+// decisions that someone is waiting for. The video client is more patient.
+// Closing the stopping channel ends recipes in progress.
+func NewAssistant(g, quick, video *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, media *Media, stopping <-chan struct{}) *Assistant {
+	return &Assistant{
+		gemini: g, quick: quick, video: video,
+		recipes: recipes, cooking: cooking, fridge: fridge, media: media, stopping: stopping,
+	}
 }
 
 // CreateRecipe writes a recipe for a wish such as "I want to cook ramen", stores it and
 // puts its ingredients on the shopping list. It continues when the caller disconnects,
 // because a suspended iPad should still find the recipe later.
 func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (domain.Recipe, error) {
+	return s.write(ctx, s.gemini, wish, domain.RecipeDraft{SourceType: source})
+}
+
+// RecipeFromMedia watches a video and writes down what is cooked in it.
+func (s *Assistant) RecipeFromMedia(ctx context.Context, id int64) (domain.Recipe, error) {
+	drop, err := s.media.Get(ctx, id)
+	if err != nil {
+		return domain.Recipe{}, err
+	}
+	var video []gemini.Attachment
+	switch {
+	case drop.Platform == domain.PlatformYouTube:
+		video = append(video, gemini.Attachment{URL: drop.URL})
+	case drop.HasVideo:
+		path, err := s.media.VideoPath(ctx, id)
+		if err != nil {
+			return domain.Recipe{}, err
+		}
+		data, err := os.ReadFile(path) //nolint:gosec // our own media directory
+		if err != nil {
+			return domain.Recipe{}, fmt.Errorf("read video: %w", err)
+		}
+		if len(data) <= gemini.MaxAttachment {
+			video = append(video, gemini.Attachment{MIME: "video/mp4", Data: data})
+		}
+	}
+	if len(video) == 0 && drop.Thumbnail != "" {
+		if picture, err := s.media.Picture(drop); err == nil {
+			video = append(video, gemini.Attachment{MIME: picture.ContentType, Data: picture.Data})
+		}
+	}
+	if len(video) == 0 && drop.Caption == "" {
+		return domain.Recipe{}, fmt.Errorf("%w: there is no video or caption yet to read the recipe from", domain.ErrInvalid)
+	}
+	request := "Write down the recipe of this cooking video as it is shown. Fill in amounts that are not mentioned with sensible ones." +
+		"\nTitle: " + drop.Title + "\nCaption: " + drop.Caption
+	return s.write(ctx, s.video, request, domain.RecipeDraft{SourceType: drop.Platform, SourceURL: drop.URL}, video...)
+}
+
+// write lets Gemini write a recipe. The source is taken from the template.
+func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, template domain.RecipeDraft, video ...gemini.Attachment) (domain.Recipe, error) {
 	ctx, cancel := detach(ctx, s.stopping)
 	defer cancel()
 	kitchen, err := s.kitchen(ctx)
@@ -70,10 +118,10 @@ func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (doma
 		return domain.Recipe{}, err
 	}
 	var draft domain.RecipeDraft
-	if err := s.gemini.JSON(ctx, recipeRules+"\n\n"+kitchen, wish, recipeSchema(), &draft); err != nil {
+	if err := g.JSON(ctx, recipeRules+"\n\n"+kitchen, wish, recipeSchema(), &draft, video...); err != nil {
 		return domain.Recipe{}, err
 	}
-	draft.SourceType, draft.SourceURL = source, ""
+	draft.SourceType, draft.SourceURL = template.SourceType, template.SourceURL
 	draft.Servings = max(1, draft.Servings)
 	draft.EstTotalSec = max(0, draft.EstTotalSec)
 	for i := range draft.Steps {
