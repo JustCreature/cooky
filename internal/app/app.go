@@ -2,12 +2,14 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/config"
 	"github.com/JustCreature/cooky/internal/events"
+	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/photos"
 	"github.com/JustCreature/cooky/internal/repo"
@@ -23,7 +25,7 @@ type App struct {
 }
 
 // New assembles the application. Tests pass their own clock and a config that points at fake services.
-func New(cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) *App {
+func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) (*App, error) {
 	hub := events.NewHub()
 	client := &http.Client{Timeout: 10 * time.Second}
 
@@ -39,11 +41,18 @@ func New(cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) 
 	recipes := service.NewRecipes(recipeRepo, hub)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
 
+	ai, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels)
+	if err != nil {
+		return nil, err
+	}
+	assistant := service.NewAssistant(ai, recipes, cooking)
+
 	return &App{
 		Hub:    hub,
 		System: system,
 		Handler: handler.New(handler.Deps{
-			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Hub: hub, Web: web,
+			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
+			Assistant: assistant, Hub: hub, Web: web,
 		}),
-	}
+	}, nil
 }

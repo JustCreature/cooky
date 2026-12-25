@@ -55,8 +55,8 @@ func (r *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
 	return recipe, err
 }
 
-// Create stores a recipe with its ingredients and returns the new id.
-func (r *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (int64, error) {
+// Create stores a recipe with its ingredients and shopping items and returns the new id.
+func (r *Recipes) Create(ctx context.Context, d domain.RecipeDraft, shopping []domain.ShoppingItem) (int64, error) {
 	steps, err := json.Marshal(d.Steps)
 	if err != nil {
 		return 0, fmt.Errorf("encode steps: %w", err)
@@ -78,6 +78,12 @@ func (r *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (int64, erro
 		if _, err := tx.ExecContext(ctx, `INSERT INTO recipe_ingredients (recipe_id, name, amount, unit, store_category)
 			VALUES (?, ?, ?, ?, ?)`, id, i.Name, i.Amount, i.Unit, i.StoreCategory); err != nil {
 			return 0, fmt.Errorf("create ingredient: %w", err)
+		}
+	}
+	for _, i := range shopping {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO shopping_items (recipe_id, name, quantity_text, store_category)
+			VALUES (?, ?, ?, ?)`, id, i.Name, i.Quantity, i.StoreCategory); err != nil {
+			return 0, fmt.Errorf("create shopping item: %w", err)
 		}
 	}
 	return id, tx.Commit()

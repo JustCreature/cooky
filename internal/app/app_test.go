@@ -45,6 +45,7 @@ type remote struct {
 	weather  atomic.Int32 // number of weather requests
 	pictures atomic.Int32 // number of picture requests
 	refused  atomic.Int32 // number of requests while down
+	gemini   geminiFake
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +60,8 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.pictures.Add(1)
 		w.Header().Set("Content-Type", "image/webp")
 		_, _ = io.WriteString(w, "picture for "+r.URL.Path)
+	case strings.HasPrefix(r.URL.Path, "/v1/models/"):
+		f.gemini.ServeHTTP(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -80,7 +83,11 @@ func start(t *testing.T) kitchen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := app.New(cfg, conn, http.NotFoundHandler(), clk.Now)
+	cfg.GeminiURL, cfg.GeminiKey, cfg.GeminiModels = external.URL, "test-key", []string{"first", "second"}
+	a, err := app.New(t.Context(), cfg, conn, http.NotFoundHandler(), clk.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(a.Handler)
 	t.Cleanup(func() {
 		a.Hub.Close()

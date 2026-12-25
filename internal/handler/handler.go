@@ -17,13 +17,14 @@ import (
 
 // Deps are the services the endpoints call.
 type Deps struct {
-	System  *service.System
-	Home    *service.Home
-	Ambient *service.Ambient
-	Recipes *service.Recipes
-	Cooking *service.Cooking
-	Hub     *events.Hub
-	Web     http.Handler // serves everything outside /api/
+	System    *service.System
+	Home      *service.Home
+	Ambient   *service.Ambient
+	Recipes   *service.Recipes
+	Cooking   *service.Cooking
+	Assistant *service.Assistant
+	Hub       *events.Hub
+	Web       http.Handler // serves everything outside /api/
 }
 
 // New returns the complete HTTP handler.
@@ -57,6 +58,7 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	registerHome(api, d.Home, d.Ambient)
 	registerRecipes(api, d.Recipes)
 	registerCooking(api, d.Cooking)
+	registerAssistant(api, d.Assistant)
 	registerStream(api, d.Hub)
 	return api
 }

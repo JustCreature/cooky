@@ -58,7 +58,10 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	kitchen := app.New(cfg, conn, web, time.Now)
+	kitchen, err := app.New(ctx, cfg, conn, web, time.Now)
+	if err != nil {
+		return err
+	}
 
 	switch command {
 	case "":

@@ -9,6 +9,7 @@ import { open } from "../../shell/tabs";
 import { color, compactWidth, radius } from "../../theme";
 import { Card, Note } from "../../ui/controls";
 import { RecipeDetail } from "./RecipeDetail";
+import { WishForm } from "./WishForm";
 
 type Summary = Schemas["RecipeSummary"];
 
@@ -46,6 +47,7 @@ function Library({ selected }: { selected?: number }) {
   return (
     <Card style={styles.library}>
       <Text role="heading" style={styles.heading}>Recipes</Text>
+      {!sidebar && <WishForm />}
       <View role="radiogroup" aria-label="Filter recipes" style={styles.filters}>
         {(Object.keys(filters) as Filter[]).map((name) => (
           <Pressable
