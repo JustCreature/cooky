@@ -51,7 +51,7 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 	register(api, huma.Operation{
 		OperationID: "scan-photo", Method: http.MethodPost, Path: "/api/fridge/scan", Tags: tags,
 		Summary:     "Recognise a product on a photo of its barcode or nutrition table",
-		Description: "Returns a suggestion and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.",
+		Description: "Returns a suggestion and saves no product. Uses Open Food Facts first and Gemini when that is not enough.",
 		Errors:      []int{http.StatusServiceUnavailable}, MaxBodyBytes: maxPhoto,
 	}, func(ctx context.Context, in *photoInput) (*scanOutput, error) {
 		return scan(scanner.Photo(ctx, in.Body.Photo))

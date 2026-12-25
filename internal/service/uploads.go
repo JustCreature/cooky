@@ -11,20 +11,75 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/images"
+	"github.com/JustCreature/cooky/internal/repo"
 )
 
-const thumbnail = 600 // pixels, enough for every place that shows a product
+const (
+	thumbnail  = 600            // pixels, enough for every place that shows a product
+	keepUnused = 24 * time.Hour // a form that shows a new picture may still be open
+)
 
 var uploadName = regexp.MustCompile(`^[0-9a-f]{32}\.jpg$`)
 
 // Uploads keeps small copies of pictures on disk.
-type Uploads struct{ dir string }
+type Uploads struct {
+	dir    string
+	system *repo.System
+	now    func() time.Time
+}
 
 // NewUploads returns an Uploads service that writes to dir.
-func NewUploads(dir string) *Uploads { return &Uploads{dir: dir} }
+func NewUploads(dir string, system *repo.System, now func() time.Time) *Uploads {
+	return &Uploads{dir: dir, system: system, now: now}
+}
+
+// Run removes unused pictures at the start and then once a day until ctx ends. They are left over
+// when someone scans a product or takes a picture and then does not save the form.
+func (s *Uploads) Run(ctx context.Context) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		if err := s.RemoveUnused(ctx); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "cleaning up pictures failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// RemoveUnused deletes the pictures that nothing refers to and that are older than a day.
+func (s *Uploads) RemoveUnused(ctx context.Context) error {
+	files, err := os.ReadDir(s.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("list pictures: %w", err)
+	}
+	used, err := s.system.PicturesInUse(ctx)
+	if err != nil {
+		return err
+	}
+	if len(used) == 0 { // more likely a new or lost database than a kitchen without pictures
+		return nil
+	}
+	for _, file := range files {
+		info, err := file.Info()
+		if err != nil || slices.Contains(used, file.Name()) || s.now().Sub(info.ModTime()) < keepUnused {
+			continue
+		}
+		s.Remove(ctx, file.Name())
+	}
+	return nil
+}
 
 // Save shrinks a picture, stores it and returns its name.
 func (s *Uploads) Save(data []byte) (string, error) {

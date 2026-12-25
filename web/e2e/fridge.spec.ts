@@ -50,7 +50,20 @@ test("something new from the shopping list lands in the fridge", async ({ page }
   await page.getByLabel("New shopping item").fill("Miso paste");
   await page.getByLabel("New shopping item").press("Enter");
   await page.getByRole("checkbox", { name: "Miso paste" }).click();
-  await expect(page.getByRole("group", { name: "Miso paste" })).toContainText("Add nutrition");
+  const miso = page.getByRole("group", { name: "Miso paste" });
+  await expect(miso).toContainText("Add nutrition");
+
+  // The hint stays until someone enters the nutrition, even if it is 0.
+  const form = page.getByRole("dialog", { name: "Edit product" });
+  await page.getByRole("button", { name: "Edit Miso paste" }).click();
+  await form.getByRole("radio", { name: "Produce" }).click();
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  await expect(miso).toContainText("Add nutrition");
+  await page.getByRole("button", { name: "Edit Miso paste" }).click();
+  await form.getByLabel("Kcal").fill("0");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(miso).toContainText("0 kcal");
 });
 
 test("scans a barcode photo and estimates loose food", async ({ page }) => {

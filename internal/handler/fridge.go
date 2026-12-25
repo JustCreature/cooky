@@ -19,15 +19,17 @@ type productOutput struct {
 }
 
 type createProductInput struct {
-	Body struct {
-		domain.ProductDraft
-		Source string `json:"source,omitempty" enum:"manual,off,gemini" default:"manual"`
-	}
+	Body productBody
+}
+
+type productBody struct {
+	domain.ProductDraft
+	Source string `json:"source,omitempty" enum:"manual,shopping,off,gemini" default:"manual" doc:"Where the nutrition comes from; shopping means that it is not known yet"`
 }
 
 type updateProductInput struct {
 	ID   int64 `path:"id"`
-	Body domain.ProductDraft
+	Body productBody
 }
 
 type stockInput struct {
@@ -80,7 +82,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		Summary: "Change the details of a product", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
-		return nil, svc.UpdateProduct(ctx, in.ID, in.Body)
+		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.Source)
 	})
 
 	register(api, huma.Operation{

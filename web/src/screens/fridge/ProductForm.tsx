@@ -90,8 +90,11 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
   };
 
   const save = async () => {
-    const body: Draft = {
+    // "shopping" means that the nutrition is unknown. Typing it, even a 0 for water, changes that.
+    const known = nutrition.some(({ key }) => numbers[key].trim() !== "");
+    const body: Schemas["ProductBody"] = {
       ...draft,
+      source: source === "shopping" && known ? "manual" : source,
       barcode: draft.barcode || undefined,
       kcal_100g: readAmount(numbers.kcal_100g, "Kcal") ?? 0,
       protein_100g: readAmount(numbers.protein_100g, "Protein") ?? 0,
@@ -101,7 +104,7 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
     };
     await (id
       ? change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body }))
-      : change("fridge", api.POST("/api/fridge/products", { body: { ...body, source: source === "shopping" ? "manual" : source } })));
+      : change("fridge", api.POST("/api/fridge/products", { body })));
     onClose();
   };
   const remove = async () => {

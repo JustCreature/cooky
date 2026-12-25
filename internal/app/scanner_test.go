@@ -10,13 +10,18 @@ import (
 	"image/jpeg"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/oned"
 
 	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/repo"
+	"github.com/JustCreature/cooky/internal/service"
 )
 
 const (
@@ -124,6 +129,8 @@ func TestScannerRefusals(t *testing.T) {
 	k.remote.gemini.set(`{"found":false,"name":"","barcode":""}`, nil)
 	huge := photo(t, "")
 	copy(huge[bytes.Index(huge, []byte{0xFF, 0xC0})+5:], []byte{0xFF, 0xFF, 0xFF, 0xFF}) // claims 65535x65535 pixels
+	flat := photo(t, "")
+	copy(flat[bytes.Index(flat, []byte{0xFF, 0xC0})+5:], []byte{0, 0, 0, 0})
 	for name, tc := range map[string]struct {
 		path string
 		body map[string]any
@@ -132,6 +139,7 @@ func TestScannerRefusals(t *testing.T) {
 	}{
 		"not a picture":       {"/api/fridge/scan", map[string]any{"photo": []byte("hello")}, 422, "not a JPEG"},
 		"decompression bomb":  {"/api/uploads", map[string]any{"photo": huge}, 422, "too large"},
+		"no pixels":           {"/api/uploads", map[string]any{"photo": flat}, 422, "empty"},
 		"nothing on it":       {"/api/fridge/scan", map[string]any{"photo": photo(t, "")}, 422, "no product recognised"},
 		"unknown barcode":     {"/api/fridge/barcode", map[string]any{"barcode": unknownCode}, 404, "nutrition table"},
 		"path in the picture": {"/api/fridge/products", map[string]any{"image": "../../kitchen.db"}, 422, "pattern"},
@@ -155,5 +163,41 @@ func TestEstimatingNutrition(t *testing.T) {
 	}
 	if models := strings.Join(k.remote.gemini.models, ","); models != "fast" {
 		t.Errorf("estimated by %s, want the fast model", models)
+	}
+}
+
+func TestUnusedPicturesAreRemovedAfterADay(t *testing.T) {
+	k := start(t)
+	upload := func(age time.Duration) string {
+		name := call[struct{ Name string }](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": photo(t, "")}).Name
+		taken := k.clock.Now().Add(-age)
+		if err := os.Chtimes(filepath.Join(k.dir, "uploads", name), taken, taken); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	exists := func(name string) bool {
+		code, _ := k.send(t, http.MethodGet, "/api/uploads/"+name, nil)
+		return code == 200
+	}
+	used, unused, fresh := upload(48*time.Hour), upload(25*time.Hour), upload(23*time.Hour)
+	uploads := service.NewUploads(filepath.Join(k.dir, "uploads"), repo.NewSystem(k.conn), k.clock.Now)
+	if err := uploads.RemoveUnused(t.Context()); err != nil || !exists(used) || !exists(unused) {
+		t.Errorf("err = %v; an empty database looks like a lost one, so nothing may be removed", err)
+	}
+	tofu := product("Tofu", "have")
+	tofu["image"] = used
+	k.addProduct(t, tofu)
+	k.runJobs(t)
+	eventually(t, "the unused picture is removed", func() bool { return !exists(unused) })
+	if !exists(used) || !exists(fresh) {
+		t.Errorf("a picture in use (%v) or a new one (%v) was removed", exists(used), exists(fresh))
+	}
+
+	k.addProduct(t, product("Miso", "have"))
+	old := upload(25 * time.Hour)
+	_ = k.conn.Close()
+	if err := uploads.RemoveUnused(t.Context()); err == nil || !exists(old) {
+		t.Errorf("err = %v; without the list of used pictures nothing may be removed", err)
 	}
 }

@@ -133,9 +133,17 @@ func TestBuyingSomethingNewCreatesAProduct(t *testing.T) {
 	if id := got.Ingredients[1].ProductID; id == nil || *id != products[0].ID {
 		t.Errorf("the recipe does not know the new product: %+v", got.Ingredients)
 	}
-	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", products[0].ID), product("Eggs", "have"))
-	if p := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[0]; p.Source != "manual" {
-		t.Errorf("source after entering the nutrition = %q, want manual", p.Source)
+	known := product("Eggs", "have")
+	for _, source := range []string{"shopping", "gemini", ""} { // still unknown, estimated, typed
+		known["source"] = source
+		if source == "" {
+			delete(known, "source")
+			source = "manual"
+		}
+		call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", products[0].ID), known)
+		if p := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[0]; p.Source != source {
+			t.Errorf("source = %q, want %q", p.Source, source)
+		}
 	}
 
 	call[any](t, k, http.MethodPost, "/api/shopping/clear-bought", nil)
@@ -167,7 +175,7 @@ func TestRenamingAProductConnectsWhatWaitedForIt(t *testing.T) {
 // Several items are only bought at once from the chat, so this test calls the service.
 func TestBuyingTheSameNewThingTwice(t *testing.T) {
 	k := start(t)
-	fridge := service.NewFridge(repo.NewProducts(k.conn), repo.NewShopping(k.conn), service.NewUploads(t.TempDir()), k.hub)
+	fridge := service.NewFridge(repo.NewProducts(k.conn), repo.NewShopping(k.conn), service.NewUploads(k.dir, repo.NewSystem(k.conn), k.clock.Now), k.hub)
 	for _, item := range []domain.ShoppingItem{{Name: "Eggs", Quantity: "2 pcs"}, {Name: "eggs", Quantity: "4 pcs"}, {Name: "Miso"}} {
 		if err := fridge.AddToList(t.Context(), item); err != nil {
 			t.Fatal(err)

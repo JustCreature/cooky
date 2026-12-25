@@ -34,6 +34,7 @@ type kitchen struct {
 	remote *remote
 	stop   context.CancelFunc // tells the app that the server is stopping
 	app    *app.App
+	dir    string // data directory
 }
 
 type clock struct{ now atomic.Pointer[time.Time] }
@@ -111,7 +112,7 @@ func start(t *testing.T) kitchen {
 		external.Close()
 		_ = conn.Close()
 	})
-	return kitchen{srv, a.Hub, conn, clk, fake, stop, a}
+	return kitchen{srv, a.Hub, conn, clk, fake, stop, a, cfg.DataDir}
 }
 
 // send makes a request with an optional JSON body and returns the status and raw answer.

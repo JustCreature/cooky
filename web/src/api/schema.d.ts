@@ -207,7 +207,7 @@ export interface paths {
         put?: never;
         /**
          * Recognise a product on a photo of its barcode or nutrition table
-         * @description Returns a suggestion and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
+         * @description Returns a suggestion and saves no product. Uses Open Food Facts first and Gemini when that is not enough.
          */
         post: operations["scan-photo"];
         delete?: never;
@@ -545,36 +545,6 @@ export interface components {
             /** @enum {string} */
             type: "task" | "calendar";
         };
-        CreateProductInputBody: {
-            barcode?: string;
-            /** Format: double */
-            carbs_100g: number;
-            /** @enum {string} */
-            category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
-            /** @enum {string} */
-            default_unit: "g" | "ml" | "pcs";
-            /** Format: double */
-            fat_100g: number;
-            /**
-             * Format: double
-             * @description Required when default_unit is pcs
-             */
-            grams_per_piece?: number;
-            /** @description Name of an uploaded picture */
-            image?: string;
-            /** Format: double */
-            kcal_100g: number;
-            name: string;
-            /** Format: double */
-            protein_100g: number;
-            /**
-             * @default manual
-             * @enum {string}
-             */
-            source: "manual" | "off" | "gemini";
-            /** @enum {string} */
-            stock_status: "have" | "low" | "out";
-        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -698,6 +668,37 @@ export interface components {
             stock_status: "have" | "low" | "out";
             /** Format: date-time */
             updated_at: string;
+        };
+        ProductBody: {
+            barcode?: string;
+            /** Format: double */
+            carbs_100g: number;
+            /** @enum {string} */
+            category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @enum {string} */
+            default_unit: "g" | "ml" | "pcs";
+            /** Format: double */
+            fat_100g: number;
+            /**
+             * Format: double
+             * @description Required when default_unit is pcs
+             */
+            grams_per_piece?: number;
+            /** @description Name of an uploaded picture */
+            image?: string;
+            /** Format: double */
+            kcal_100g: number;
+            name: string;
+            /** Format: double */
+            protein_100g: number;
+            /**
+             * @description Where the nutrition comes from; shopping means that it is not known yet
+             * @default manual
+             * @enum {string}
+             */
+            source: "manual" | "shopping" | "off" | "gemini";
+            /** @enum {string} */
+            stock_status: "have" | "low" | "out";
         };
         ProductDraft: {
             barcode?: string;
@@ -1295,7 +1296,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateProductInputBody"];
+                "application/json": components["schemas"]["ProductBody"];
             };
         };
         responses: {
@@ -1348,7 +1349,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductDraft"];
+                "application/json": components["schemas"]["ProductBody"];
             };
         };
         responses: {
