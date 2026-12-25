@@ -1,0 +1,110 @@
+package repo
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
+	kcal_100g, protein_100g, fat_100g, carbs_100g, source, updated_at`
+
+// Products stores what is in the fridge and pantry.
+type Products struct{ db *sql.DB }
+
+// NewProducts returns a Products repo.
+func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
+
+func productFields(p *domain.Product) []any {
+	return []any{
+		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.UpdatedAt,
+	}
+}
+
+// List returns all products by name.
+func (r *Products) List(ctx context.Context) ([]domain.Product, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.Product, error) {
+		var p domain.Product
+		return p, rows.Scan(productFields(&p)...)
+	}, "SELECT "+productColumns+" FROM fridge_products ORDER BY name COLLATE NOCASE, id")
+}
+
+// Get returns one product.
+func (r *Products) Get(ctx context.Context, id int64) (domain.Product, error) {
+	return r.one(ctx, "id = ?", id)
+}
+
+// ByBarcode returns the product with this barcode.
+func (r *Products) ByBarcode(ctx context.Context, barcode string) (domain.Product, error) {
+	return r.one(ctx, "barcode = ?", barcode)
+}
+
+func (r *Products) one(ctx context.Context, where string, arg any) (domain.Product, error) {
+	var p domain.Product
+	err := r.db.QueryRowContext(ctx, "SELECT "+productColumns+" FROM fridge_products WHERE "+where, arg).Scan(productFields(&p)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, domain.ErrNotFound
+	}
+	if err != nil {
+		return p, fmt.Errorf("read product: %w", err)
+	}
+	return p, nil
+}
+
+// Create stores a product and returns its id.
+func (r *Products) Create(ctx context.Context, d domain.ProductDraft, source string) (int64, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	id, err := insertProduct(ctx, tx, d, source)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// insertProduct also connects ingredients and shopping items that were waiting for a product with this name.
+func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, source string) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
+		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g, source)
+		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
+		d.Kcal, d.Protein, d.Fat, d.Carbs, source).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("create product: %w", err)
+	}
+	for _, table := range []string{"recipe_ingredients", "shopping_items"} {
+		if _, err := tx.ExecContext(ctx, "UPDATE "+table+ //nolint:gosec // fixed table names
+			" SET product_id = ? WHERE product_id IS NULL AND name = ? COLLATE NOCASE", id, d.Name); err != nil {
+			return 0, fmt.Errorf("connect product to %s: %w", table, err)
+		}
+	}
+	return id, nil
+}
+
+// Update replaces everything people can enter about a product.
+func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft) error {
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
+		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
+		updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece, d.Kcal, d.Protein, d.Fat, d.Carbs, id))
+}
+
+// SetStock changes how much of a product is left.
+func (r *Products) SetStock(ctx context.Context, id int64, status string) error {
+	return mustAffect(r.db.ExecContext(ctx, setStock, status, id))
+}
+
+const setStock = "UPDATE fridge_products SET stock_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+
+// Delete removes a product. Recipes keep their ingredient lines.
+func (r *Products) Delete(ctx context.Context, id int64) error {
+	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM fridge_products WHERE id = ?", id))
+}

@@ -37,11 +37,12 @@ type Bot struct {
 	allowed   []int64
 	assistant *service.Assistant
 	home      *service.Home
+	fridge    *service.Fridge
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home) *Bot {
-	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home}
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge) *Bot {
+	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge}
 }
 
 // Run handles messages until ctx ends, then waits for the replies in progress.
@@ -143,7 +144,11 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return describe(recipe), nil
+		list, err := b.fridge.ShoppingList(ctx)
+		if err != nil {
+			return "", err
+		}
+		return describe(recipe, list), nil
 	default:
 		return help, nil
 	}
@@ -179,14 +184,21 @@ func splitCommand(text string) (command, rest string) {
 	return strings.ToLower(command), rest
 }
 
-func describe(r domain.Recipe) string {
+func describe(r domain.Recipe, list []domain.ShoppingItem) string {
 	var s strings.Builder
 	fmt.Fprintf(&s, "%s is on the kitchen screen (%d servings, about %d min).\n", r.Title, r.Servings, r.EstTotalSec/60)
-	if len(r.Ingredients) > 0 {
-		s.WriteString("\nShopping list:\n")
+	missing := 0
+	for _, i := range list {
+		if i.RecipeID == nil || *i.RecipeID != r.ID || i.IsBought {
+			continue
+		}
+		if missing++; missing == 1 {
+			s.WriteString("\nShopping list:\n")
+		}
+		fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity))
 	}
-	for _, i := range r.Ingredients {
-		fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity()))
+	if missing == 0 {
+		s.WriteString("\nEverything you need is in the kitchen.")
 	}
 	return strings.TrimSpace(s.String())
 }

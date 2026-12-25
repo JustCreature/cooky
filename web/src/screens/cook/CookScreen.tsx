@@ -8,6 +8,7 @@ import { formatSeconds } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color, compactWidth, radius } from "../../theme";
 import { Card, Note } from "../../ui/controls";
+import { plain, Pills } from "../../ui/Pills";
 import { RecipeDetail } from "./RecipeDetail";
 import { WishForm } from "./WishForm";
 
@@ -48,20 +49,7 @@ function Library({ selected }: { selected?: number }) {
     <Card style={styles.library}>
       <Text role="heading" style={styles.heading}>Recipes</Text>
       {!sidebar && <WishForm />}
-      <View role="radiogroup" aria-label="Filter recipes" style={styles.filters}>
-        {(Object.keys(filters) as Filter[]).map((name) => (
-          <Pressable
-            key={name}
-            role="radio"
-            aria-label={name}
-            aria-checked={name === filter}
-            onPress={() => setFilter(name)}
-            style={[styles.filter, name === filter && styles.active]}
-          >
-            <Text style={[styles.filterText, name === filter && styles.activeText]}>{name}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Pills label="Filter recipes" options={plain(Object.keys(filters) as Filter[])} value={filter} onChange={setFilter} />
       {error && !data && <Note>Could not load recipes: {error}</Note>}
       {recipes?.length === 0 && <Note>{filter === "All" ? "No recipes yet" : "No recipes match this filter"}</Note>}
       <View style={sidebar ? styles.list : styles.grid}>
@@ -104,18 +92,7 @@ const styles = StyleSheet.create({
   detail: { flex: 1, minWidth: 0 },
   library: { gap: 12 },
   heading: { color: color.text, fontSize: 22, fontWeight: "700" },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  filter: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    justifyContent: "center",
-    backgroundColor: color.control,
-    borderWidth: 1,
-    borderColor: color.border,
-    borderRadius: 999,
-  },
   active: { backgroundColor: color.accentSoft, borderColor: color.accent },
-  filterText: { color: color.muted, fontSize: 14, fontWeight: "600" },
   activeText: { color: color.accent },
   list: { gap: 8 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },

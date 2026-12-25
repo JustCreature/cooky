@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+import { emptyKitchen } from "./kitchen";
+
+test.afterEach(({ request }) => emptyKitchen(request));
+
 test("creates a recipe from a wish, answers questions and copies the prompt", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/#cook");

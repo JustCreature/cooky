@@ -13,6 +13,30 @@ components:
       required:
         - now
       type: object
+    AddShoppingInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 120
+          minLength: 1
+          type: string
+        quantity:
+          maxLength: 60
+          type: string
+        store_category:
+          default: other
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+      required:
+        - name
+      type: object
     AnswerOutputBody:
       additionalProperties: false
       properties:
@@ -217,6 +241,11 @@ components:
           maxLength: 120
           minLength: 1
           type: string
+        product_id:
+          description: The matching fridge product
+          format: int64
+          readOnly: true
+          type: integer
         store_category:
           enum:
             - produce
@@ -240,6 +269,158 @@ components:
         - amount
         - unit
         - store_category
+      type: object
+    Product:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+        carbs_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        default_unit:
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+        fat_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        grams_per_piece:
+          description: Required when default_unit is pcs
+          format: double
+          maximum: 10000
+          minimum: 0.1
+          type: number
+        id:
+          format: int64
+          type: integer
+        kcal_100g:
+          format: double
+          maximum: 950
+          minimum: 0
+          type: number
+        name:
+          maxLength: 120
+          minLength: 1
+          type: string
+        protein_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        source:
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - gemini
+          type: string
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - source
+        - updated_at
+        - name
+        - category
+        - stock_status
+        - default_unit
+        - kcal_100g
+        - protein_100g
+        - fat_100g
+        - carbs_100g
+      type: object
+    ProductDraft:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+        carbs_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        default_unit:
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+        fat_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        grams_per_piece:
+          description: Required when default_unit is pcs
+          format: double
+          maximum: 10000
+          minimum: 0.1
+          type: number
+        kcal_100g:
+          format: double
+          maximum: 950
+          minimum: 0
+          type: number
+        name:
+          maxLength: 120
+          minLength: 1
+          type: string
+        protein_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+      required:
+        - name
+        - category
+        - stock_status
+        - default_unit
+        - kcal_100g
+        - protein_100g
+        - fat_100g
+        - carbs_100g
       type: object
     Recipe:
       additionalProperties: false
@@ -398,6 +579,44 @@ components:
         - started_at
         - timers
       type: object
+    ShoppingItem:
+      additionalProperties: false
+      properties:
+        id:
+          format: int64
+          type: integer
+        is_bought:
+          type: boolean
+        name:
+          type: string
+        product_id:
+          format: int64
+          type: integer
+        quantity:
+          examples:
+            - 200 g
+          type: string
+        recipe_id:
+          format: int64
+          type: integer
+        recipe_title:
+          type: string
+        store_category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+      required:
+        - id
+        - name
+        - store_category
+        - is_bought
+      type: object
     StartInputBody:
       additionalProperties: false
       properties:
@@ -432,6 +651,18 @@ components:
         - title
         - text
         - est_timer_sec
+      type: object
+    StockInputBody:
+      additionalProperties: false
+      properties:
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+      required:
+        - stock_status
       type: object
     Timer:
       additionalProperties: false
@@ -514,6 +745,14 @@ components:
           type: boolean
       required:
         - is_favorite
+      type: object
+    UpdateShoppingInputBody:
+      additionalProperties: false
+      properties:
+        is_bought:
+          type: boolean
+      required:
+        - is_bought
       type: object
     Weather:
       additionalProperties: false
@@ -710,6 +949,182 @@ paths:
       summary: Live updates (Server-Sent Events)
       tags:
         - System
+  /api/fridge/products:
+    get:
+      operationId: list-products
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/Product"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Everything in the fridge and pantry, by name
+      tags:
+        - Fridge
+    post:
+      operationId: create-product
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductDraft"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+          description: Created
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Add a product
+      tags:
+        - Fridge
+  /api/fridge/products/{id}:
+    delete:
+      operationId: delete-product
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Delete a product; recipes keep their ingredients
+      tags:
+        - Fridge
+    put:
+      operationId: update-product
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductDraft"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Change the details of a product
+      tags:
+        - Fridge
+  /api/fridge/products/{id}/stock:
+    patch:
+      operationId: set-product-stock
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: "Set how much is left: have, low or out"
+      tags:
+        - Fridge
   /api/health:
     get:
       operationId: get-health
@@ -1191,3 +1606,132 @@ paths:
       summary: Prompt to paste into the Gemini app
       tags:
         - Assistant
+  /api/shopping:
+    get:
+      operationId: list-shopping
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/ShoppingItem"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The shopping list, open items first
+      tags:
+        - Shopping
+    post:
+      operationId: add-shopping-item
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddShoppingInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Put something on the shopping list
+      tags:
+        - Shopping
+  /api/shopping/clear-bought:
+    post:
+      operationId: clear-bought-items
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Remove everything that is checked off
+      tags:
+        - Shopping
+  /api/shopping/{id}:
+    delete:
+      operationId: delete-shopping-item
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Remove an item without buying it
+      tags:
+        - Shopping
+    patch:
+      operationId: update-shopping-item
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateShoppingInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Check an item off (this restocks the fridge) or put it back
+      tags:
+        - Shopping

@@ -23,6 +23,7 @@ type Deps struct {
 	Recipes   *service.Recipes
 	Cooking   *service.Cooking
 	Assistant *service.Assistant
+	Fridge    *service.Fridge
 	Hub       *events.Hub
 	Web       http.Handler // serves everything outside /api/
 }
@@ -59,6 +60,8 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	registerRecipes(api, d.Recipes)
 	registerCooking(api, d.Cooking)
 	registerAssistant(api, d.Assistant)
+	registerFridge(api, d.Fridge)
+	registerShopping(api, d.Fridge)
 	registerStream(api, d.Hub)
 	return api
 }

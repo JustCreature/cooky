@@ -38,6 +38,7 @@ type Step struct {
 
 // Ingredient is one line of the ingredient list.
 type Ingredient struct {
+	ProductID     *int64  `json:"product_id,omitempty" readOnly:"true" doc:"The matching fridge product"`
 	Name          string  `json:"name" minLength:"1" maxLength:"120"`
 	Amount        float64 `json:"amount" minimum:"0"`
 	Unit          string  `json:"unit" enum:"g,ml,pcs,tbsp,tsp"`
@@ -61,11 +62,4 @@ type RecipeDraft struct {
 	Ingredients []Ingredient `json:"ingredients" maxItems:"100" nullable:"false"`
 	SourceURL   string       `json:"source_url,omitempty" maxLength:"2000"`
 	SourceType  string       `json:"source_type,omitempty" enum:"telegram,youtube,instagram,manual"`
-}
-
-// ShoppingItem is something to buy.
-type ShoppingItem struct {
-	Name          string
-	Quantity      string
-	StoreCategory string
 }

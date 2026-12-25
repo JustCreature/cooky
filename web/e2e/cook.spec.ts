@@ -1,5 +1,7 @@
 import { type APIRequestContext, expect, test } from "@playwright/test";
 
+import { emptyKitchen } from "./kitchen";
+
 async function addRecipe(request: APIRequestContext, title: string): Promise<number> {
   const response = await request.post("/api/recipes", {
     data: {
@@ -17,11 +19,7 @@ async function addRecipe(request: APIRequestContext, title: string): Promise<num
   return ((await response.json()) as { id: number }).id;
 }
 
-test.afterEach(async ({ request }) => {
-  await request.post("/api/cooking/finish", { data: { outcome: "abandoned" } });
-  const recipes = (await (await request.get("/api/recipes")).json()) as { id: number }[];
-  await Promise.all(recipes.map(({ id }) => request.delete(`/api/recipes/${id}`)));
-});
+test.afterEach(({ request }) => emptyKitchen(request));
 
 test("cooks a recipe with timers, from the library to the finished dish", async ({ page, request }) => {
   await addRecipe(request, "Miso Ramen");
