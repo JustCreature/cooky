@@ -1,0 +1,54 @@
+package domain
+
+// Recipe statuses.
+const (
+	RecipePlanned = "planned"
+	RecipeCooked  = "cooked"
+)
+
+// RecipeSummary is what the recipe list shows.
+type RecipeSummary struct {
+	ID            int64  `json:"id"`
+	Title         string `json:"title"`
+	Status        string `json:"status" enum:"planned,cooked"`
+	IsFavorite    bool   `json:"is_favorite"`
+	Servings      int    `json:"servings"`
+	EstTotalSec   int    `json:"est_total_sec"`
+	LastActualSec *int   `json:"last_actual_sec,omitempty" doc:"How long it took last time"`
+}
+
+// Recipe is a complete recipe.
+type Recipe struct {
+	RecipeSummary
+	SourceURL   string       `json:"source_url,omitempty"`
+	SourceType  string       `json:"source_type,omitempty"`
+	Steps       []Step       `json:"steps" nullable:"false"`
+	Ingredients []Ingredient `json:"ingredients" nullable:"false"`
+}
+
+// Step is one cooking step.
+type Step struct {
+	StepNum     int    `json:"step_num" readOnly:"true"`
+	Title       string `json:"title" minLength:"1" maxLength:"120"`
+	Text        string `json:"text" maxLength:"2000"`
+	EstTimerSec int    `json:"est_timer_sec" minimum:"0" maximum:"86400" doc:"0 when the step needs no timer"`
+}
+
+// Ingredient is one line of the ingredient list.
+type Ingredient struct {
+	Name          string  `json:"name" minLength:"1" maxLength:"120"`
+	Amount        float64 `json:"amount" minimum:"0"`
+	Unit          string  `json:"unit" enum:"g,ml,pcs,tbsp,tsp"`
+	StoreCategory string  `json:"store_category" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+}
+
+// RecipeDraft is the content of a new recipe.
+type RecipeDraft struct {
+	Title       string       `json:"title" minLength:"1" maxLength:"200"`
+	Servings    int          `json:"servings" minimum:"1" maximum:"50"`
+	EstTotalSec int          `json:"est_total_sec" minimum:"0"`
+	Steps       []Step       `json:"steps" minItems:"1" maxItems:"50" nullable:"false"`
+	Ingredients []Ingredient `json:"ingredients" maxItems:"100" nullable:"false"`
+	SourceURL   string       `json:"source_url,omitempty" maxLength:"2000"`
+	SourceType  string       `json:"source_type,omitempty" enum:"telegram,youtube,instagram,manual"`
+}

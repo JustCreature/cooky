@@ -1,0 +1,37 @@
+import type { Schemas } from "../api/client";
+
+export type Session = Schemas["Session"];
+export type Timer = Schemas["Timer"];
+
+/** Seconds left, negative in overtime. Mirrors Timer.Remaining on the server. */
+export function remaining(timer: Timer, now: number): number {
+  if (timer.status === "running" && timer.ends_at) return Math.round((Date.parse(timer.ends_at) - now) / 1000);
+  if (timer.status === "paused") return timer.paused_remaining_sec ?? 0;
+  return timer.est_sec + timer.adjust_sec;
+}
+
+/** 95 becomes "01:35", 3700 becomes "1:01:40", and overtime gets a plus: -5 becomes "+00:05". */
+export function formatSeconds(seconds: number): string {
+  const total = Math.abs(Math.trunc(seconds));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const hours = Math.floor(total / 3600);
+  const text = `${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+  return `${seconds <= -1 ? "+" : ""}${hours > 0 ? `${hours}:` : ""}${text}`;
+}
+
+/** Running timers, the most urgent one first. */
+export function runningTimers(session: Session, now: number): Timer[] {
+  return session.timers
+    .filter((timer) => timer.status === "running")
+    .sort((a, b) => remaining(a, now) - remaining(b, now));
+}
+
+/** Text for the alert above the cooking pill, or undefined when nothing is due within two minutes. */
+export function timerAlert(session: Session, now: number): string | undefined {
+  const [timer] = runningTimers(session, now);
+  if (!timer) return undefined;
+  const left = remaining(timer, now);
+  if (left <= 0) return `${timer.label}: time is up`;
+  if (left > 120) return undefined;
+  return left > 60 ? `${timer.label}: 2m left` : `${timer.label}: 1m left`;
+}

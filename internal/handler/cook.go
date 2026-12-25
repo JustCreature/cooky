@@ -1,0 +1,138 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/service"
+)
+
+type recipesOutput struct {
+	Body []domain.RecipeSummary `nullable:"false"`
+}
+
+type recipeOutput struct {
+	Body domain.Recipe
+}
+
+type createRecipeInput struct {
+	Body domain.RecipeDraft
+}
+
+type updateRecipeInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		IsFavorite bool `json:"is_favorite"`
+	}
+}
+
+type activeOutput struct {
+	Body struct {
+		Session *domain.Session `json:"session,omitempty" doc:"Missing when nothing is being cooked"`
+		Now     time.Time       `json:"now" doc:"Server time, for screens whose clock is off"`
+	}
+}
+
+type startInput struct {
+	Body struct {
+		RecipeID int64 `json:"recipe_id"`
+	}
+}
+
+type finishInput struct {
+	Body struct {
+		Outcome string `json:"outcome" enum:"completed,abandoned"`
+	}
+}
+
+type timerInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Action   string `json:"action" enum:"start,pause,done,reset,adjust"`
+		DeltaSec int    `json:"delta_sec,omitempty" minimum:"-3600" maximum:"3600" doc:"Only for adjust"`
+	}
+}
+
+func registerRecipes(api huma.API, svc *service.Recipes) {
+	tags := []string{"Recipes"}
+
+	register(api, huma.Operation{
+		OperationID: "list-recipes", Method: http.MethodGet, Path: "/api/recipes", Tags: tags,
+		Summary: "All recipes, newest first",
+	}, func(ctx context.Context, _ *struct{}) (*recipesOutput, error) {
+		list, err := svc.List(ctx)
+		return &recipesOutput{Body: list}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "get-recipe", Method: http.MethodGet, Path: "/api/recipes/{id}", Tags: tags,
+		Summary: "One recipe with steps and ingredients", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*recipeOutput, error) {
+		recipe, err := svc.Get(ctx, in.ID)
+		return &recipeOutput{Body: recipe}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "create-recipe", Method: http.MethodPost, Path: "/api/recipes", Tags: tags,
+		Summary: "Add a recipe", DefaultStatus: http.StatusCreated,
+	}, func(ctx context.Context, in *createRecipeInput) (*recipeOutput, error) {
+		recipe, err := svc.Create(ctx, in.Body)
+		return &recipeOutput{Body: recipe}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "update-recipe", Method: http.MethodPatch, Path: "/api/recipes/{id}", Tags: tags,
+		Summary: "Mark or unmark a favorite", DefaultStatus: http.StatusNoContent, Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *updateRecipeInput) (*struct{}, error) {
+		return nil, svc.SetFavorite(ctx, in.ID, in.Body.IsFavorite)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "delete-recipe", Method: http.MethodDelete, Path: "/api/recipes/{id}", Tags: tags,
+		Summary: "Delete a recipe and its cooking history", Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, svc.Delete(ctx, in.ID)
+	})
+}
+
+func registerCooking(api huma.API, svc *service.Cooking) {
+	tags := []string{"Cooking"}
+
+	register(api, huma.Operation{
+		OperationID: "get-active-cooking", Method: http.MethodGet, Path: "/api/cooking/active", Tags: tags,
+		Summary: "The cooking session in progress, with its timers",
+	}, func(ctx context.Context, _ *struct{}) (*activeOutput, error) {
+		session, now, err := svc.Active(ctx)
+		out := &activeOutput{}
+		out.Body.Session, out.Body.Now = session, now
+		return out, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "start-cooking", Method: http.MethodPost, Path: "/api/cooking/start", Tags: tags,
+		Summary: "Start cooking a recipe", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *startInput) (*struct{}, error) {
+		return nil, svc.Start(ctx, in.Body.RecipeID)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "finish-cooking", Method: http.MethodPost, Path: "/api/cooking/finish", Tags: tags,
+		Summary: "Finish or abandon the session in progress", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *finishInput) (*struct{}, error) {
+		return nil, svc.Finish(ctx, in.Body.Outcome == domain.SessionCompleted)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "control-timer", Method: http.MethodPost, Path: "/api/cooking/timers/{id}", Tags: tags,
+		Summary: "Start, pause, finish, reset or adjust a step timer", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *timerInput) (*struct{}, error) {
+		return nil, svc.ControlTimer(ctx, in.ID, in.Body.Action, in.Body.DeltaSec)
+	})
+}

@@ -2,9 +2,10 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 
 import { color, compactWidth, radius } from "../theme";
 import { Icon } from "../ui/Icon";
-import { type TabId, tabs } from "./tabs";
+import { CookingPill } from "./CookingPill";
+import { open, type TabId, tabs } from "./tabs";
 
-export function BottomNav({ active, onSelect }: { active: TabId; onSelect: (tab: TabId) => void }) {
+export function BottomNav({ active }: { active: TabId }) {
   const compact = useWindowDimensions().width < compactWidth;
   return (
     <View style={styles.bar}>
@@ -18,7 +19,7 @@ export function BottomNav({ active, onSelect }: { active: TabId; onSelect: (tab:
               role="tab"
               aria-label={label}
               aria-selected={selected}
-              onPress={() => onSelect(id)}
+              onPress={() => open(id)}
               style={[styles.tab, selected && styles.selected]}
             >
               <Icon name={id} color={tint} />
@@ -27,6 +28,7 @@ export function BottomNav({ active, onSelect }: { active: TabId; onSelect: (tab:
           );
         })}
       </View>
+      <CookingPill />
     </View>
   );
 }

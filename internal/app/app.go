@@ -35,11 +35,15 @@ func New(cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) 
 		cfg.BackgroundDir(), cfg.Zone, now,
 	)
 
+	recipeRepo, cookingRepo := repo.NewRecipes(db), repo.NewCooking(db)
+	recipes := service.NewRecipes(recipeRepo, cookingRepo, hub)
+	cooking := service.NewCooking(cookingRepo, recipeRepo, hub, now)
+
 	return &App{
 		Hub:    hub,
 		System: system,
 		Handler: handler.New(handler.Deps{
-			System: system, Home: home, Ambient: ambient, Hub: hub, Web: web,
+			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Hub: hub, Web: web,
 		}),
 	}
 }
