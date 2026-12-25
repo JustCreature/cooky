@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { formatSeconds, type Session, type Timer, timerAlert } from "./timers";
+import { canShorten, elapsed, formatSeconds, type Session, type Timer, timerAlert } from "./timers";
 
 const now = Date.parse("2026-12-25T18:00:00Z");
 
@@ -35,4 +35,21 @@ test.each([
   ["a timer ended", [0, 30], "Step 1: time is up"],
 ])("alert when %s", (_name, left, text) => {
   expect(timerAlert(session(...left), now)).toBe(text);
+});
+
+test("elapsed time does not start below zero", () => {
+  const started = { ...session(), started_at: new Date(now).toISOString() };
+  expect(elapsed(started, now + 5000)).toBe(5);
+  expect(elapsed(started, now - 1500)).toBe(0);
+});
+
+test.each<[Timer["status"], number, number, boolean]>([
+  ["idle", 180, 0, true],
+  ["idle", 180, -120, false],
+  ["idle", 45, 0, false],
+  ["idle", 60, 60, true],
+  ["running", 60, 0, true],
+  ["done", 60, 0, true],
+])("a timer that is %s with %i seconds and %i adjusted can be shortened: %s", (status, est_sec, adjust_sec, expected) => {
+  expect(canShorten({ id: 1, step_num: 1, label: "Step", status, est_sec, adjust_sec })).toBe(expected);
 });

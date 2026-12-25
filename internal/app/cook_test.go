@@ -3,7 +3,9 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,5 +150,87 @@ func TestOnlyOneSessionAtATime(t *testing.T) {
 	}
 	if code, _ := k.send(t, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"}); code != 404 {
 		t.Errorf("finishing twice = %d, want 404", code)
+	}
+}
+
+// atOnce sends requests at the same time and returns their status codes in the same order.
+func atOnce(requests ...func() int) []int {
+	codes := make([]int, len(requests))
+	var wg sync.WaitGroup
+	for i, send := range requests {
+		wg.Go(func() { codes[i] = send() })
+	}
+	wg.Wait()
+	return codes
+}
+
+// The races below need luck to go wrong, so every test tries a few times.
+const attempts = 20
+
+func TestStartingAtTheSameTime(t *testing.T) {
+	k := start(t)
+	first := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	second := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	cook := func(recipe domain.Recipe) func() int {
+		return func() int {
+			code, _ := k.send(t, http.MethodPost, "/api/cooking/start", map[string]any{"recipe_id": recipe.ID})
+			return code
+		}
+	}
+	for range attempts {
+		if codes := atOnce(cook(first), cook(first), cook(first)); !slices.Equal(codes, []int{204, 204, 204}) {
+			t.Fatalf("starting the same recipe = %v, want 204 for all", codes)
+		}
+		call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "abandoned"})
+
+		codes := atOnce(cook(first), cook(second))
+		if slices.Sort(codes); !slices.Equal(codes, []int{204, 409}) {
+			t.Fatalf("starting two recipes = %v, want one 204 and one 409", codes)
+		}
+		call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "abandoned"})
+	}
+}
+
+func TestDeletingARecipeWhileItStarts(t *testing.T) {
+	k := start(t)
+	for range attempts {
+		recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+		codes := atOnce(func() int {
+			code, _ := k.send(t, http.MethodPost, "/api/cooking/start", map[string]any{"recipe_id": recipe.ID})
+			return code
+		}, func() int {
+			code, _ := k.send(t, http.MethodDelete, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
+			return code
+		})
+		switch {
+		case slices.Equal(codes, []int{204, 409}):
+			call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "abandoned"})
+		case !slices.Equal(codes, []int{404, 204}):
+			t.Fatalf("start and delete = %v, want only one to succeed", codes)
+		}
+	}
+}
+
+func TestFinishKeepsAnAdjustmentMadeAtTheSameTime(t *testing.T) {
+	k := start(t)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	for range attempts {
+		k.cook(t, recipe)
+		k.timer(t, 2, "start", 0)
+		id := k.active(t).Session.Timers[1].ID
+		codes := atOnce(func() int {
+			code, _ := k.send(t, http.MethodPost, fmt.Sprintf("/api/cooking/timers/%d", id), map[string]any{"action": "adjust", "delta_sec": 60})
+			return code
+		}, func() int {
+			code, _ := k.send(t, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"})
+			return code
+		})
+		var saved int
+		if err := k.conn.QueryRowContext(t.Context(), "SELECT adjust_sec FROM session_timers WHERE id = ?", id).Scan(&saved); err != nil {
+			t.Fatal(err)
+		}
+		if codes[1] != 204 || (codes[0] == 204) != (saved == 60) {
+			t.Fatalf("adjust and finish = %v, but the saved adjustment is %d", codes, saved)
+		}
 	}
 }

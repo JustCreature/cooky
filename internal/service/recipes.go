@@ -15,14 +15,13 @@ const TopicRecipes = "recipes"
 
 // Recipes manages the recipe library.
 type Recipes struct {
-	repo    *repo.Recipes
-	cooking *repo.Cooking
-	hub     *events.Hub
+	repo *repo.Recipes
+	hub  *events.Hub
 }
 
 // NewRecipes returns a Recipes service.
-func NewRecipes(r *repo.Recipes, cooking *repo.Cooking, hub *events.Hub) *Recipes {
-	return &Recipes{repo: r, cooking: cooking, hub: hub}
+func NewRecipes(r *repo.Recipes, hub *events.Hub) *Recipes {
+	return &Recipes{repo: r, hub: hub}
 }
 
 // List returns all recipes, newest first.
@@ -64,13 +63,6 @@ func (s *Recipes) SetFavorite(ctx context.Context, id int64, favorite bool) erro
 
 // Delete removes a recipe, unless it is being cooked right now.
 func (s *Recipes) Delete(ctx context.Context, id int64) error {
-	active, err := s.cooking.Active(ctx)
-	if err != nil {
-		return err
-	}
-	if active != nil && active.RecipeID == id {
-		return fmt.Errorf("%w: finish cooking this recipe first", domain.ErrConflict)
-	}
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}

@@ -10,6 +10,16 @@ export function remaining(timer: Timer, now: number): number {
   return timer.est_sec + timer.adjust_sec;
 }
 
+/** Whether -1m has an effect. The server keeps at least a minute on a timer that was not started yet. */
+export function canShorten(timer: Timer): boolean {
+  return timer.status !== "idle" || timer.est_sec + timer.adjust_sec > 60;
+}
+
+/** Seconds since cooking started. Not negative, because the server time is only known up to the network delay. */
+export function elapsed(session: Session, now: number): number {
+  return Math.max(0, (now - Date.parse(session.started_at)) / 1000);
+}
+
 /** 95 becomes "01:35", 3700 becomes "1:01:40", and overtime gets a plus: -5 becomes "+00:05". */
 export function formatSeconds(seconds: number): string {
   const total = Math.abs(Math.trunc(seconds));

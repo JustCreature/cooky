@@ -29,6 +29,9 @@ const (
 	ActionAdjust = "adjust"
 )
 
+// minIdleSec is the shortest length that -1m leaves on a timer before it is started.
+const minIdleSec = 60
+
 // Session is one time a recipe is cooked.
 type Session struct {
 	ID          int64     `json:"id"`
@@ -46,7 +49,7 @@ type Timer struct {
 	StepNum            int        `json:"step_num"`
 	Label              string     `json:"label"`
 	EstSec             int        `json:"est_sec" doc:"Estimate from the recipe, 0 when the step needs no timer"`
-	AdjustSec          int        `json:"adjust_sec" doc:"Sum of the -1m and +1m taps"`
+	AdjustSec          int        `json:"adjust_sec" doc:"How far the -1m and +1m taps moved the end"`
 	EndsAt             *time.Time `json:"ends_at,omitempty" doc:"Set while running"`
 	PausedRemainingSec *int       `json:"paused_remaining_sec,omitempty" doc:"Set while paused, negative in overtime"`
 	ActualSec          *int       `json:"actual_sec,omitempty" doc:"Real duration, set when done"`
@@ -68,10 +71,10 @@ func (t Timer) Remaining(now time.Time) int {
 // Apply returns the timer after an action. deltaSec is only used by ActionAdjust.
 func (t Timer) Apply(action string, deltaSec int, now time.Time) (Timer, error) {
 	switch {
+	case t.EstSec == 0 && (action == ActionStart || action == ActionAdjust):
+		return t, fmt.Errorf("%w: this step has no timer", ErrInvalid)
+
 	case action == ActionStart && (t.Status == TimerIdle || t.Status == TimerPaused):
-		if t.EstSec == 0 {
-			return t, fmt.Errorf("%w: this step has no timer", ErrInvalid)
-		}
 		return t.running(t.Remaining(now), now), nil
 
 	case action == ActionPause && t.Status == TimerRunning:
@@ -117,7 +120,12 @@ func (t Timer) adjust(delta int, now time.Time) Timer {
 	}
 	before := t.Remaining(now)
 	after := before + delta
-	if delta < 0 { // removing time can finish a timer, but not push it into overtime
+	switch {
+	case delta > 0: // in overtime the new time counts from now, otherwise the timer could stay expired
+		after = max(before, 0) + delta
+	case t.Status == TimerIdle: // starting it must not create a timer that is already over
+		after = max(after, min(before, minIdleSec))
+	default: // removing time can finish a timer, but not push it into overtime
 		after = max(after, min(before, 0))
 	}
 	t.AdjustSec += after - before

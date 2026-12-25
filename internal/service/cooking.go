@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -34,16 +33,6 @@ func (s *Cooking) Active(ctx context.Context) (*domain.Session, time.Time, error
 
 // Start begins cooking a recipe. Starting the recipe that is already active changes nothing.
 func (s *Cooking) Start(ctx context.Context, recipeID int64) error {
-	active, err := s.repo.Active(ctx)
-	if err != nil {
-		return err
-	}
-	if active != nil {
-		if active.RecipeID == recipeID {
-			return nil
-		}
-		return fmt.Errorf("%w: finish cooking %s first", domain.ErrConflict, active.RecipeTitle)
-	}
 	recipe, err := s.recipes.Get(ctx, recipeID)
 	if err != nil {
 		return err
@@ -69,27 +58,25 @@ func (s *Cooking) ControlTimer(ctx context.Context, timerID int64, action string
 
 // Finish ends the active session. Timers that were started but not stopped end now.
 func (s *Cooking) Finish(ctx context.Context, completed bool) error {
-	session, err := s.repo.Active(ctx)
-	if err != nil {
-		return err
-	}
-	if session == nil {
-		return fmt.Errorf("%w: nothing is being cooked", domain.ErrNotFound)
-	}
 	now := s.now()
-	for i, t := range session.Timers {
-		if t.Status != domain.TimerRunning && t.Status != domain.TimerPaused {
-			continue
+	err := s.repo.Finish(ctx, now, func(session *domain.Session) error {
+		session.Status = domain.SessionAbandoned
+		if completed {
+			session.Status = domain.SessionCompleted
 		}
-		if session.Timers[i], err = t.Apply(domain.ActionDone, 0, now); err != nil {
-			return err
+		for i, t := range session.Timers {
+			if t.Status != domain.TimerRunning && t.Status != domain.TimerPaused {
+				continue
+			}
+			done, err := t.Apply(domain.ActionDone, 0, now)
+			if err != nil {
+				return err
+			}
+			session.Timers[i] = done
 		}
-	}
-	session.Status = domain.SessionAbandoned
-	if completed {
-		session.Status = domain.SessionCompleted
-	}
-	if err := s.repo.Finish(ctx, *session, now); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	s.hub.Publish(TopicCooking)

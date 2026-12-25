@@ -51,6 +51,23 @@ test("cooks a recipe with timers, from the library to the finished dish", async 
   await expect(page.getByRole("link", { name: "Miso Ramen" })).toBeVisible();
 });
 
+test("a timer that was not started keeps at least one minute", async ({ page, request }) => {
+  const id = await addRecipe(request, "Miso Ramen");
+  await request.post("/api/cooking/start", { data: { recipe_id: id } });
+  await page.goto(`/#cook/${id}`);
+  const broth = page.getByRole("group", { name: "Step 2" });
+  const remove = broth.getByRole("button", { name: "Remove one minute" });
+  await remove.click();
+  await expect(broth.getByRole("timer")).toHaveText("02:00");
+  await remove.click();
+  await expect(broth.getByRole("timer")).toHaveText("01:00");
+  await expect(remove).toBeDisabled();
+  await broth.getByRole("button", { name: "Add one minute" }).click();
+  await expect(broth.getByRole("timer")).toHaveText("02:00");
+  await expect(remove).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Add one minute" })).toHaveCount(1); // not for step 1, which has no timer
+});
+
 test("switches to the full recipe and keeps favorites", async ({ page, request }) => {
   const id = await addRecipe(request, "Lemon Pasta");
   await addRecipe(request, "Tofu Bowl");
