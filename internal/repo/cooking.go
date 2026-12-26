@@ -50,8 +50,8 @@ func activeSession(ctx context.Context, q querier) (*domain.Session, error) {
 	}
 	s.Used, err = collect(ctx, q, func(rows *sql.Rows) (domain.Used, error) {
 		var u domain.Used
-		return u, rows.Scan(&u.ID, &u.ProductID, &u.Name, &u.Grams, &u.Kcal, &u.Protein, &u.Fat, &u.Carbs)
-	}, `SELECT id, product_id, name, grams_used, kcal, protein, fat, carbs FROM session_ingredients WHERE session_id = ? ORDER BY id`, s.ID)
+		return u, rows.Scan(&u.ID, &u.ProductID, &u.Name, &u.Grams, &u.Kcal, &u.Protein, &u.Fat, &u.Carbs, &u.Source, &u.Confidence)
+	}, `SELECT id, product_id, name, grams_used, kcal, protein, fat, carbs, source, confidence FROM session_ingredients WHERE session_id = ? ORDER BY id`, s.ID)
 	return &s, err
 }
 
@@ -97,8 +97,9 @@ func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, used []domain
 }
 
 func insertUsed(ctx context.Context, tx execer, sessionID int64, u domain.Used) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO session_ingredients (session_id, product_id, name, grams_used, kcal, protein, fat, carbs)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, sessionID, u.ProductID, u.Name, u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_ingredients (session_id, product_id, name, grams_used, kcal, protein, fat, carbs, source, confidence)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sessionID, u.ProductID, u.Name, u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs, u.Source, u.Confidence); err != nil {
 		return fmt.Errorf("create used product: %w", err)
 	}
 	return nil
@@ -111,9 +112,10 @@ func (r *Cooking) AddUsed(ctx context.Context, sessionID int64, u domain.Used) e
 
 // UpdateUsed corrects an amount in the active session.
 func (r *Cooking) UpdateUsed(ctx context.Context, u domain.Used) error {
-	return mustAffect(r.db.ExecContext(ctx, `UPDATE session_ingredients SET grams_used = ?, kcal = ?, protein = ?, fat = ?, carbs = ?
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE session_ingredients SET grams_used = ?, kcal = ?, protein = ?, fat = ?, carbs = ?,
+		source = ?, confidence = ?
 		WHERE id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`,
-		u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs, u.ID))
+		u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs, u.Source, u.Confidence, u.ID))
 }
 
 // RemoveUsed deletes a product from the active session.

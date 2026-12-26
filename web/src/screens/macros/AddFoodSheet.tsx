@@ -10,7 +10,7 @@ import { parseAmount, readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
-import { lacksNutrition } from "../fridge/products";
+import { lacksNutrition, per100 } from "../fridge/products";
 import type { Person, Profile } from "./stats";
 
 type NewEntry = Schemas["NewEntry"];
@@ -45,7 +45,7 @@ export function AddFoodSheet({ date, meal: firstMeal, people, person: firstPerso
   const [, run] = useBusy();
   const add: OnAdd = (food) =>
     run(async () => {
-      await change("macros", api.POST("/api/macros/diary", { body: { unit: "g", ...food(), date, meal, person } }));
+      await change("macros", api.POST("/api/macros/diary", { body: { unit: "g", source: "manual", ...food(), date, meal, person } }));
       onClose();
     });
   return (
@@ -82,7 +82,7 @@ function FromFridge({ onAdd }: { onAdd: OnAdd }) {
       <Chooser
         label="Search the fridge"
         empty="No product with nutrition values yet"
-        options={products?.map(({ id, name, kcal_100g }) => ({ id, name, detail: `${Math.round(kcal_100g)} kcal / 100` }))}
+        options={products?.map((option) => ({ id: option.id, name: option.name, detail: per100(option) }))}
         selected={id}
         onSelect={setId}
       />

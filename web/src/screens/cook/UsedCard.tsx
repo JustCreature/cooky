@@ -8,8 +8,10 @@ import { color } from "../../theme";
 import { Chooser } from "../../ui/Chooser";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { parseAmount, readAmount } from "../../ui/numbers";
+import { blend, describeOrigin } from "../../ui/origin";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
+import { per100 } from "../fridge/products";
 
 type Used = Session["used"][number];
 
@@ -18,6 +20,7 @@ export const totalKcal = (session: Session) => session.used.reduce((sum, { kcal 
 /** What really went into the dish. It starts with the amounts of the recipe. */
 export function UsedCard({ session }: { session: Session }) {
   const [adding, setAdding] = useState(false);
+  const origin = blend(session.used);
   return (
     <Card>
       <CardHeader icon="scale" title="Used products">
@@ -28,6 +31,7 @@ export function UsedCard({ session }: { session: Session }) {
         <Line key={used.id} used={used} />
       ))}
       {session.used.length > 0 && <Text style={styles.detail}>{`Total ${Math.round(totalKcal(session))} kcal`}</Text>}
+      {origin && totalKcal(session) > 0 && <Text style={styles.detail}>{describeOrigin(origin)}</Text>}
       {adding && <AddUsed onClose={() => setAdding(false)} />}
     </Card>
   );
@@ -50,7 +54,8 @@ function Line({ used }: { used: Used }) {
     <View style={styles.row}>
       <View style={styles.fill}>
         <Text style={styles.name}>{used.name}</Text>
-        <Text style={styles.detail}>{used.kcal > 0 ? `${Math.round(used.kcal)} kcal` : "No nutrition yet"}</Text>
+        {used.source !== "shopping" && <Text style={styles.detail}>{`${Math.round(used.kcal)} kcal`}</Text>}
+        <Text style={styles.detail}>{describeOrigin(used)}</Text>
       </View>
       <Field
         aria-label={`Grams of ${used.name}`}
@@ -90,7 +95,7 @@ function AddUsed({ onClose }: { onClose: () => void }) {
       <Chooser
         label="Search the fridge"
         empty="The fridge is empty"
-        options={products?.map(({ id, name, kcal_100g }) => ({ id, name, detail: `${Math.round(kcal_100g)} kcal / 100` }))}
+        options={products?.map((option) => ({ id: option.id, name: option.name, detail: per100(option) }))}
         selected={id}
         onSelect={setId}
       />

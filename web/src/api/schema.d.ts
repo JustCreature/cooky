@@ -1147,6 +1147,11 @@ export interface components {
         DayTotal: {
             /** Format: double */
             carbs: number;
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
             /** Format: date */
             date: string;
             /** Format: double */
@@ -1157,6 +1162,8 @@ export interface components {
             person: "me" | "wife";
             /** Format: double */
             protein: number;
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1262,6 +1269,11 @@ export interface components {
             amount?: string;
             /** Format: double */
             carbs: number;
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
             /** Format: date */
             date: string;
             /** Format: double */
@@ -1277,6 +1289,8 @@ export interface components {
             person: "me" | "wife";
             /** Format: double */
             protein: number;
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         Macros: {
             /** Format: double */
@@ -1351,6 +1365,11 @@ export interface components {
              * @description With product_id
              */
             amount?: number;
+            /**
+             * Format: int64
+             * @description With source estimate: how sure the estimate is, in percent
+             */
+            confidence?: number;
             /** Format: date */
             date: string;
             /** @description With name */
@@ -1371,6 +1390,12 @@ export interface components {
             /** Format: int64 */
             recipe_id?: number;
             /**
+             * @description With macros: typed by a person or estimated by an AI
+             * @default manual
+             * @enum {string}
+             */
+            source: "manual" | "estimate";
+            /**
              * @default g
              * @enum {string}
              */
@@ -1379,6 +1404,11 @@ export interface components {
         Nutrition: {
             /** Format: double */
             carbs: number;
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
             /** Format: double */
             fat: number;
             /** Format: double */
@@ -1387,6 +1417,8 @@ export interface components {
             missing: string[];
             /** Format: double */
             protein: number;
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         PhotoInputBody: {
             /** @description JPEG, PNG or WebP picture, base64 encoded */
@@ -1398,6 +1430,11 @@ export interface components {
             carbs_100g: number;
             /** @enum {string} */
             category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
             /** @enum {string} */
             default_unit: "g" | "ml" | "pcs";
             /** Format: double */
@@ -1417,7 +1454,7 @@ export interface components {
             /** Format: double */
             protein_100g: number;
             /** @enum {string} */
-            source: "manual" | "shopping" | "off" | "gemini";
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
             /** @enum {string} */
             stock_status: "have" | "low" | "out";
             /** Format: date-time */
@@ -1429,6 +1466,11 @@ export interface components {
             carbs_100g: number;
             /** @enum {string} */
             category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent; always 100 for manual
+             */
+            confidence?: number;
             /** @enum {string} */
             default_unit: "g" | "ml" | "pcs";
             /** Format: double */
@@ -1446,11 +1488,11 @@ export interface components {
             /** Format: double */
             protein_100g: number;
             /**
-             * @description Where the nutrition comes from; shopping means that it is not known yet
+             * @description Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate
              * @default manual
              * @enum {string}
              */
-            source: "manual" | "shopping" | "off" | "gemini";
+            source: "manual" | "shopping" | "off" | "label" | "estimate";
             /** @enum {string} */
             stock_status: "have" | "low" | "out";
         };
@@ -1557,6 +1599,11 @@ export interface components {
             stops: components["schemas"]["Stop"][];
         };
         ScanResult: {
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
             draft: components["schemas"]["ProductDraft"];
             /**
              * Format: int64
@@ -1564,7 +1611,7 @@ export interface components {
              */
             product_id?: number;
             /** @enum {string} */
-            source: "manual" | "shopping" | "off" | "gemini";
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         Session: {
             /** Format: int64 */
@@ -1713,6 +1760,11 @@ export interface components {
         Used: {
             /** Format: double */
             carbs: number;
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
             /** Format: double */
             fat: number;
             /** Format: double */
@@ -1726,6 +1778,8 @@ export interface components {
             product_id?: number;
             /** Format: double */
             protein: number;
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         VoiceInputBody: {
             /** @description WAV recording, base64 encoded; used when there is no text */

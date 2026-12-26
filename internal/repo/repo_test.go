@@ -81,19 +81,66 @@ func TestSchemaEnforcesItsRules(t *testing.T) {
 func TestTakenBarcodeIsAConflict(t *testing.T) {
 	products := repo.NewProducts(open(t, filepath.Join(t.TempDir(), "kitchen.db")))
 	draft := domain.ProductDraft{Name: "Tofu", Barcode: "4012345678901", Category: "protein", StockStatus: domain.StockHave, DefaultUnit: "g"}
-	if _, err := products.Create(t.Context(), draft, domain.SourceManual); err != nil {
+	if _, err := products.Create(t.Context(), draft, domain.Origin{Source: domain.SourceManual}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := products.Create(t.Context(), draft, domain.SourceManual); !errors.Is(err, domain.ErrConflict) {
+	if _, err := products.Create(t.Context(), draft, domain.Origin{Source: domain.SourceManual}); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("create = %v, want a conflict", err)
 	}
 	other := draft
 	other.Barcode = ""
-	id, err := products.Create(t.Context(), other, domain.SourceManual)
+	id, err := products.Create(t.Context(), other, domain.Origin{Source: domain.SourceManual})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := products.Update(t.Context(), id, draft, domain.SourceManual); !errors.Is(err, domain.ErrConflict) {
+	if err := products.Update(t.Context(), id, draft, domain.Origin{Source: domain.SourceManual}); !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("update = %v, want a conflict", err)
+	}
+}
+
+// A database from before migration 006 has products and diary entries that nobody rated.
+func TestOldCaloriesGetAnOrigin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kitchen.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/00[1-5]_*.sql")
+	if err != nil || len(files) != 5 {
+		t.Fatalf("migrations = %v, %v", files, err)
+	}
+	for _, file := range files {
+		script, err := os.ReadFile(file) //nolint:gosec // our own migrations
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := old.ExecContext(t.Context(), string(script)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	if _, err := old.ExecContext(t.Context(), `PRAGMA user_version = 5;
+		INSERT INTO fridge_products (id, name, source, kcal_100g, carbs_100g) VALUES
+			(1, 'typed', 'manual', 40, 10), (2, 'good', 'off', 40, 10), (3, 'bad', 'off', 400, 10), (4, 'seen', 'gemini', 40, 10), (5, 'bought', 'shopping', 0, 0);
+		INSERT INTO macro_logs (log_date, person, entry_name, product_id, grams_or_portion, kcal, protein, fat, carbs) VALUES
+			('2026-12-25', 'me', 'good', 2, '100 g', 40, 0, 0, 10), ('2026-12-25', 'me', 'dish', NULL, '50%', 300, 0, 0, 10), ('2026-12-25', 'me', 'typed', NULL, '', 80, 0, 0, 10);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	conn := open(t, path)
+	for table, want := range map[string]string{
+		"SELECT name AS n, * FROM fridge_products":  "typed manual 100, good off 95, bad off 60, seen estimate -1, bought shopping -1",
+		"SELECT entry_name AS n, * FROM macro_logs": "good off 95, dish mixed -1, typed manual 100",
+	} {
+		var got string
+		if err := conn.QueryRowContext(t.Context(),
+			"SELECT group_concat(n || ' ' || source || ' ' || coalesce(confidence, -1), ', ' ORDER BY id) FROM ("+table+")").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s = %s, want %s", table, got, want)
+		}
 	}
 }

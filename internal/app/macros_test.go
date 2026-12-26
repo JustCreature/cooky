@@ -138,3 +138,56 @@ func TestGoals(t *testing.T) {
 		t.Errorf("people = %+v", people)
 	}
 }
+
+// sure is the confidence in percent, or -1 when it is not known.
+func sure(o domain.Origin) int {
+	if o.Confidence == nil {
+		return -1
+	}
+	return *o.Confidence
+}
+
+func TestEveryCalorieHasASourceAndAConfidence(t *testing.T) {
+	k := start(t)
+	noodles := product("Ramen noodles", "have") // 144 kcal per 100 g, 200 g in the recipe
+	noodles["source"], noodles["confidence"] = "estimate", 70
+	k.addProduct(t, noodles)
+	egg := product("Eggs", "have") // 2 pieces of 50 g in the recipe
+	egg["default_unit"], egg["grams_per_piece"], egg["confidence"] = "pcs", 50, 20
+	if eggs := k.addProduct(t, egg); eggs.Source != "manual" || sure(eggs.Origin) != 100 { // what people type is not a guess
+		t.Errorf("typed product = %+v", eggs.Origin)
+	}
+	bought := product("Foil", "have")
+	bought["source"], bought["confidence"] = "shopping", 50
+	if foil := k.addProduct(t, bought); sure(foil.Origin) != -1 {
+		t.Errorf("a product without nutrition has the confidence %d", sure(foil.Origin))
+	}
+
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	if o := recipe.Nutrition.Origin; o.Source != "mixed" || sure(o) != 80 { // two thirds of the calories at 70 %, one third at 100 %
+		t.Errorf("recipe = %s %d%%, want mixed 80%%", o.Source, sure(o))
+	}
+
+	call[any](t, k, http.MethodPost, "/api/cooking/start", map[string]any{"recipe_id": recipe.ID})
+	session := k.active(t).Session
+	if len(session.Used) != 2 || session.Used[0].Source != "estimate" || sure(session.Used[0].Origin) != 70 {
+		t.Fatalf("used = %+v", session.Used)
+	}
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{
+		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "me_percent": 100},
+	})
+	k.log(t, map[string]any{"name": "Döner", "macros": map[string]any{"kcal": 432, "protein": 0, "fat": 0, "carbs": 0}, "source": "estimate", "confidence": 50})
+	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "wife"})
+
+	var got []string
+	for _, e := range call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+today, nil) {
+		got = append(got, fmt.Sprintf("%s %s %d", e.Name, e.Source, sure(e.Origin)))
+	}
+	for _, d := range call[[]domain.DayTotal](t, k, http.MethodGet, "/api/macros/totals?from="+today+"&to="+today, nil) {
+		got = append(got, fmt.Sprintf("%s %s %d", d.Person, d.Source, sure(d.Origin)))
+	}
+	want := "Spicy Miso Ramen mixed 80, Döner estimate 50, Croissant manual 100, me mixed 65, wife manual 100"
+	if strings.Join(got, ", ") != want {
+		t.Errorf("origins =\n%s\nwant\n%s", strings.Join(got, ", "), want)
+	}
+}

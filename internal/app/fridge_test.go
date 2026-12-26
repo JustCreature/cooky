@@ -134,7 +134,7 @@ func TestBuyingSomethingNewCreatesAProduct(t *testing.T) {
 		t.Errorf("the recipe does not know the new product: %+v", got.Ingredients)
 	}
 	known := product("Eggs", "have")
-	for _, source := range []string{"shopping", "gemini", ""} { // still unknown, estimated, typed
+	for _, source := range []string{"shopping", "estimate", ""} { // still unknown, estimated, typed
 		known["source"] = source
 		if source == "" {
 			delete(known, "source")

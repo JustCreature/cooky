@@ -33,18 +33,32 @@ func (r *Macros) SaveProfile(ctx context.Context, p domain.Profile) error {
 func (r *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, error) {
 	return collect(ctx, r.db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
-		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs)
-	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs
+		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Source, &e.Confidence)
+	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs, source, confidence
 		FROM macro_logs WHERE log_date = ? ORDER BY id`, date)
 }
 
 // Totals sums up each day from one date to another, both included. Days without entries are missing.
 func (r *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal, error) {
-	return collect(ctx, r.db, func(rows *sql.Rows) (domain.DayTotal, error) {
+	entries, err := collect(ctx, r.db, func(rows *sql.Rows) (domain.DayTotal, error) {
 		var d domain.DayTotal
-		return d, rows.Scan(&d.Date, &d.Person, &d.Kcal, &d.Protein, &d.Fat, &d.Carbs)
-	}, `SELECT log_date, person, sum(kcal), sum(protein), sum(fat), sum(carbs) FROM macro_logs
-		WHERE log_date BETWEEN ? AND ? GROUP BY log_date, person ORDER BY log_date, person`, from, to)
+		return d, rows.Scan(&d.Date, &d.Person, &d.Kcal, &d.Protein, &d.Fat, &d.Carbs, &d.Source, &d.Confidence)
+	}, `SELECT log_date, person, kcal, protein, fat, carbs, source, confidence FROM macro_logs
+		WHERE log_date BETWEEN ? AND ? ORDER BY log_date, person`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	days := []domain.DayTotal{}
+	var blend domain.Blend
+	for _, e := range entries {
+		if n := len(days); n == 0 || days[n-1].Date != e.Date || days[n-1].Person != e.Person {
+			days, blend = append(days, domain.DayTotal{Date: e.Date, Person: e.Person}), domain.Blend{}
+		}
+		day := &days[len(days)-1]
+		blend.Add(e.Kcal, e.Origin)
+		day.Macros, day.Origin = day.Plus(e.Macros), blend.Origin()
+	}
+	return days, nil
 }
 
 // Add stores diary entries, all or none.
@@ -63,9 +77,9 @@ func (r *Macros) Add(ctx context.Context, entries ...domain.MacroEntry) error {
 func insertEntries(ctx context.Context, tx *sql.Tx, entries []domain.MacroEntry) error {
 	for _, e := range entries {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO macro_logs
-			(log_date, person, meal_type, entry_name, session_id, product_id, grams_or_portion, kcal, protein, fat, carbs)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			e.Date, e.Person, e.Meal, e.Name, e.SessionID, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs); err != nil {
+			(log_date, person, meal_type, entry_name, session_id, product_id, grams_or_portion, kcal, protein, fat, carbs, source, confidence)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			e.Date, e.Person, e.Meal, e.Name, e.SessionID, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence); err != nil {
 			return fmt.Errorf("log food: %w", err)
 		}
 	}

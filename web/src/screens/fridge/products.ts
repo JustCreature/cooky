@@ -1,5 +1,6 @@
 import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
+import { describeOrigin } from "../../ui/origin";
 import { showError, showToast } from "../../ui/toast";
 
 export type Product = Schemas["Product"];
@@ -29,6 +30,10 @@ export const pictureUrl = (name: string) => `/api/uploads/${name}`;
 
 /** Bought from the shopping list, and nobody has entered its nutrition yet. */
 export const lacksNutrition = (p: Product) => p.source === "shopping";
+
+/** The energy of a product for lists to choose from. */
+export const per100 = (p: Product) =>
+  lacksNutrition(p) ? describeOrigin(p) : `${Math.round(p.kcal_100g)} kcal / 100 · ${describeOrigin(p)}`;
 
 export function setStock(product: Product, stock_status: Stock) {
   const params = { path: { id: product.id } };

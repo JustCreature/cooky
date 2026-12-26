@@ -75,7 +75,7 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) error {
 		if entry.Name == "" || n.Macros == nil {
 			return fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories", domain.ErrInvalid)
 		}
-		entry.Macros = *n.Macros
+		entry.Macros, entry.Origin = *n.Macros, domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
 	}
 	if err != nil {
 		return err
@@ -99,7 +99,7 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
 	entry.Name, entry.ProductID = product.Name, &product.ID
-	entry.Amount, entry.Macros = number(n.Amount)+" "+n.Unit, product.In(grams)
+	entry.Amount, entry.Macros, entry.Origin = number(n.Amount)+" "+n.Unit, product.In(grams), product.Origin
 	return nil
 }
 
@@ -115,7 +115,7 @@ func (s *Macros) fromRecipe(ctx context.Context, entry *domain.MacroEntry, n dom
 		return fmt.Errorf("%w: the fridge does not know the nutrition of any ingredient of %s", domain.ErrInvalid, recipe.Title)
 	}
 	entry.Name, entry.Amount = recipe.Title, number(n.Percent)+"%"
-	entry.Macros = recipe.Nutrition.Times(n.Percent / 100)
+	entry.Macros, entry.Origin = recipe.Nutrition.Times(n.Percent/100), recipe.Nutrition.Origin
 	return nil
 }
 

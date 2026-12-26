@@ -9,6 +9,7 @@ import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { copyText } from "../../ui/clipboard";
 import { Button, Card, CardHeader, Note } from "../../ui/controls";
+import { describeOrigin } from "../../ui/origin";
 import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { AskDrawer } from "./AskDrawer";
@@ -175,6 +176,7 @@ function Nutrition({ recipe }: { recipe: Recipe }) {
     <Text style={styles.meta}>
       {`${share(kcal)} kcal · ${share(protein)} g protein per serving`}
       {missing.length > 0 && `, without ${missing.join(", ")}`}
+      {`\n${describeOrigin(recipe.nutrition)}`}
     </Text>
   );
 }

@@ -10,7 +10,7 @@ import (
 )
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
-	kcal_100g, protein_100g, fat_100g, carbs_100g, source,
+	kcal_100g, protein_100g, fat_100g, carbs_100g, source, confidence,
 	coalesce(image_path, ''), updated_at`
 
 // Products stores what is in the fridge and pantry.
@@ -22,7 +22,7 @@ func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
 func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
-		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Image, &p.UpdatedAt,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Image, &p.UpdatedAt,
 	}
 }
 
@@ -57,13 +57,13 @@ func (r *Products) one(ctx context.Context, where string, arg any) (domain.Produ
 }
 
 // Create stores a product and returns its id.
-func (r *Products) Create(ctx context.Context, d domain.ProductDraft, source string) (int64, error) {
+func (r *Products) Create(ctx context.Context, d domain.ProductDraft, o domain.Origin) (int64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	id, err := insertProduct(ctx, tx, d, source)
+	id, err := insertProduct(ctx, tx, d, o)
 	if err != nil {
 		return 0, err
 	}
@@ -71,13 +71,14 @@ func (r *Products) Create(ctx context.Context, d domain.ProductDraft, source str
 }
 
 // insertProduct stores a product and connects what was waiting for it.
-func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, source string) (int64, error) {
+func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, o domain.Origin) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
-		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g, source, image_path)
-		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
+		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g,
+		source, confidence, image_path)
+		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, source, d.Image).Scan(&id)
+		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Image).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create product: %w", barcodeTaken(err))
 	}
@@ -104,7 +105,7 @@ func barcodeTaken(err error) error {
 }
 
 // Update replaces everything people can enter about a product.
-func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, source string) error {
+func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -112,15 +113,15 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		source = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		source = ?, confidence = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, source, d.Image, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Image, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {
 		return err
 	}
-	if err := refreshUsed(ctx, tx, id, d); err != nil {
+	if err := refreshUsed(ctx, tx, id, d, o); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -128,12 +129,13 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 
 // refreshUsed recalculates what a product adds to the dish on the stove, because its nutrition is often entered after
 // cooking started. Finished sessions and the diary keep what was known at the time.
-func refreshUsed(ctx context.Context, tx *sql.Tx, id int64, d domain.ProductDraft) error {
+func refreshUsed(ctx context.Context, tx *sql.Tx, id int64, d domain.ProductDraft, o domain.Origin) error {
 	perGram := d.In(1)
 	if _, err := tx.ExecContext(ctx, `UPDATE session_ingredients
-		SET kcal = grams_used * ?, protein = grams_used * ?, fat = grams_used * ?, carbs = grams_used * ?
+		SET kcal = grams_used * ?, protein = grams_used * ?, fat = grams_used * ?, carbs = grams_used * ?,
+			source = ?, confidence = ?
 		WHERE product_id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`,
-		perGram.Kcal, perGram.Protein, perGram.Fat, perGram.Carbs, id); err != nil {
+		perGram.Kcal, perGram.Protein, perGram.Fat, perGram.Carbs, o.Source, o.Confidence, id); err != nil {
 		return fmt.Errorf("refresh used product: %w", err)
 	}
 	return nil

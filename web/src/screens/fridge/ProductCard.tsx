@@ -2,6 +2,7 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius } from "../../theme";
 import { Button } from "../../ui/controls";
+import { describeOrigin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { emojiOf, lacksNutrition, pictureUrl, type Product, putOnList, setStock, stocks } from "./products";
 
@@ -24,6 +25,7 @@ export function ProductCard({ product, onEdit }: { product: Product; onEdit: () 
               ? "Add nutrition"
               : `${Math.round(product.kcal_100g)} kcal · P ${round(product.protein_100g)} F ${round(product.fat_100g)} C ${round(product.carbs_100g)}`}
           </Text>
+          {!lacksNutrition(product) && <Text style={styles.origin}>{describeOrigin(product)}</Text>}
         </View>
       </Pressable>
       <View style={styles.bottom}>
@@ -65,5 +67,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0, gap: 2 },
   name: { color: color.text, fontSize: 16, fontWeight: "700" },
   macros: { color: color.muted, fontSize: 13 },
+  origin: { color: color.muted, fontSize: 12 },
   bottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, minHeight: 44 },
 });

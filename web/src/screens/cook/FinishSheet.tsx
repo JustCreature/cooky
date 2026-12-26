@@ -7,6 +7,7 @@ import { useServerNow } from "../../cooking/CookingContext";
 import { elapsed, formatSeconds, type Session } from "../../cooking/timers";
 import { color } from "../../theme";
 import { Button } from "../../ui/controls";
+import { blend, describeOrigin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { dayKey } from "../../ui/time";
@@ -48,6 +49,7 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
   const { date, meal: usual } = mealOf(new Date(session.started_at), new Date(now));
   const meal = chosen ?? usual;
   const total = totalKcal(session);
+  const origin = blend(session.used);
   const [me, partner] = [people?.[0]?.display_name ?? "You", people?.[1]?.display_name ?? "Wife"];
   const share = (percent: number) => `${percent}% (${Math.round((total * percent) / 100)} kcal)`;
 
@@ -67,6 +69,7 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
       {total > 0 ? (
         <>
           <Text style={styles.text}>{`The dish has ${Math.round(total)} kcal. Who ate how much?`}</Text>
+          {origin && <Text style={styles.muted}>{describeOrigin(origin)}</Text>}
           {/* Web only: a native build needs a slider component here. */}
           <input
             type="range"
@@ -114,6 +117,7 @@ function RanOut({ products, onClose }: { products: Product[]; onClose: () => voi
 
 const styles = StyleSheet.create({
   text: { color: color.text, fontSize: 16 },
+  muted: { color: color.muted, fontSize: 14 },
   mine: { color: color.accent, fontSize: 16, fontWeight: "600" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   name: { flex: 1, minWidth: 120 },

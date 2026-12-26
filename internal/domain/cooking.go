@@ -43,13 +43,15 @@ type Session struct {
 	Used        []Used    `json:"used" nullable:"false" doc:"Fridge products that went into the dish"`
 }
 
-// Total is what the whole dish contains.
-func (s Session) Total() Macros {
+// Total is what the whole dish contains, and how reliable that is.
+func (s Session) Total() (Macros, Origin) {
 	var total Macros
+	var blend Blend
 	for _, u := range s.Used {
 		total = total.Plus(u.Macros)
+		blend.Add(u.Kcal, u.Origin)
 	}
-	return total
+	return total, blend.Origin()
 }
 
 // Used is an amount of a product that went into the dish.
@@ -59,6 +61,7 @@ type Used struct {
 	Name      string  `json:"name"`
 	Grams     float64 `json:"grams"`
 	Macros
+	Origin
 }
 
 // MealLog says who ate how much of the finished dish.

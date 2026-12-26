@@ -44,6 +44,7 @@ func (d ProductDraft) Grams(amount float64, unit string) (float64, bool) {
 // Nutrition is what a whole recipe contains, as far as the fridge knows its ingredients.
 type Nutrition struct {
 	Macros
+	Origin
 	Missing []string `json:"missing" nullable:"false" doc:"Ingredients without nutrition data; the totals do not include them"`
 }
 
@@ -63,6 +64,7 @@ type MacroEntry struct {
 	Name   string `json:"name"`
 	Amount string `json:"amount,omitempty" example:"150 g"`
 	Macros
+	Origin
 	SessionID *int64 `json:"-"`
 	ProductID *int64 `json:"-"`
 }
@@ -79,6 +81,9 @@ type NewEntry struct {
 	Percent   float64 `json:"percent,omitempty" minimum:"0" maximum:"100" doc:"With recipe_id: the eaten part of the whole dish"`
 	Name      string  `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe"`
 	Macros    *Macros `json:"macros,omitempty" doc:"With name"`
+	// Products and recipes bring their own origin.
+	Source     string `json:"source,omitempty" enum:"manual,estimate" default:"manual" doc:"With macros: typed by a person or estimated by an AI"`
+	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"With source estimate: how sure the estimate is, in percent"`
 }
 
 // DayTotal sums up what one person ate on one day.
@@ -86,4 +91,5 @@ type DayTotal struct {
 	Date   string `json:"date" format:"date"`
 	Person string `json:"person" enum:"me,wife"`
 	Macros
+	Origin
 }

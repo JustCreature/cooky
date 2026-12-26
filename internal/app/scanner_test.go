@@ -70,13 +70,13 @@ func scan(t *testing.T, k kitchen, digits string) domain.ScanResult {
 }
 
 const oatLabel = `{"found":true,"name":"Hafer Barista","barcode":"","category":"dairy","default_unit":"ml",
-	"kcal_100g":59,"protein_100g":1,"fat_100g":3,"carbs_100g":6.6,"grams_per_piece":0}`
+	"kcal_100g":59,"protein_100g":1,"fat_100g":3,"carbs_100g":6.6,"grams_per_piece":0,"basis":"label","confidence":97}`
 
 func TestScanningABarcode(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set("", map[string]int{"fast": 500}) // not needed
 	found := scan(t, k, misoCode)
-	if d := found.Draft; found.Source != "off" || d.Name != "Misopaste (Arche)" || d.Barcode != misoCode || d.Kcal != 198 || d.Protein != 12 {
+	if d := found.Draft; found.Source != "off" || sure(found.Origin) != 95 || d.Name != "Misopaste (Arche)" || d.Barcode != misoCode || d.Kcal != 198 || d.Protein != 12 {
 		t.Fatalf("found = %+v", found)
 	}
 	code, picture := k.send(t, http.MethodGet, "/api/uploads/"+found.Draft.Image, nil)
@@ -105,7 +105,7 @@ func TestScanningANutritionTable(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set(oatLabel, nil)
 	label := scan(t, k, "")
-	if d := label.Draft; label.Source != "gemini" || d.Name != "Hafer Barista" || d.DefaultUnit != "ml" || d.Carbs != 6.6 || d.GramsPerPiece != nil {
+	if d := label.Draft; label.Source != "label" || sure(label.Origin) != 97 || d.Name != "Hafer Barista" || d.DefaultUnit != "ml" || d.Carbs != 6.6 || d.GramsPerPiece != nil {
 		t.Errorf("label = %+v", label)
 	}
 	if !strings.Contains(k.remote.gemini.asked, "image/jpeg") {
@@ -119,7 +119,7 @@ func TestScanningANutritionTable(t *testing.T) {
 		t.Errorf("unknown barcode = %+v", unknown)
 	}
 	k.remote.gemini.set("", map[string]int{"fast": 503})
-	if name := scan(t, k, mysteryCode); name.Draft.Name != "Oat drink" || name.Source != "off" {
+	if name := scan(t, k, mysteryCode); name.Draft.Name != "Oat drink" || name.Source != "shopping" || name.Confidence != nil {
 		t.Errorf("without Gemini = %+v", name)
 	}
 }

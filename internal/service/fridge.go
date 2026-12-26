@@ -37,12 +37,12 @@ func (s *Fridge) Product(ctx context.Context, id int64) (domain.Product, error) 
 }
 
 // AddProduct stores a new product.
-func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, source string) (domain.Product, error) {
+func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain.Origin) (domain.Product, error) {
 	d, err := s.checked(ctx, d, 0)
 	if err != nil {
 		return domain.Product{}, err
 	}
-	id, err := s.products.Create(ctx, d, source)
+	id, err := s.products.Create(ctx, d, o.Settled())
 	if err != nil {
 		return domain.Product{}, err
 	}
@@ -51,7 +51,7 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, source s
 }
 
 // UpdateProduct replaces the details of a product.
-func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, source string) error {
+func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin) error {
 	d, err := s.checked(ctx, d, id)
 	if err != nil {
 		return err
@@ -60,7 +60,7 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err != nil {
 		return err
 	}
-	if err := s.changed(s.products.Update(ctx, id, d, source)); err != nil {
+	if err := s.changed(s.products.Update(ctx, id, d, o.Settled())); err != nil {
 		return err
 	}
 	s.hub.Publish(TopicCooking) // the dish on the stove may contain it
