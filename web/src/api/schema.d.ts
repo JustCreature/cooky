@@ -420,7 +420,7 @@ export interface paths {
         delete: operations["delete-diary-entry"];
         options?: never;
         head?: never;
-        /** Correct a diary entry: its calories and nutrients, name, meal, person or day */
+        /** Correct a diary entry: its calories and nutrients, name, portion, meal, person or day */
         patch: operations["correct-diary-entry"];
         trace?: never;
     };
@@ -1167,6 +1167,8 @@ export interface components {
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         EntryChange: {
+            /** @description The portion as text, such as 250 g. It does not change the calories */
+            amount?: string;
             /** Format: date */
             date?: string;
             /** @description What was eaten, not per 100 g. The source becomes manual */

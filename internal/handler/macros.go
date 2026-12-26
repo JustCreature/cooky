@@ -84,7 +84,7 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "correct-diary-entry", Method: http.MethodPatch, Path: "/api/macros/diary/{id}", Tags: tags,
-		Summary: "Correct a diary entry: its calories and nutrients, name, meal, person or day", DefaultStatus: http.StatusNoContent,
+		Summary: "Correct a diary entry: its calories and nutrients, name, portion, meal, person or day", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *correctInput) (*struct{}, error) {
 		return nil, svc.Correct(ctx, in.ID, in.Body)

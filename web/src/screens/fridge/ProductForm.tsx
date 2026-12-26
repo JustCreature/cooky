@@ -4,11 +4,12 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field, NumberField } from "../../ui/controls";
-import { readAmount } from "../../ui/numbers";
+import { parseAmount, readAmount } from "../../ui/numbers";
 import { describeOrigin, type Origin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
-import { showError, showToast } from "../../ui/toast";
+import { showToast } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import { choosePhoto, toBase64 } from "./photo";
 import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
 
@@ -59,42 +60,39 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
   const [numbers, setNumbers] = useState(() => typed(start.draft));
   // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
   const [origin, setOrigin] = useState<Origin & { numbers: typeof numbers }>({ ...start, numbers });
-  const [busy, setBusy] = useState(false);
+  const [busy, run] = useBusy();
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
 
-  const run = (action: () => Promise<void>) => () => {
-    setBusy(true);
-    action()
-      .catch(showError)
-      .finally(() => setBusy(false));
-  };
   const fill = (found: Scan) => {
     setNumbers(typed(found.draft));
     setOrigin({ ...found, numbers: typed(found.draft) });
   };
-  // "shopping" means that the nutrition is unknown. Typing it, even a 0 for water, changes that.
-  const changed = nutrition.some(({ key }) => numbers[key].trim() !== origin.numbers[key]);
+  // "shopping" means that the nutrition is unknown. Typing it, even a 0 for water, changes that. Otherwise "6,60" is still 6.6.
+  const changed = nutrition.some(({ key }) => {
+    const [now, before] = [numbers[key], origin.numbers[key]];
+    return origin.source === "shopping" ? now.trim() !== before : amountOf(now) !== amountOf(before);
+  });
   const now: Origin = changed ? { source: "manual", confidence: 100 } : { source: origin.source, confidence: origin.confidence };
 
-  const lookUp = run(async () => {
+  const lookUp = async () => {
     const found = await unwrap(api.POST("/api/fridge/barcode", { body: { barcode: draft.barcode ?? "" } }));
     if (found.product_id && found.product_id !== id) throw new Error(`${found.draft.name} already has this barcode`);
     setDraft({ ...found.draft, stock_status: draft.stock_status, image: found.draft.image ?? draft.image });
     fill(found);
-  });
-  const estimate = run(async () => {
+  };
+  const estimate = async () => {
     const found = await unwrap(api.POST("/api/fridge/estimate", { body: { name: draft.name } }));
     set({ category: found.draft.category, default_unit: found.draft.default_unit });
     fill(found);
     showToast("Typical values, please check them");
-  });
+  };
   const takePicture = async () => {
     const file = await choosePhoto();
     if (!file) return;
     run(async () => {
       const { name } = await unwrap(api.POST("/api/uploads", { body: { photo: await toBase64(file) } }));
       set({ image: name });
-    })();
+    });
   };
 
   const save = async () => {
@@ -140,7 +138,7 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
           <Text style={styles.label}>Nutrition per 100 {draft.default_unit === "ml" ? "ml" : "g"}</Text>
           {(id !== undefined || now.source !== "manual" || changed) && <Text style={styles.label}>{describeOrigin(now)}</Text>}
         </View>
-        <Button label="Estimate" name="Estimate nutrition" icon="sparkles" disabled={busy || draft.name.trim().length < 2} onPress={estimate} />
+        <Button label="Estimate" name="Estimate nutrition" icon="sparkles" disabled={busy || draft.name.trim().length < 2} onPress={() => run(estimate)} />
       </View>
       <View style={styles.row}>
         {nutrition.map(({ key, label }) => (
@@ -155,7 +153,7 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
           value={draft.barcode ?? ""}
           onChangeText={(barcode) => set({ barcode: barcode.replace(/\D/g, "") })}
         />
-        <Button label="Look up" name="Look up barcode" disabled={busy || !/^\d{8,14}$/.test(draft.barcode ?? "")} onPress={lookUp} />
+        <Button label="Look up" name="Look up barcode" disabled={busy || !/^\d{8,14}$/.test(draft.barcode ?? "")} onPress={() => run(lookUp)} />
       </View>
       <View style={styles.actions}>
         {id && (
@@ -163,9 +161,8 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
             label="Delete"
             name="Delete product"
             kind="danger"
-            onPress={() => {
-              remove().catch(showError);
-            }}
+            disabled={busy}
+            onPress={() => run(remove)}
           />
         )}
         <Button
@@ -173,7 +170,7 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
           name="Save product"
           kind="primary"
           disabled={busy || draft.name.trim() === ""}
-          onPress={run(save)}
+          onPress={() => run(save)}
         />
       </View>
     </Sheet>
@@ -181,6 +178,9 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
 }
 
 const show = (value?: number) => (value ? String(value) : "");
+
+/** An empty field is 0. NaN is not equal to anything, so nonsense counts as a change. */
+const amountOf = (text: string) => (text.trim() === "" ? 0 : parseAmount(text) ?? NaN);
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },

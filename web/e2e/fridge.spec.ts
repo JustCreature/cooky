@@ -84,7 +84,7 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   await page.getByRole("button", { name: "Edit Miso paste" }).click();
   await form.getByLabel("Kcal").fill("200");
   await expect(form.getByText("Typed in · 100% sure")).toBeVisible();
-  await form.getByLabel("Kcal").fill("198");
+  await form.getByLabel("Kcal").fill("198,0"); // the same number
   await expect(form.getByText("Open Food Facts · 95% sure")).toBeVisible();
   await form.getByRole("button", { name: "Close", exact: true }).click();
 

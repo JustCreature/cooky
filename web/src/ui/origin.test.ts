@@ -9,7 +9,8 @@ test("blends sources by calories", () => {
   expect(blend([estimate, typed, salt])).toEqual({ source: "mixed", confidence: 80 });
   expect(blend([typed, salt])).toEqual({ source: "manual", confidence: 100 });
   expect(blend([typed, { kcal: 1, source: "manual" }])).toEqual({ source: "manual" }); // unknown for one part
-  expect(blend([salt])).toEqual(salt);
+  expect(blend([salt])).toEqual({ source: "off", confidence: 10 });
+  expect(blend([salt, { kcal: 0, source: "manual", confidence: 100 }])).toEqual({ source: "mixed", confidence: 55 }); // the order does not matter
   expect(blend([])).toBeUndefined();
 });
 

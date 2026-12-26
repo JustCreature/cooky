@@ -40,8 +40,18 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   await expect(summary).toContainText("1400 kcal left");
   await expect(page.getByRole("group", { name: "Breakfast" })).toContainText("Croissant");
 
-  await page.getByRole("button", { name: "Remove Croissant" }).click();
+  // It was the other person, and two of them.
+  await page.getByRole("button", { name: "Edit Croissant" }).click();
+  await page.getByRole("radiogroup", { name: "Who ate it" }).getByRole("radio", { name: "Wife" }).click();
+  await page.getByLabel("Portion").fill("2 pieces");
+  await page.getByRole("button", { name: "Save food" }).click();
   await expect(summary).toContainText("1640 kcal left");
+  await page.getByRole("radiogroup", { name: "Person" }).getByRole("radio", { name: "Wife" }).click();
+  await expect(page.getByRole("group", { name: "Breakfast" })).toContainText("2 pieces");
+  await page.getByRole("button", { name: "Edit Croissant" }).click();
+  await page.getByRole("button", { name: "Day before" }).click();
+  await page.getByRole("button", { name: "Save food" }).click();
+  await expect(page.getByRole("group", { name: "Breakfast" })).not.toContainText("Croissant");
 });
 
 test("compares both people, changes a goal and looks at another day", async ({ page, request }) => {

@@ -288,6 +288,10 @@ components:
     EntryChange:
       additionalProperties: false
       properties:
+        amount:
+          description: The portion as text, such as 250 g. It does not change the calories
+          maxLength: 60
+          type: string
         date:
           format: date
           type: string
@@ -2711,7 +2715,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Correct a diary entry: its calories and nutrients, name, meal, person or day"
+      summary: "Correct a diary entry: its calories and nutrients, name, portion, meal, person or day"
       tags:
         - Macros
   /api/macros/totals:
