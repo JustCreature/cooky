@@ -13,7 +13,7 @@ import (
 // instagram knows the posts and stories of the exports that lie in the folder with the memories. An export is what
 // Instagram offers as "Download your information" in the format JSON: files with captions and dates, and the pictures.
 type instagram struct {
-	posts map[string]post // by the path of the file that stands for the post
+	posts map[string]post // by the path of the file that stands for the post, in the export and in our folder
 	parts map[string]bool // other files of posts
 	roots []string        // folders of the exports, with a slash at the end
 	zone  *time.Location
@@ -27,10 +27,13 @@ type post struct {
 
 const activity = "your_instagram_activity"
 
-// Older exports keep the descriptions in "content" instead.
+// Older exports keep the descriptions in "content" instead. Profile pictures, archived and deleted posts have lists of
+// their own there, which look the same. Nobody asked for those.
 var (
-	postList  = regexp.MustCompile(`^(.*/)?(` + activity + `/media|content)/[^/]+\.json$`)
+	postList  = regexp.MustCompile(`^(.*/)?(` + activity + `/media|content)/(posts|stories|reels)(_\d+)?\.json$`)
 	postMedia = regexp.MustCompile(`(^|/)media/[a-z_]+/`)
+	// exportFolder is for an export without a folder of its own, right next to other memories.
+	exportFolder = regexp.MustCompile(`^((ads|apps|logged|personal|security|your)_[a-z_]+|connections|files|preferences)/`)
 )
 
 // isPostList reports whether a file describes posts or stories. Messages and everything else are nobody's business.
@@ -46,30 +49,30 @@ func (g *instagram) add(name string, data []byte) error {
 	if !slices.Contains(g.roots, root) {
 		g.roots = append(g.roots, root)
 	}
-	g.collect(content)
+	g.collect(root, content)
 	return nil
 }
 
 // collect finds the posts anywhere in the file, because the names around them differ between posts, stories and
 // reels, and change from time to time.
-func (g *instagram) collect(node any) {
+func (g *instagram) collect(root string, node any) {
 	switch node := node.(type) {
 	case []any:
 		for _, child := range node {
-			g.collect(child)
+			g.collect(root, child)
 		}
 	case map[string]any:
-		if g.addPost(node) {
+		if g.addPost(root, node) {
 			return
 		}
 		for _, child := range node {
-			g.collect(child)
+			g.collect(root, child)
 		}
 	}
 }
 
 // addPost keeps a post, which has a list of media, or a story, which is a medium itself.
-func (g *instagram) addPost(node map[string]any) bool {
+func (g *instagram) addPost(root string, node map[string]any) bool {
 	media, _ := node["media"].([]any)
 	if len(media) == 0 {
 		media = []any{node}
@@ -97,14 +100,23 @@ func (g *instagram) addPost(node map[string]any) bool {
 		p.date = time.Unix(taken, 0).In(g.zone).Format(time.DateOnly)
 	}
 	face := 0 // the first picture stands for the post, or the first file when there are only videos
-	if at := slices.IndexFunc(files, isPicture); at >= 0 {
-		face, p.picture = at, true
+	for _, usable := range []func(string) bool{isPicture, isHEIC} {
+		if at := slices.IndexFunc(files, usable); at >= 0 {
+			face, p.picture = at, true
+			break
+		}
 	}
 	for i, file := range files {
-		if i == face {
-			g.posts[file] = p
-		} else {
-			g.parts[file] = true
+		// With the folder, two exports cannot be confused. Without it, a file is found in another part of the same export.
+		for _, name := range []string{root + file, file} {
+			if i != face {
+				g.parts[name] = true
+				continue
+			}
+			g.posts[name] = p
+			if isHEIC(name) { // somebody may convert it
+				g.posts[strings.TrimSuffix(name, filepath.Ext(name))+".jpg"] = p
+			}
 		}
 	}
 	return true
@@ -129,7 +141,12 @@ func (g *instagram) find(name string) (p post, found, foreign bool) {
 	if len(g.roots) > 0 && postMedia.MatchString(name) {
 		return p, false, true
 	}
-	return p, false, slices.ContainsFunc(g.roots, func(root string) bool { return root != "" && strings.HasPrefix(name, root) })
+	return p, false, slices.ContainsFunc(g.roots, func(root string) bool {
+		if root == "" {
+			return exportFolder.MatchString(name)
+		}
+		return strings.HasPrefix(name, root)
+	})
 }
 
 func textOf(node map[string]any, key string) string {
@@ -163,4 +180,10 @@ func isPicture(name string) bool {
 		return true
 	}
 	return false
+}
+
+// isHEIC reports whether a file is a photo in the format of iPhones, which Go cannot read.
+func isHEIC(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".heic" || ext == ".heif"
 }

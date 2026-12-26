@@ -140,8 +140,9 @@ func (s *Memories) tell(ctx context.Context, m domain.Memory, day string) (strin
 
 // Run imports new files until ctx ends.
 func (s *Memories) Run(ctx context.Context) {
+	before := &exports{}
 	for {
-		if err := s.importFiles(ctx); err != nil && ctx.Err() == nil {
+		if err := s.importFiles(ctx, before); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "import memories", "err", err)
 		}
 		select {
@@ -154,7 +155,7 @@ func (s *Memories) Run(ctx context.Context) {
 
 // AddPhoto stores a memory with a picture. Gemini describes the picture when there is no text.
 func (s *Memories) AddPhoto(ctx context.Context, m domain.Memory, photo []byte) (domain.Memory, error) {
-	m, err := s.look(ctx, m, photo)
+	m, err := s.look(ctx, m, photo, strings.TrimSpace(m.Text) == "")
 	if err != nil {
 		return m, err
 	}
@@ -169,8 +170,8 @@ const photoRequest = `Describe this photo for a household's diary, so that a sto
 - "writing": all readable writing on the photo, for example a sign, a menu or a handwritten note. Empty if there is none.
 - "date": the day as YYYY-MM-DD, only if it is written on the photo. Otherwise empty.`
 
-// look saves the picture and fills in what the memory does not say yet.
-func (s *Memories) look(ctx context.Context, m domain.Memory, data []byte) (domain.Memory, error) {
+// look saves the picture and fills in what the memory does not say yet. With describe, Gemini adds what it sees.
+func (s *Memories) look(ctx context.Context, m domain.Memory, data []byte, describe bool) (domain.Memory, error) {
 	photo, err := images.DecodePhoto(data)
 	if err != nil {
 		return m, err
@@ -178,7 +179,7 @@ func (s *Memories) look(ctx context.Context, m domain.Memory, data []byte) (doma
 	if m.EventDate == "" && !photo.Taken.IsZero() {
 		m.EventDate = photo.Taken.Format(time.DateOnly)
 	}
-	if strings.TrimSpace(m.Text) == "" {
+	if describe {
 		var seen struct{ Text, Writing, Date string }
 		large, err := images.JPEG(photo, 1600)
 		if err != nil {
@@ -186,10 +187,10 @@ func (s *Memories) look(ctx context.Context, m domain.Memory, data []byte) (doma
 		}
 		schema := object(map[string]any{"text": text(), "writing": text(), "date": text()}, "text", "writing", "date")
 		err = s.gemini.JSON(ctx, "You look at the private photos of a household.", photoRequest, schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large})
-		if err != nil {
+		if err != nil && (m.Text == "" || !errors.Is(err, domain.ErrInvalid)) { // invalid: Gemini refuses this photo for good
 			return m, err
 		}
-		m.Text = strings.TrimSpace(seen.Text)
+		m.Text += "\n" + strings.TrimSpace(seen.Text)
 		if seen.Writing != "" {
 			m.Text += "\nWriting on the photo: " + seen.Writing
 		}
