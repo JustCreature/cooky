@@ -1,8 +1,36 @@
+import { useSyncExternalStore } from "react";
+
 import { encodeWav } from "./wav";
 
 // Web only: a native build needs the audio modules of Expo here.
 
 const rate = 16_000; // enough for speech, and small
+
+let holds = 0;
+let stopListening: (() => void) | undefined; // of the wake word
+const holdListeners = new Set<() => void>();
+const changeHolds = (by: number) => {
+  holds += by;
+  for (const listener of holdListeners) listener();
+};
+
+/** Keeps the microphone for one dialog until the returned function is called. Listening for the wake word pauses meanwhile. */
+export function holdMicrophone(): () => void {
+  stopListening?.(); // now, not with the next render: the recording starts immediately
+  changeHolds(1);
+  let held = true;
+  return () => {
+    if (held) changeHolds(-1);
+    held = false;
+  };
+}
+
+const subscribe = (listener: () => void) => {
+  holdListeners.add(listener);
+  return () => void holdListeners.delete(listener);
+};
+
+export const useMicrophoneHeld = () => useSyncExternalStore(subscribe, () => holds > 0);
 
 /** Records until the returned function is called, which gives a base64 encoded WAV file. */
 export async function record(): Promise<() => Promise<string>> {
@@ -99,11 +127,13 @@ export function listen(onSentence: (text: string) => void, onRefused: () => void
     if (active) startLater();
   };
   start();
-  return () => {
+  const stop = () => {
     active = false;
     window.clearTimeout(timer);
     recognition.abort();
   };
+  stopListening = stop;
+  return stop;
 }
 
 /** Safari only speaks after a tap made it speak. Answers come seconds later, so the first tap on the page says nothing aloud. */

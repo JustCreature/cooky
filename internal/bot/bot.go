@@ -47,7 +47,9 @@ Send me YouTube links, Instagram reels or videos, and they play on the kitchen s
 At the supermarket: send photos of the aisles in walking order, one by one or as an album, with the caption "/aisle REWE".
 Then "/list REWE" sorts the shopping list for that store.
 
-Shortcuts: /cook ramen, /task take out the compost, /list, /fridge (for photos of groceries), /memory we danced in the rain (also as the caption of a photo)`
+Shortcuts: /cook ramen, /task take out the compost, /list, /fridge (for photos of groceries), /memory we danced in the rain (also as the caption of a photo)
+
+Something in this app does not work well, or is missing? /feedback the timer is too small. We collect it and plan with it later.`
 )
 
 // Bot answers the people on the allowlist and ignores everyone else.
@@ -64,6 +66,7 @@ type Bot struct {
 	groceries *service.Groceries
 	operator  *service.Operator
 	videos    *service.MediaRecipes
+	feedback  *service.Feedback
 	now       func() time.Time
 
 	mu        sync.Mutex
@@ -71,10 +74,11 @@ type Bot struct {
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, videos *service.MediaRecipes, now func() time.Time) *Bot {
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, videos *service.MediaRecipes, feedback *service.Feedback, now func() time.Time) *Bot {
 	return &Bot{
 		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
-		memories: memories, stores: stores, groceries: groceries, operator: operator, videos: videos, now: now, purchases: map[int64]purchase{},
+		memories: memories, stores: stores, groceries: groceries, operator: operator, videos: videos, feedback: feedback, now: now,
+		purchases: map[int64]purchase{},
 	}
 }
 
@@ -83,7 +87,7 @@ func (b *Bot) Run(ctx context.Context) {
 	var replies sync.WaitGroup
 	defer replies.Wait()
 	slots := make(chan struct{}, maxReplies)
-	waiting := newQueue()
+	waiting := newQueue(b.now)
 	var offset int64
 	for ctx.Err() == nil {
 		updates, err := b.telegram.Updates(ctx, offset)
@@ -191,6 +195,10 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	command, text := splitCommand(m.Text)
 	waiting := b.purchaseOf(m.Chat.ID).waiting
 	switch {
+	case command == "/feedback" && text != "", t.feedback && command == "" && (text != "" || m.Voice != nil):
+		return b.storeFeedback(ctx, m, text)
+	case command == "/feedback":
+		return askForFeedback, nil
 	case m.Video != nil || len(m.Photo) > 0:
 		return b.receive(ctx, m)
 	case command == "/fridge" && len(waiting) > 0:

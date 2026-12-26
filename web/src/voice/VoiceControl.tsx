@@ -7,10 +7,10 @@ import { Button, Field, Note } from "../ui/controls";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
 import { showError, showToast } from "../ui/toast";
-import { canListen, listen, record, speak, unlockSpeech } from "./microphone";
+import { canListen, listen, speak, unlockSpeech, useMicrophoneHeld } from "./microphone";
+import { Talk } from "./Talk";
 import { WakeWord } from "./wakeWord";
 
-const longest = 15_000; // milliseconds of one recording
 const wordKey = "wake-word";
 const listenKey = "wake-word-on";
 
@@ -30,15 +30,7 @@ export function VoiceControl() {
     setDraft(next);
   };
   const deaf = useRef(false); // while the app talks, so that it does not answer itself
-  const stopListening = useRef<() => void>(undefined);
-  // Tap to talk needs the microphone for itself, until its answer was spoken. The dialog can be opened again before that.
-  const [talks, setTalks] = useState(0);
-  const beginTalk = () => {
-    stopListening.current?.(); // now, not with the next render: the recording starts immediately
-    setTalks((count) => count + 1);
-  };
-  const endTalk = () => setTalks((count) => count - 1);
-  const talking = talks > 0;
+  const talking = useMicrophoneHeld(); // somebody taps to talk, here or in another dialog
 
   const say = async (body: { text?: string; audio?: string }) => {
     deaf.current = true;
@@ -69,15 +61,13 @@ export function VoiceControl() {
   useEffect(() => {
     if (!listening || talking) return;
     const wake = new WakeWord(word);
-    const stop = listen(
+    return listen(
       (sentence) => {
         const text = deaf.current ? undefined : wake.hear(sentence, Date.now());
         if (text !== undefined) command(text);
       },
       () => refused(),
     );
-    stopListening.current = stop;
-    return stop;
   }, [listening, talking, word]);
 
   return (
@@ -87,7 +77,7 @@ export function VoiceControl() {
       </Pressable>
       {open && (
         <Sheet title="Voice control" onClose={() => setOpen(false)}>
-          <Talk onBegin={beginTalk} onRecorded={(audio) => say({ audio })} onEnd={endTalk} />
+          <Talk onRecorded={(audio) => say({ audio })} />
           {reply && (
             <View role="status" aria-label="Answer" style={styles.reply}>
               {reply.heard !== "" && <Text style={styles.heard}>{`“${reply.heard}”`}</Text>}
@@ -118,77 +108,6 @@ export function VoiceControl() {
         </Sheet>
       )}
     </>
-  );
-}
-
-interface TalkProps {
-  onBegin: () => void;
-  onRecorded: (audio: string) => Promise<void>;
-  /** Called once for every onBegin, also when the dialog was closed meanwhile. */
-  onEnd: () => void;
-}
-
-function Talk({ onBegin, onRecorded, onEnd }: TalkProps) {
-  const [state, setState] = useState<"ready" | "starting" | "recording" | "thinking">("ready");
-  const stop = useRef<() => Promise<string>>(undefined);
-  const timer = useRef<number>(undefined);
-  const closed = useRef(false);
-  const finish = async () => {
-    window.clearTimeout(timer.current);
-    const end = stop.current;
-    stop.current = undefined;
-    if (!end) return;
-    setState("thinking");
-    try {
-      await onRecorded(await end());
-    } catch (error) {
-      showError(error);
-    }
-    onEnd();
-    setState("ready");
-  };
-  const discard = async () => {
-    const end = stop.current;
-    stop.current = undefined;
-    if (!end) return;
-    await end().catch(() => undefined);
-    onEnd();
-  };
-  const begin = async () => {
-    setState("starting"); // the browser may ask for permission first
-    onBegin();
-    try {
-      window.speechSynthesis?.cancel();
-      stop.current = await record();
-    } catch (error) {
-      onEnd();
-      setState("ready");
-      showError(error);
-      return;
-    }
-    if (closed.current) return discard();
-    setState("recording");
-    timer.current = window.setTimeout(() => void finish(), longest);
-  };
-  // Closing the dialog must also turn off the microphone.
-  const close = useEffectEvent(() => {
-    closed.current = true;
-    window.clearTimeout(timer.current);
-    void discard();
-  });
-  useEffect(() => {
-    closed.current = false;
-    return () => close();
-  }, []);
-  const labels = { ready: "Tap and talk", starting: "Starting…", recording: "Listening… tap when you are done", thinking: "Thinking…" };
-  return (
-    <Button
-      label={labels[state]}
-      icon="mic"
-      kind="primary"
-      disabled={state === "starting" || state === "thinking"}
-      onPress={() => void (state === "recording" ? finish() : begin())}
-    />
   );
 }
 

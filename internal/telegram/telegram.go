@@ -40,6 +40,13 @@ type Message struct {
 	Album   string `json:"media_group_id"` // the same for all photos that were sent together
 	Photo   []File `json:"photo"`          // the same photo in several sizes, the largest one last
 	Video   *Video `json:"video"`
+	Voice   *Voice `json:"voice"` // recorded in the chat
+}
+
+// Voice is a voice message.
+type Voice struct {
+	File
+	MIME string `json:"mime_type"`
 }
 
 // File is something that can be downloaded.

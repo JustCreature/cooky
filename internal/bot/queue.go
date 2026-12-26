@@ -17,11 +17,13 @@ const photoPause = 1200 * time.Millisecond
 type queue struct {
 	lanes  map[int64]<-chan struct{} // closed when the newest message in it is done
 	newest map[int64]telegram.Message
-	photos map[int64]*photos // the newest ones of each chat; more may join
+	photos map[int64]*photos   // the newest ones of each chat; more may join
+	asked  map[int64]time.Time // for feedback: the last message of a chat was /feedback alone
+	now    func() time.Time
 }
 
-func newQueue() *queue {
-	return &queue{lanes: map[int64]<-chan struct{}{}, newest: map[int64]telegram.Message{}, photos: map[int64]*photos{}}
+func newQueue(now func() time.Time) *queue {
+	return &queue{now: now, asked: map[int64]time.Time{}, lanes: map[int64]<-chan struct{}{}, newest: map[int64]telegram.Message{}, photos: map[int64]*photos{}}
 }
 
 // Lanes. A conversation has the number of its chat: "I bought everything" must count before the photos that follow it.
@@ -36,6 +38,8 @@ type turn struct {
 	photos  *photos // instead of a message
 	ready   <-chan struct{}
 	done    func() // lets the next message start; may be called more than once
+
+	feedback bool // it follows /feedback
 }
 
 // String is how the turn appears in the history of the chat.
@@ -45,6 +49,8 @@ func (t *turn) String() string {
 			return strings.TrimSpace("[a video] " + m.Caption)
 		} else if len(m.Photo) > 0 {
 			return strings.TrimSpace("[a photo] " + m.Caption)
+		} else if m.Voice != nil {
+			return "[a voice message]"
 		}
 		return t.message.Text
 	}
@@ -64,7 +70,15 @@ func (q *queue) enter(m telegram.Message) *turn {
 	}
 	q.newest[chat] = m
 	t := &turn{message: m}
-	command, _ := splitCommand(m.Caption + m.Text) // a message has only one of them
+	command, text := splitCommand(m.Caption + m.Text) // a message has only one of them
+	// Decided here, where messages are still in order. Commands run next to each other, and could be too late to end the wait.
+	if asked, ok := q.asked[chat]; ok {
+		t.feedback = q.now().Sub(asked) <= feedbackTime
+		delete(q.asked, chat)
+	}
+	if command == "/feedback" && text == "" {
+		q.asked[chat] = q.now()
+	}
 	switch {
 	case command == "/aisle":
 		lane = aisleLane
@@ -73,7 +87,7 @@ func (q *queue) enter(m telegram.Message) *turn {
 			return nil
 		}
 		t.photos = &photos{messages: []telegram.Message{m}}
-	case command != "" && command != "/fridge" && command != "/media":
+	case command != "" && command != "/fridge" && command != "/media" && command != "/feedback":
 		lane = noLane
 	}
 	if lane == chat {
