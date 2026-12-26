@@ -3,11 +3,13 @@
 package gemini
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"google.golang.org/genai"
@@ -112,37 +114,44 @@ func (c *Client) generate(ctx context.Context, contents []*genai.Content, cfg *g
 	if c.api == nil {
 		return "", fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
 	}
-	models, second := c.models, false
-	for {
-		var busy []string // models that are worth a second try
-		wait := longestWait
-		for _, model := range models {
-			text, err := c.try(ctx, model, contents, cfg)
-			if err == nil {
-				return text, nil
-			}
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
-			if !worthRetrying(err) {
-				return "", err
-			}
-			if delay := retryDelay(err); delay > 0 && delay <= longestWait {
-				busy, wait = append(busy, model), min(wait, delay)
-			}
+	type later struct {
+		model string
+		ready time.Time
+	}
+	var busy []later // models that are worth a second try
+	for _, model := range c.models {
+		text, delay, err := c.ask(ctx, model, contents, cfg)
+		if err == nil || !worthRetrying(err) || ctx.Err() != nil {
+			return text, cmp.Or(ctx.Err(), err)
 		}
-		if second || len(busy) == 0 {
-			break
+		if delay > 0 && delay <= longestWait {
+			busy = append(busy, later{model, time.Now().Add(delay)})
 		}
-		second, models = true, busy
+	}
+	// Each one again when it is ready, and the first one that is ready first.
+	slices.SortStableFunc(busy, func(a, b later) int { return a.ready.Compare(b.ready) })
+	for _, next := range busy {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-time.After(wait):
+		case <-time.After(time.Until(next.ready)):
+		}
+		text, _, err := c.ask(ctx, next.model, contents, cfg)
+		if err == nil || !worthRetrying(err) || ctx.Err() != nil {
+			return text, cmp.Or(ctx.Err(), err)
 		}
 	}
 	return "", fmt.Errorf("%w: Gemini is overloaded, please try again in a minute", domain.ErrUnavailable)
+}
+
+// ask is try with a log entry, and says when the model may answer after all.
+func (c *Client) ask(ctx context.Context, model string, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, time.Duration, error) {
+	text, err := c.try(ctx, model, contents, cfg)
+	if err == nil || ctx.Err() != nil {
+		return text, 0, err
+	}
+	slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
+	return "", retryDelay(err), err
 }
 
 func (c *Client) try(ctx context.Context, model string, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {

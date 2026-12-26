@@ -104,10 +104,10 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 	reply := domain.VoiceReply{Heard: wish.Heard, Language: string(l)}
 	switch wish.Kind {
 	case voiceAnswer:
-		reply.Text, reply.Language = strings.TrimSpace(wish.Text), wish.Language
+		reply.Text, reply.Language = strings.TrimSpace(wish.Text), spokenIn(wish.Language)
 	case voiceApp:
 		reply.Text, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Spoken: true})
-		reply.Language = wish.Language
+		reply.Language = spokenIn(wish.Language)
 	case voiceNothing:
 		reply.Text = l.say("Sorry, I did not understand that.")
 	case voiceShopping:
@@ -126,7 +126,7 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 		var instructions string
 		instructions, err = s.read(ctx, session.RecipeID, step, l)
 		// The recipe is in the language of the household, which can be one without fixed replies.
-		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), cmp.Or(wish.Language, reply.Language)
+		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), spokenIn(cmp.Or(wish.Language, reply.Language))
 	}
 	if err == nil && !known && wish.Kind != voiceNothing {
 		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)

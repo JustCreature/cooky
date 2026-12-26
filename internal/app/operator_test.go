@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -187,4 +188,80 @@ func TestABusyModelGetsASecondChance(t *testing.T) {
 	eventually(t, "the first question", func() bool { return k.remote.gemini.questions() == 1 })
 	k.remote.gemini.set(`{"kind":"task","text":"Water the basil"}`, nil)
 	k.waitForMessage(t, "Added to the kitchen tasks: Water the basil")
+}
+
+// A yes counts only for the question right before it, and not for long.
+func TestAYesDoesNotCountForever(t *testing.T) {
+	for name, meanwhile := range map[string]func(kitchen){
+		"too late": func(k kitchen) { k.clock.Advance(6 * time.Minute) },
+		"another message in between": func(k kitchen) {
+			k.remote.telegram.receive(partnerA, "/list")
+			k.waitForMessage(t, "to 101: The shopping list is empty")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := start(t)
+			tofu := k.addProduct(t, product("Tofu", "have"))
+			remove := fmt.Sprintf("DELETE /api/fridge/products/%d", tofu.ID)
+			k.runJobs(t)
+			k.operate(plan(t, "", 0, remove), plan(t, "Really delete the tofu?", 0))
+			k.remote.telegram.receive(partnerA, "throw the tofu away")
+			k.waitForMessage(t, "Really delete the tofu?")
+			meanwhile(k)
+			k.operate(plan(t, "", 0, remove), plan(t, "Which one do you mean?", 0))
+			k.remote.telegram.receive(partnerA, "yes")
+			k.waitForMessage(t, "Which one do you mean?")
+			if got := k.stock(t); got != "Tofu have" {
+				t.Errorf("fridge = %q", got)
+			}
+		})
+	}
+}
+
+func TestTheAssistantAsksBeforeItStopsCooking(t *testing.T) {
+	k := start(t)
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.runJobs(t)
+	stop := `POST /api/cooking/finish {"outcome":"abandoned"}`
+	k.operate(plan(t, "", 0, stop, "POST /api/admin/backup"), plan(t, "Really stop cooking?", 0))
+	k.remote.telegram.receive(partnerA, "forget the ramen")
+	k.waitForMessage(t, "Really stop cooking?")
+	if k.active(t).Session == nil {
+		t.Fatal("the session is gone before the answer")
+	}
+	if asked := k.remote.gemini.askedAbout(operatorQuestion); !strings.Contains(asked, "POST /api/admin/backup\\nStatus 404") {
+		t.Error("the assistant may make backups")
+	}
+	k.operate(plan(t, "Stopped.", 0, stop))
+	k.remote.telegram.receive(partnerA, "yes")
+	k.waitForMessage(t, "to 101: Stopped.")
+	if k.active(t).Session != nil {
+		t.Error("the session is still there after the yes")
+	}
+}
+
+func TestAFailedMessageStaysInTheContext(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", map[string]int{"fast": 500})
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "log a croissant for me")
+	k.waitForMessage(t, "to 101: Sorry, that did not work: ")
+	k.remote.gemini.set("", nil)
+	k.operate(plan(t, "Logged.", 0))
+	k.remote.telegram.receive(partnerA, "try again")
+	k.waitForMessage(t, "to 101: Logged.")
+	asked := k.remote.gemini.askedAbout(operatorQuestion)
+	if !strings.Contains(asked, "log a croissant for me") || strings.Contains(asked, "Sorry, that did not work") {
+		t.Error("the context has not the message, or has the apology")
+	}
+}
+
+func TestRepliesNameALanguageThatBrowsersKnow(t *testing.T) {
+	k := start(t)
+	for said, want := range map[string]string{"German": "de", "de-AT": "de-AT", "ru": "ru", "": "en", "English (US)": "en"} {
+		k.remote.gemini.set(fmt.Sprintf(`{"heard":"x","kind":"answer","text":"Ja.","minutes":0,"language":%q}`, said), nil)
+		if reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "is rice ok?"}); reply.Language != want {
+			t.Errorf("%q became %q, want %q", said, reply.Language, want)
+		}
+	}
 }
