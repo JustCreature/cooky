@@ -88,9 +88,20 @@ func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, o dom
 // connectWaiting connects ingredients and shopping items that were waiting for a product with this name.
 func connectWaiting(ctx context.Context, tx *sql.Tx, id int64, name string) error {
 	for _, table := range []string{"recipe_ingredients", "shopping_items"} {
-		if _, err := tx.ExecContext(ctx, "UPDATE "+table+ //nolint:gosec // fixed table names
-			" SET product_id = ? WHERE product_id IS NULL AND name = ? COLLATE NOCASE", id, name); err != nil {
-			return fmt.Errorf("connect product to %s: %w", table, err)
+		waiting, err := collect(ctx, tx, func(rows *sql.Rows) (string, error) {
+			var wanted string
+			return wanted, rows.Scan(&wanted)
+		}, "SELECT DISTINCT name FROM "+table+" WHERE product_id IS NULL")
+		if err != nil {
+			return err
+		}
+		for _, wanted := range waiting {
+			if !domain.Fulfils(name, wanted) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET product_id = ? WHERE product_id IS NULL AND name = ?", id, wanted); err != nil { //nolint:gosec // fixed table names
+				return fmt.Errorf("connect product to %s: %w", table, err)
+			}
 		}
 	}
 	return nil

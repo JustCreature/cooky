@@ -231,7 +231,7 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	b.WriteString("\n\nWhen you add goods to the shopping list, the fridge or the food diary:\n" + naming)
+	b.WriteString("\n\nWhen you add goods to the shopping list, the fridge, a recipe or the food diary:\n" + naming)
 	if r.Manual != "" {
 		b.WriteString("\n\nIn this chat, the person can also do this without you:\n" + r.Manual)
 	}

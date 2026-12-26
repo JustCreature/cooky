@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestRecipesAndGoodsAreInTheLanguageOfTheHousehold(t *testing.T) {
 	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"stock":[],"add":[{"name":"Latte","quantity":"","category":"dairy"}]}`)
 	k.remote.telegram.receive(partnerA, "нужно молоко")
 	k.waitForMessage(t, "to 101: 🛒 Added to the list: Latte")
-	expect("Update a household", "always in Italian")
+	expect("Update a household", "always in Italian", "Never replace what somebody has eaten, has at home, or asks to buy")
 
 	k.remote.gemini.when("Classify a message", `{"kind":"other","text":""}`)
 	k.remote.gemini.when("You are the assistant of Kitchen Hub", `{"calls":[],"final":false,"language":"Russian","read_messages":0,"reply":"Привет!"}`)
@@ -80,6 +81,23 @@ func TestIngredientsFindTheirProductInAnotherLanguage(t *testing.T) {
 	}
 	if got[2].ProductID != nil {
 		t.Errorf("flour = %+v, want no product, because 99 does not exist", got[2])
+	}
+}
+
+func TestProductsThatArriveLaterAreFoundByTheirName(t *testing.T) {
+	k := start(t)
+	draft := maps.Clone(ramen)
+	draft["ingredients"] = []map[string]any{
+		{"name": "Творог (Magerquark)", "amount": 500, "unit": "g", "store_category": "dairy"},
+		{"name": "яйца", "amount": 2, "unit": "pcs", "store_category": "protein"},
+		{"name": "Paprika", "amount": 1, "unit": "pcs", "store_category": "produce"},
+	}
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", draft)
+	quark, eggs := k.addProduct(t, product("Magerquark (Milbona)", "have")), k.addProduct(t, product("Яйца", "have"))
+	k.addProduct(t, product("Paprika (edelsüß)", "have")) // the powder, not the vegetable
+	got := call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil).Ingredients
+	if got[0].ProductID == nil || *got[0].ProductID != quark.ID || got[1].ProductID == nil || *got[1].ProductID != eggs.ID || got[2].ProductID != nil {
+		t.Errorf("ingredients = %+v, want the quark, the eggs and no paprika", got)
 	}
 }
 

@@ -52,6 +52,13 @@ test("chooses the language of new recipes", async ({ page }) => {
   await expect(button).toHaveText("Deutsch");
 });
 
+test("says why the language is missing", async ({ page }) => {
+  await page.route("**/api/settings", (route) => route.fulfill({ status: 503, json: { detail: "The kitchen is closed" } }));
+  await page.goto("/#cook");
+  await page.getByRole("button", { name: "Language of recipes" }).click();
+  await expect(page.getByText("Could not load the language: The kitchen is closed")).toBeVisible();
+});
+
 test("shows errors on top of the chat", async ({ page, request }) => {
   const created = await request.post("/api/recipes/generate", { data: { wish: "ramen with tofu" } });
   const { id } = (await created.json()) as { id: number };
