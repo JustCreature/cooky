@@ -80,6 +80,26 @@ test("shows a recipe in progress after a reload, and why one failed", async ({ p
   await expect(page).toHaveURL(/#cook\/7$/);
 });
 
+test("opens only the recipe that was asked for here", async ({ page, request }) => {
+  let state: object = {};
+  await page.route("**/api/media", (route) => route.fulfill({ json: [{ ...reel, has_video: true, download: "none", ...state }] }));
+  await page.route("**/api/media/1/recipe", (route) => {
+    state = { recipe: "queued" };
+    return route.fulfill({ status: 202 });
+  });
+  const publish = (id: string) => request.post("/api/media", { data: { url: `https://youtu.be/${id}` } }); // the page loads the videos again
+  await page.goto("/#media/1");
+  await page.getByRole("button", { name: "Turn into recipe" }).click();
+  await expect(page.getByLabel("Recipe progress")).toBeVisible();
+  state = { recipe: "failed", recipe_error: "Gemini is overloaded" };
+  await publish("dQw4w9WgXc1");
+  await expect(page.getByLabel("Recipe problem")).toBeVisible();
+  state = { recipe: "none", recipe_id: 7 }; // somebody else has tried again
+  await publish("dQw4w9WgXc2");
+  await expect(page.getByRole("button", { name: "Open recipe" })).toBeVisible();
+  await expect(page).toHaveURL(/#media\/1$/);
+});
+
 test("skips forward before the video has loaded", async ({ page }) => {
   await page.route("**/api/media", (route) => route.fulfill({ json: [{ ...reel, has_video: true, download: "none" }] }));
   await page.route("**/api/media/1/video", () => {}); // never answers

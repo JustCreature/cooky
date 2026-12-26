@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -106,6 +107,23 @@ func TestRecipesFromVideosAreWrittenInTheBackground(t *testing.T) {
 	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
 	if state := k.drop(t, id); state.RecipeID != nil {
 		t.Errorf("the video still knows the deleted recipe %d", *state.RecipeID)
+	}
+}
+
+func TestTwoPeopleWantTheSameRecipe(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	k.remote.gemini.gate = make(chan struct{})
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "/cook https://youtu.be/dQw4w9WgXcQ")
+	k.remote.telegram.receive(partnerB, "/cook https://youtu.be/dQw4w9WgXcQ")
+	eventually(t, "the first question", func() bool { return k.remote.gemini.waiting.Load() == 1 })
+	time.Sleep(200 * time.Millisecond) // the second person waits for the same recipe
+	close(k.remote.gemini.gate)
+	k.waitForMessage(t, "to 101: Spicy Miso Ramen")
+	k.waitForMessage(t, "to 102: Spicy Miso Ramen")
+	if list := call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil); len(list) != 1 {
+		t.Errorf("%d recipes, want 1", len(list))
 	}
 }
 
