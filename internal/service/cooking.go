@@ -175,6 +175,7 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 	}
 	s.hub.Publish(TopicCooking)
 	s.hub.Publish(TopicRecipes)
+	s.hub.Publish(TopicFridge) // the dish is off the plan, and off the shopping list
 	if meal != nil {
 		s.hub.Publish(TopicMacros)
 	}

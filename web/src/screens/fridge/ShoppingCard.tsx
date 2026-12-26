@@ -1,24 +1,27 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { api, change, type Schemas, unwrap } from "../../api/client";
+import { api, change, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
-import { Pills } from "../../ui/Pills";
+import { Pills, Toggles } from "../../ui/Pills";
 import { showError } from "../../ui/toast";
+import { type Item, join, type Need, neededFor, recipesOf } from "./shopping";
 import { StoresSheet } from "./StoresSheet";
-
-type Item = Schemas["ShoppingItem"];
 
 const storeKey = "store"; // every screen remembers its own store
 
 export function ShoppingCard() {
-  const { data: items, error } = useData("fridge", () => unwrap(api.GET("/api/shopping")));
+  const { data: all, error } = useData("fridge", () => unwrap(api.GET("/api/shopping")));
   const { data: stores } = useData("stores", () => unwrap(api.GET("/api/stores")));
   const [picked, setPicked] = useState(() => localStorage.getItem(storeKey) ?? "");
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
+  const [picks, setPicks] = useState<number[]>([]);
+  const recipes = recipesOf(all?.filter((item) => !item.is_bought) ?? []);
+  const chosen = picks.filter((id) => recipes.some((recipe) => recipe.id === id)); // the others need nothing any more
+  const items = all && neededFor(all, chosen);
   const mapped = stores?.filter(({ aisles }) => aisles.length > 0) ?? []; // without aisles there is no way through the store
   const store = mapped.find(({ id }) => String(id) === picked);
   const pick = (id: string) => {
@@ -49,8 +52,9 @@ export function ShoppingCard() {
         />
         <Button label="Add" name="Add shopping item" onPress={submit} />
       </View>
-      {error && !items && <Note>Could not load the list: {error}</Note>}
-      {items?.length === 0 && <Note>Nothing to buy</Note>}
+      {error && !all && <Note>Could not load the list: {error}</Note>}
+      {all?.length === 0 && <Note>Nothing to buy. Plan a recipe to put its ingredients here.</Note>}
+      {recipes.length > 0 && <Toggles label="Only for" options={recipes} chosen={chosen} onChange={setPicks} />}
       {mapped.length > 0 && (
         <Pills
           label="Order"
@@ -60,8 +64,8 @@ export function ShoppingCard() {
         />
       )}
       {store && items && <Route key={store.id} store={store.id} open={items.filter((item) => !item.is_bought)} />}
-      {items?.filter((item) => !store || item.is_bought).map((item) => <Row key={item.id} item={item} />)}
-      {items?.some((item) => item.is_bought) && (
+      {items && join(items.filter((item) => !store || item.is_bought)).map((need) => <Row key={need.key} need={need} />)}
+      {all?.some((item) => item.is_bought) && (
         <Button
           label="Clear bought items"
           onPress={() => {
@@ -92,8 +96,8 @@ function Route({ store, open }: { store: number; open: Item[] }) {
       {stops.map((stop, index) => (
         <View key={index} role="group" aria-label={stop.aisle} style={styles.stop}>
           <Text style={styles.aisle}>{stop.aisle}</Text>
-          {stop.items.map((item) => (
-            <Row key={item.id} item={item} />
+          {join(stop.items).map((need) => (
+            <Row key={need.key} need={need} />
           ))}
         </View>
       ))}
@@ -101,33 +105,36 @@ function Route({ store, open }: { store: number; open: Item[] }) {
   );
 }
 
-function Row({ item }: { item: Item }) {
-  const params = { path: { id: item.id } };
-  const bought = item.is_bought;
+function Row({ need }: { need: Need }) {
+  const { name, detail, isBought: bought, ids } = need;
+  // One after another: the first one creates a product in the fridge that the others then find.
+  const each = async (update: (params: { path: { id: number } }) => Promise<unknown>) => {
+    for (const id of ids) await update({ path: { id } });
+  };
+  const tick = (params: { path: { id: number } }) => change("fridge", api.PATCH("/api/shopping/{id}", { params, body: { is_bought: !bought } }));
+  const remove = (params: { path: { id: number } }) => change("fridge", api.DELETE("/api/shopping/{id}", { params }));
   return (
     <View style={styles.row}>
       <Pressable
         role="checkbox"
-        aria-label={item.name}
+        aria-label={name}
         aria-checked={bought}
         style={styles.item}
         onPress={() => {
-          change("fridge", api.PATCH("/api/shopping/{id}", { params, body: { is_bought: !bought } })).catch(showError);
+          each(tick).catch(showError);
         }}
       >
         <View style={[styles.box, bought && styles.checked]}>{bought && <Text style={styles.tick}>✓</Text>}</View>
         <View style={styles.fill}>
-          <Text style={[styles.name, bought && styles.bought]}>{item.name}</Text>
-          {(item.quantity || item.recipe_title) && (
-            <Text style={styles.detail}>{[item.quantity, item.recipe_title].filter(Boolean).join(" · ")}</Text>
-          )}
+          <Text style={[styles.name, bought && styles.bought]}>{name}</Text>
+          {detail !== "" && <Text style={styles.detail}>{detail}</Text>}
         </View>
       </Pressable>
       <Button
         label="✕"
-        name={`Remove ${item.name} from the list`}
+        name={`Remove ${name} from the list`}
         onPress={() => {
-          change("fridge", api.DELETE("/api/shopping/{id}", { params })).catch(showError);
+          each(remove).catch(showError);
         }}
       />
     </View>

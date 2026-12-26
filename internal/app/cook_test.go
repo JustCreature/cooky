@@ -53,7 +53,7 @@ func TestRecipeLibrary(t *testing.T) {
 	call[any](t, k, http.MethodPatch, path, map[string]any{"is_favorite": true})
 
 	got := call[domain.Recipe](t, k, http.MethodGet, path, nil)
-	if got.Title != "Spicy Miso Ramen" || !got.IsFavorite || got.Status != "planned" || got.SourceType != "manual" {
+	if got.Title != "Spicy Miso Ramen" || !got.IsFavorite || got.IsPlanned || got.IsCooked || got.SourceType != "manual" {
 		t.Errorf("recipe = %+v", got.RecipeSummary)
 	}
 	if len(got.Steps) != 3 || got.Steps[1].StepNum != 2 || got.Steps[1].EstTimerSec != 720 {
@@ -99,7 +99,7 @@ func TestCookingSessionFromStartToFinish(t *testing.T) {
 		t.Error("session is still active")
 	}
 	cooked := call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
-	if cooked.Status != "cooked" || cooked.LastActualSec == nil || *cooked.LastActualSec != 18*60 {
+	if !cooked.IsCooked || cooked.LastActualSec == nil || *cooked.LastActualSec != 18*60 {
 		t.Errorf("recipe after cooking = %+v", cooked.RecipeSummary)
 	}
 	var saved []string
@@ -142,8 +142,8 @@ func TestOnlyOneSessionAtATime(t *testing.T) {
 
 	timer := fmt.Sprintf("/api/cooking/timers/%d", k.active(t).Session.Timers[1].ID)
 	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "abandoned"})
-	if got := call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", first.ID), nil); got.Status != "planned" {
-		t.Errorf("abandoned recipe is %q, want planned", got.Status)
+	if got := call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", first.ID), nil); got.IsCooked {
+		t.Error("an abandoned dish counts as cooked")
 	}
 	if code, _ := k.send(t, http.MethodPost, timer, map[string]any{"action": "start"}); code != 404 {
 		t.Errorf("timer of a closed session = %d, want 404", code)

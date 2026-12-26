@@ -2,17 +2,12 @@ package domain
 
 import "strconv"
 
-// Recipe statuses.
-const (
-	RecipePlanned = "planned"
-	RecipeCooked  = "cooked"
-)
-
 // RecipeSummary is what the recipe list shows.
 type RecipeSummary struct {
 	ID            int64  `json:"id"`
 	Title         string `json:"title"`
-	Status        string `json:"status" enum:"planned,cooked"`
+	IsPlanned     bool   `json:"is_planned" doc:"Somebody wants to cook it, so what is missing is on the shopping list"`
+	IsCooked      bool   `json:"is_cooked" doc:"It was cooked at least once"`
 	IsFavorite    bool   `json:"is_favorite"`
 	Servings      int    `json:"servings"`
 	EstTotalSec   int    `json:"est_total_sec"`

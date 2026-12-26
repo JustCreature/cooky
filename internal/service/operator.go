@@ -27,7 +27,7 @@ const (
 	operatorRules = `You are the assistant of Kitchen Hub, the kitchen app of a household of two people. One of them writes or talks to you.
 You can do whatever the app can: you call its endpoints yourself and see the results. The app has these tabs:
 - Home: today's events from Google Calendar (read-only), kitchen tasks, weather, and a memory of the day.
-- Cook: recipes, step-by-step cooking with timers, the products that went into the dish, and logging the finished meal.
+- Cook: recipes, planning to cook them, step-by-step cooking with timers, the products that went into the dish, and logging the finished meal.
 - Fridge: products with their stock (have, low, out) and nutrition per 100 g, the shopping list, and supermarkets with their aisles.
 - Macros: the food diary of both people with their daily goals.
 - Media: YouTube videos and Instagram reels. Spotify is in the top bar.
@@ -40,7 +40,9 @@ How you work:
 - If nobody has to call anything, just answer, also questions that have nothing to do with the app.
 - "read_messages" is 0, unless the person asks you to read more of the conversation, for example "read the last 30 messages", or refers to
   something that is not in "history". Then it is the number of messages that you need, and you get them.
-- Do only what the person asked for. If several things fit, ask which one. Never repeat a call that has succeeded.
+- A new recipe is only stored. Plan it (is_planned) when the person wants to cook it, says "plan it", or wants its ingredients on the shopping
+  list: that puts everything that is missing there, so do not add the ingredients one by one. Off the plan, they disappear again.
+- Do only what the person asked for. A question gets an answer and never changes or creates anything, also when what they ask about does not exist. If several things fit, ask which one. Never repeat a call that has succeeded.
 - Say that something is done only when its result has a status from 200 to 299. Otherwise say what went wrong.
 - Nutrition: products have values per 100 g, diary entries the values of what was eaten. When the fridge has the food that somebody ate, log it
   with its product_id and an amount. Otherwise estimate the values yourself, with the source "estimate" and your confidence from 0 to 100.
@@ -242,7 +244,7 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	// Most requests are about these, and knowing them saves a question to Gemini, which allows few per minute.
 	b.WriteString("\nWhat the app shows now:\n")
 	today := s.now().In(s.zone).Format(time.DateOnly)
-	for _, path := range []string{"/api/fridge/products", "/api/shopping", "/api/home", "/api/macros/diary?date=" + today} {
+	for _, path := range []string{"/api/fridge/products", "/api/shopping", "/api/recipes", "/api/home", "/api/macros/diary?date=" + today} {
 		_, answer := s.api.Call(ctx, "GET", path, nil)
 		fmt.Fprintf(&b, "GET %s: %s\n", path, cut(answer))
 	}

@@ -3,6 +3,7 @@ package repo_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,18 +99,19 @@ func TestTakenBarcodeIsAConflict(t *testing.T) {
 	}
 }
 
-// A database from before migration 006 has products and diary entries that nobody rated.
-func TestOldCaloriesGetAnOrigin(t *testing.T) {
+// oldDatabase creates a database as an earlier version of the app left it, with some rows, and returns its path.
+func oldDatabase(t *testing.T, version int, rows string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "kitchen.db")
 	old, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := filepath.Glob("migrations/00[1-5]_*.sql")
-	if err != nil || len(files) != 5 {
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil || len(files) < version {
 		t.Fatalf("migrations = %v, %v", files, err)
 	}
-	for _, file := range files {
+	for _, file := range files[:version] {
 		script, err := os.ReadFile(file) //nolint:gosec // our own migrations
 		if err != nil {
 			t.Fatal(err)
@@ -118,17 +120,22 @@ func TestOldCaloriesGetAnOrigin(t *testing.T) {
 			t.Fatalf("%s: %v", file, err)
 		}
 	}
-	if _, err := old.ExecContext(t.Context(), `PRAGMA user_version = 5;
-		INSERT INTO fridge_products (id, name, source, kcal_100g, carbs_100g) VALUES
-			(1, 'typed', 'manual', 40, 10), (2, 'good', 'off', 40, 10), (3, 'bad', 'off', 400, 10), (4, 'seen', 'gemini', 40, 10), (5, 'bought', 'shopping', 0, 0);
-		INSERT INTO macro_logs (log_date, person, entry_name, product_id, grams_or_portion, kcal, protein, fat, carbs) VALUES
-			('2026-12-25', 'me', 'good', 2, '100 g', 40, 0, 0, 10), ('2026-12-25', 'me', 'dish', NULL, '50%', 300, 0, 0, 10), ('2026-12-25', 'me', 'typed', NULL, '', 80, 0, 0, 10);`); err != nil {
+	if _, err := old.ExecContext(t.Context(), fmt.Sprintf("PRAGMA user_version = %d;", version)+rows); err != nil {
 		t.Fatal(err)
 	}
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
 
+// A database from before migration 006 has products and diary entries that nobody rated.
+func TestOldCaloriesGetAnOrigin(t *testing.T) {
+	path := oldDatabase(t, 5, `
+		INSERT INTO fridge_products (id, name, source, kcal_100g, carbs_100g) VALUES
+			(1, 'typed', 'manual', 40, 10), (2, 'good', 'off', 40, 10), (3, 'bad', 'off', 400, 10), (4, 'seen', 'gemini', 40, 10), (5, 'bought', 'shopping', 0, 0);
+		INSERT INTO macro_logs (log_date, person, entry_name, product_id, grams_or_portion, kcal, protein, fat, carbs) VALUES
+			('2026-12-25', 'me', 'good', 2, '100 g', 40, 0, 0, 10), ('2026-12-25', 'me', 'dish', NULL, '50%', 300, 0, 0, 10), ('2026-12-25', 'me', 'typed', NULL, '', 80, 0, 0, 10);`)
 	conn := open(t, path)
 	for table, want := range map[string]string{
 		"SELECT name AS n, * FROM fridge_products":  "typed manual 100, good off 95, bad off 60, seen estimate -1, bought shopping -1",
@@ -159,5 +166,23 @@ func TestQueueingARecipe(t *testing.T) {
 	}
 	if err := media.QueueRecipe(t.Context(), id+1); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("a deleted video = %v, want not found", err)
+	}
+}
+
+// Before migration 010, every new recipe was "planned" and filled the shopping list.
+func TestOldRecipesArePlannedWhileTheirGoodsAreOnTheList(t *testing.T) {
+	conn := open(t, oldDatabase(t, 9, `
+		INSERT INTO recipes (id, title, status, steps_json) VALUES (1, 'waiting', 'planned', '[]'), (2, 'bought', 'planned', '[]'), (3, 'eaten', 'cooked', '[]');
+		INSERT INTO recipe_ingredients (recipe_id, name, amount) VALUES (1, 'Eggs', 2);
+		INSERT INTO shopping_items (recipe_id, name, is_bought) VALUES (1, 'Eggs', 0), (2, 'Milk', 1), (NULL, 'Foil', 0);`))
+	for query, want := range map[string]string{
+		"SELECT group_concat(title || ' ' || is_planned || is_cooked, ', ' ORDER BY id) FROM recipes":        "waiting 10, bought 00, eaten 01",
+		"SELECT group_concat(name || ' ' || coalesce(recipe_id, '-'), ', ' ORDER BY id) FROM shopping_items": "Eggs 1, Milk -, Foil -",
+		"SELECT group_concat(name || ' ' || recipe_id, ', ') FROM recipe_ingredients":                        "Eggs 1", // dropping a column must not touch what refers to the table
+	} {
+		var got string
+		if err := conn.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", query, got, err, want)
+		}
 	}
 }

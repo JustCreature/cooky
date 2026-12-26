@@ -121,10 +121,10 @@ function FromRecipe({ onAdd }: { onAdd: OnAdd }) {
       <Chooser
         label="Search recipes"
         empty="No recipes yet"
-        options={data?.map(({ id, title, status, has_nutrition }) => ({
+        options={data?.map(({ id, title, is_cooked, has_nutrition }) => ({
           id,
           name: title,
-          detail: !has_nutrition ? "No nutrition in the fridge yet" : status === "cooked" ? "Cooked" : "Planned",
+          detail: !has_nutrition ? "No nutrition in the fridge yet" : is_cooked ? "Cooked" : "Not cooked yet",
           disabled: !has_nutrition,
         }))}
         selected={id}

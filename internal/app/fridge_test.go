@@ -99,6 +99,7 @@ func TestBuyingRestocksTheFridge(t *testing.T) {
 	if id := recipe.Ingredients[0].ProductID; id == nil || *id != noodles.ID {
 		t.Errorf("noodles are not connected to the fridge: %+v", recipe.Ingredients[0])
 	}
+	k.plan(t, recipe, true)
 	list := k.shopping(t)
 	if len(list) != 1 || list[0].Name != "Ramen noodles" || list[0].Quantity != "200 g" || list[0].RecipeTitle != "Spicy Miso Ramen" {
 		t.Fatalf("shopping list = %+v", list)

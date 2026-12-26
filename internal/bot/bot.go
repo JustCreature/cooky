@@ -26,6 +26,7 @@ const (
 
 	help = `Hi! Tell me what you want to cook and I will put the recipe on the kitchen screen:
 "I want to cook ramen"
+Then say "plan it" to put what is missing on the shopping list, or "take the ramen off the plan".
 
 I can also add kitchen tasks:
 "Remind me to take out the compost"
@@ -292,11 +293,11 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	list, err := b.fridge.ShoppingList(ctx)
+	missing, err := b.recipes.Missing(ctx, recipe)
 	if err != nil {
 		return "", err
 	}
-	return describe(recipe, list), nil
+	return describe(recipe, missing), nil
 }
 
 // receive saves a video, or a screenshot with the caption of a reel.
@@ -370,7 +371,10 @@ func (b *Bot) route(ctx context.Context, name string) (string, error) {
 	for _, stop := range route.Stops {
 		s.WriteString(stop.Aisle + "\n")
 		for _, i := range stop.Items {
-			fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity))
+			if i.RecipeTitle != "" {
+				i.Quantity += " (" + i.RecipeTitle + ")"
+			}
+			s.WriteString(bullet(i))
 		}
 		s.WriteString("\n")
 	}
@@ -411,16 +415,32 @@ func (b *Bot) shoppingList(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var s strings.Builder
-	for _, i := range items {
-		if !i.IsBought {
-			fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity))
-		}
-	}
-	if s.Len() == 0 {
+	items = slices.DeleteFunc(items, func(i domain.ShoppingItem) bool { return i.IsBought })
+	if len(items) == 0 {
 		return "The shopping list is empty.", nil
 	}
-	return "Shopping list:\n" + strings.TrimSpace(s.String()), nil
+	slices.SortStableFunc(items, func(a, b domain.ShoppingItem) int { return cmp.Compare(recipeOf(a), recipeOf(b)) }) // without a recipe first
+	var s strings.Builder
+	s.WriteString("Shopping list:\n")
+	for n, i := range items {
+		if recipe := recipeOf(i); recipe != 0 && (n == 0 || recipe != recipeOf(items[n-1])) {
+			fmt.Fprintf(&s, "\nFor %s:\n", i.RecipeTitle)
+		}
+		s.WriteString(bullet(i))
+	}
+	return strings.TrimSpace(s.String()), nil
+}
+
+// recipeOf returns the recipe that needs an item, or 0.
+func recipeOf(i domain.ShoppingItem) int64 {
+	if i.RecipeID == nil {
+		return 0
+	}
+	return *i.RecipeID
+}
+
+func bullet(i domain.ShoppingItem) string {
+	return "• " + strings.TrimSpace(i.Name+" "+i.Quantity) + "\n"
 }
 
 func summary(u domain.ShoppingUpdate) string {
@@ -455,23 +475,19 @@ func splitCommand(text string) (command, rest string) {
 	return strings.ToLower(command), rest
 }
 
-func describe(r domain.Recipe, list []domain.ShoppingItem) string {
+func describe(r domain.Recipe, missing []domain.ShoppingItem) string {
 	var s strings.Builder
-	fmt.Fprintf(&s, "%s is on the kitchen screen (%d servings, about %d min).\n", r.Title, r.Servings, r.EstTotalSec/60)
-	missing := 0
-	for _, i := range list {
-		if i.RecipeID == nil || *i.RecipeID != r.ID || i.IsBought {
-			continue
-		}
-		if missing++; missing == 1 {
-			s.WriteString("\nShopping list:\n")
-		}
-		fmt.Fprintf(&s, "• %s\n", strings.TrimSpace(i.Name+" "+i.Quantity))
+	fmt.Fprintf(&s, "%s is on the kitchen screen (%d servings, about %d min).\n\n", r.Title, r.Servings, r.EstTotalSec/60)
+	if len(missing) == 0 {
+		s.WriteString("Everything you need is in the kitchen.")
+		return s.String()
 	}
-	if missing == 0 {
-		s.WriteString("\nEverything you need is in the kitchen.")
+	s.WriteString("Not in the kitchen:\n")
+	for _, i := range missing {
+		s.WriteString(bullet(i))
 	}
-	return strings.TrimSpace(s.String())
+	s.WriteString("\nWrite \"plan it\" to put this on the shopping list.")
+	return s.String()
 }
 
 func pause(ctx context.Context, d time.Duration) {

@@ -201,9 +201,12 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		return err
 	}
 	if s.Status == domain.SessionCompleted {
-		if _, err := tx.ExecContext(ctx, "UPDATE recipes SET status = 'cooked', last_actual_sec = ? WHERE id = ?",
+		if _, err := tx.ExecContext(ctx, "UPDATE recipes SET is_cooked = 1, last_actual_sec = ? WHERE id = ?",
 			total, s.RecipeID); err != nil {
 			return fmt.Errorf("mark recipe as cooked: %w", err)
+		}
+		if err := unplan(ctx, tx, s.RecipeID); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()

@@ -771,7 +771,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let Gemini write a recipe and fill the shopping list */
+        /** Let Gemini write a new recipe and store it; this plans nothing and buys nothing */
         post: operations["generate-recipe"];
         delete?: never;
         options?: never;
@@ -790,11 +790,11 @@ export interface paths {
         get: operations["get-recipe"];
         put?: never;
         post?: never;
-        /** Delete a recipe and its cooking history */
+        /** Delete a recipe with its cooking history and its open shopping items */
         delete: operations["delete-recipe"];
         options?: never;
         head?: never;
-        /** Mark or unmark a favorite */
+        /** Mark a favorite, or plan to cook a recipe, which also puts its missing ingredients on the shopping list */
         patch: operations["update-recipe"];
         trace?: never;
     };
@@ -1588,7 +1588,11 @@ export interface components {
             /** Format: int64 */
             id: number;
             ingredients: components["schemas"]["Ingredient"][];
+            /** @description It was cooked at least once */
+            is_cooked: boolean;
             is_favorite: boolean;
+            /** @description Somebody wants to cook it, so what is missing is on the shopping list */
+            is_planned: boolean;
             /**
              * Format: int64
              * @description How long it took last time
@@ -1600,8 +1604,6 @@ export interface components {
             servings: number;
             source_type?: string;
             source_url?: string;
-            /** @enum {string} */
-            status: "planned" | "cooked";
             steps: components["schemas"]["Step"][];
             title: string;
         };
@@ -1626,7 +1628,11 @@ export interface components {
             has_nutrition: boolean;
             /** Format: int64 */
             id: number;
+            /** @description It was cooked at least once */
+            is_cooked: boolean;
             is_favorite: boolean;
+            /** @description Somebody wants to cook it, so what is missing is on the shopping list */
+            is_planned: boolean;
             /**
              * Format: int64
              * @description How long it took last time
@@ -1634,8 +1640,6 @@ export interface components {
             last_actual_sec?: number;
             /** Format: int64 */
             servings: number;
-            /** @enum {string} */
-            status: "planned" | "cooked";
             title: string;
         };
         Route: {
@@ -1792,7 +1796,9 @@ export interface components {
             is_completed: boolean;
         };
         UpdateRecipeInputBody: {
-            is_favorite: boolean;
+            is_favorite?: boolean;
+            /** @description True puts the ingredients that are not at home on the shopping list, false takes them off again */
+            is_planned?: boolean;
         };
         UpdateShoppingInputBody: {
             is_bought: boolean;

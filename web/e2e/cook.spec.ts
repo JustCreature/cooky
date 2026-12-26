@@ -64,6 +64,43 @@ test("switches to the full recipe and keeps favorites", async ({ page, request }
   await expect(page.getByRole("link")).toHaveText([/Lemon Pasta/]);
 });
 
+test("plans recipes, filters what they need, and takes them off again", async ({ page, request }) => {
+  await addRecipe(request, "Miso Ramen", [["Ramen noodles", 200, "g"], ["Eggs", 2, "pcs"]]);
+  await addRecipe(request, "Carbonara", [["Eggs", 3, "pcs"], ["Bacon", 100, "g"]]);
+  await request.post("/api/shopping", { data: { name: "Foil" } });
+  for (const title of ["Miso Ramen", "Carbonara"]) {
+    await page.goto("/#cook");
+    await page.getByRole("link", { name: title }).click();
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Take off the plan" })).toBeVisible();
+  }
+  await page.getByRole("tab", { name: "Fridge" }).click();
+  const goods = page.getByRole("button", { name: /^Remove .* from the list$/ });
+  await expect(goods).toHaveCount(4);
+  const eggs = page.getByRole("checkbox", { name: "Eggs" });
+  await expect(eggs).toContainText("2 pcs for Miso Ramen · 3 pcs for Carbonara");
+
+  const filter = page.getByRole("group", { name: "Only for" });
+  await filter.getByRole("checkbox", { name: "Miso Ramen" }).click();
+  await expect(goods).toHaveCount(2);
+  await expect(eggs).toContainText(/2 pcs for Miso Ramen$/);
+  await filter.getByRole("checkbox", { name: "Carbonara" }).click();
+  await expect(goods).toHaveCount(3); // no foil
+  await eggs.click(); // for both
+  await expect(eggs).toBeChecked();
+  await expect(page.getByRole("group", { name: "Eggs", exact: true })).toHaveCount(1); // one product in the fridge
+
+  await page.getByRole("tab", { name: "Cook" }).click();
+  await page.getByRole("radio", { name: "Planned" }).click();
+  await expect(page.getByRole("link")).toHaveCount(2);
+  await page.getByRole("link", { name: "Carbonara" }).click();
+  await page.getByRole("button", { name: "Take off the plan" }).click();
+  await expect(page.getByRole("button", { name: "Plan", exact: true })).toBeVisible(); // the recipe stays
+  await page.getByRole("tab", { name: "Fridge" }).click();
+  await expect(page.getByRole("checkbox", { name: "Bacon" })).toBeHidden();
+  await expect(page.getByRole("checkbox", { name: "Ramen noodles" })).toBeVisible();
+});
+
 test("a second dish cannot replace the one on the stove", async ({ page, request }) => {
   const first = await addRecipe(request, "Miso Ramen");
   const second = await addRecipe(request, "Tofu Bowl");

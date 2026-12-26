@@ -39,7 +39,7 @@ func registerAssistant(api huma.API, svc *service.Assistant) {
 
 	register(api, huma.Operation{
 		OperationID: "generate-recipe", Method: http.MethodPost, Path: "/api/recipes/generate", Tags: tags,
-		Summary: "Let Gemini write a recipe and fill the shopping list", DefaultStatus: http.StatusCreated,
+		Summary: "Let Gemini write a new recipe and store it; this plans nothing and buys nothing", DefaultStatus: http.StatusCreated,
 		Errors: []int{http.StatusServiceUnavailable},
 	}, func(ctx context.Context, in *generateInput) (*recipeOutput, error) {
 		recipe, err := svc.CreateRecipe(ctx, in.Body.Wish, "manual")

@@ -17,7 +17,9 @@ export async function emptyKitchen(request: APIRequestContext) {
   }
 }
 
-export async function addRecipe(request: APIRequestContext, title: string): Promise<number> {
+type Amount = [name: string, amount: number, unit: string];
+
+export async function addRecipe(request: APIRequestContext, title: string, needs: Amount[] = [["Ramen noodles", 200, "g"]]): Promise<number> {
   const response = await request.post("/api/recipes", {
     data: {
       title,
@@ -27,7 +29,7 @@ export async function addRecipe(request: APIRequestContext, title: string): Prom
         { title: "Prep aromatics", text: "Mince garlic and ginger.", est_timer_sec: 0 },
         { title: "Simmer broth", text: "Add stock and whisk in miso.", est_timer_sec: 180 },
       ],
-      ingredients: [{ name: "Ramen noodles", amount: 200, unit: "g", store_category: "pantry" }],
+      ingredients: needs.map(([name, amount, unit]) => ({ name, amount, unit, store_category: "pantry" })),
     },
   });
   expect(response.status()).toBe(201);
