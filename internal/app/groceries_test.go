@@ -59,7 +59,7 @@ func TestGroceriesFromPhotos(t *testing.T) {
 	// An album with a caption: a barcode, loose tomatoes and a nutrition table.
 	k.photograph(t, "I bought everything", "42", misoCode, "", "")
 	k.waitForMessage(t, "to 101: ✅ Bought: Milk, Miso\n\n🧺 In the fridge now:\n"+
-		"• Miso: 198 kcal, Open Food Facts, 95% sure\n• Tomaten: 18 kcal, estimated, 82% sure\n• Milk: 64 kcal, read from the label, 97% sure\n")
+		"• Miso (300 g): 198 kcal, Open Food Facts, 95% sure\n• Tomaten: 18 kcal, estimated, 82% sure\n• Milk: 64 kcal, read from the label, 97% sure\n")
 	want := "Milk 64 label 97 have\nMiso 198 off 95 have\nTomaten 18 estimate 82 have" // the names of the shopping list stay
 	if got := k.stocked(t); got != want {
 		t.Errorf("fridge =\n%s\nwant\n%s", got, want)

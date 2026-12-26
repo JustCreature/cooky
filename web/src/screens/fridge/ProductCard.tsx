@@ -4,10 +4,11 @@ import { color, radius } from "../../theme";
 import { Button } from "../../ui/controls";
 import { describeOrigin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
-import { emojiOf, lacksNutrition, pictureUrl, type Product, putOnList, setStock, stocks } from "./products";
+import { emojiOf, lacksNutrition, pictureUrl, type Product, putOnList, quantityOf, setStock, stocks } from "./products";
 
 export function ProductCard({ product, onEdit }: { product: Product; onEdit: () => void }) {
   const out = product.stock_status === "out";
+  const quantity = quantityOf(product);
   return (
     <View role="group" aria-label={product.name} style={[styles.card, out && styles.out]}>
       <Pressable role="button" aria-label={`Edit ${product.name}`} onPress={onEdit} style={styles.top}>
@@ -20,6 +21,7 @@ export function ProductCard({ product, onEdit }: { product: Product; onEdit: () 
         </View>
         <View style={styles.fill}>
           <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
+          {quantity && <Text style={styles.quantity}>{quantity}</Text>}
           <Text style={styles.macros}>
             {lacksNutrition(product)
               ? "Add nutrition"
@@ -66,6 +68,7 @@ const styles = StyleSheet.create({
   emoji: { fontSize: 28 },
   fill: { flex: 1, minWidth: 0, gap: 2 },
   name: { color: color.text, fontSize: 16, fontWeight: "700" },
+  quantity: { color: color.accent, fontSize: 15, fontWeight: "600" },
   macros: { color: color.muted, fontSize: 13 },
   origin: { color: color.muted, fontSize: 12 },
   bottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6, minHeight: 44 },

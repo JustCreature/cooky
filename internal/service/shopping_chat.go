@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,12 +16,14 @@ Everything that the message says was bought belongs in exactly one of these thre
 - "bought_ids": ids from "list" that were bought. "Bought everything except lemon" means every id except the lemons.
   Match by meaning and across languages: "Eier" are "Eggs". Only use ids that are in the list.
 - "restock": ids from "fridge" of what was bought and is not in the list. Match by meaning and across languages, too: "eggs" are
-  "Bio-Eier Freiland (Alnatura)", but oat milk is not milk. Only use ids that are in the fridge.
+  "Bio-Eier Freiland (Alnatura)", but oat milk is not milk. Only use ids that are in the fridge. "quantity" is how much was bought.
 - "bought_extra": what was bought and is in neither. "I bought milk" with an empty list and an empty fridge means milk.
 And what else the message says:
 - "add": things that they still have to buy and that are not in the list yet, because they ask for it or because it ran out:
   "we are out of milk" means milk, also when the fridge does not know it. Never something that was just bought.
 - "stock": fridge products whose level the message changes, for example "we are out of milk" (out) or "little rice left" (low).
+  "quantity" is how much is left: "300 g rice left" means "300 g", and the level is "have" unless they say that it is little.
+A quantity is a number with g, kg, ml, l or pcs, such as "2 l" or "6 pcs", and empty when the message does not say how much.
 Never guess: leave a field empty when the message says nothing about it.
 `
 
@@ -49,13 +52,17 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		Category string `json:"category"`
 	}
 	var plan struct {
-		Bought  []int64  `json:"bought_ids"`
-		Restock []int64  `json:"restock"`
-		Extra   []wanted `json:"bought_extra"`
-		Add     []wanted `json:"add"`
-		Stock   []struct {
-			ID    int64  `json:"id"`
-			Level string `json:"level"`
+		Bought  []int64 `json:"bought_ids"`
+		Restock []struct {
+			ID       int64  `json:"id"`
+			Quantity string `json:"quantity"`
+		} `json:"restock"`
+		Extra []wanted `json:"bought_extra"`
+		Add   []wanted `json:"add"`
+		Stock []struct {
+			ID       int64  `json:"id"`
+			Level    string `json:"level"`
+			Quantity string `json:"quantity"`
 		} `json:"stock"`
 	}
 	if err := s.quick.JSON(ctx, shoppingRules+naming, question, shoppingSchema(), &plan); err != nil {
@@ -91,34 +98,42 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 			return done, err
 		}
 	}
+	restock := map[int64]string{} // what was said about how much
+	for _, r := range plan.Restock {
+		restock[r.ID] = r.Quantity
+	}
 	var unknown []domain.ProductDraft
 	for _, extra := range plan.Extra {
 		draft := plausible(domain.ProductDraft{Name: extra.Name, Category: extra.Category, StockStatus: domain.StockHave})
 		if p := findProduct(products, draft.Name); p != nil {
-			plan.Restock = append(plan.Restock, p.ID)
+			restock[p.ID] = cmp.Or(restock[p.ID], extra.Quantity)
 		} else if draft.Name != "" {
+			if amount, unit, ok := domain.ParseAmount(extra.Quantity); ok && (unit == "g" || unit == "ml") {
+				draft.DefaultUnit, draft.Quantity = unit, &amount
+			}
 			unknown = append(unknown, draft)
 		}
 	}
 	for _, p := range products {
-		level := ""
-		if slices.Contains(plan.Restock, p.ID) && buy(p.Name) {
-			level = domain.StockHave
+		if amount, ok := restock[p.ID]; ok && buy(p.Name) {
+			if err := s.fridge.Restock(ctx, p.ID, amount); err != nil {
+				return done, err
+			}
 		}
 		for _, change := range plan.Stock {
 			// "We were out of milk, so I got some": what was just bought is not empty.
-			if change.ID == p.ID && !bought[nameKey(p.Name)] && (change.Level == domain.StockLow || change.Level == domain.StockOut) {
-				level = change.Level
+			if change.ID != p.ID || bought[nameKey(p.Name)] || !slices.Contains([]string{domain.StockHave, domain.StockLow, domain.StockOut}, change.Level) {
+				continue
 			}
-		}
-		if level == "" {
-			continue
-		}
-		if err := s.fridge.SetStock(ctx, p.ID, level); err != nil {
-			return done, err
-		}
-		if level != domain.StockHave {
-			done.Stock = append(done.Stock, p.Name+": "+level)
+			var left *float64
+			if amount, ok := p.Amount(change.Quantity); ok && change.Level != domain.StockOut {
+				left = &amount
+			}
+			if err := s.fridge.SetStock(ctx, p.ID, change.Level, left); err != nil {
+				return done, err
+			}
+			p.StockStatus, p.Quantity = change.Level, left
+			done.Stock = append(done.Stock, p.Name+": "+p.Level())
 		}
 	}
 	for _, draft := range unknown {
@@ -168,7 +183,7 @@ func shoppingQuestion(message string, list []domain.ShoppingItem, products []dom
 		data.List = append(data.List, entry{i.ID, i.Name, i.Quantity})
 	}
 	for _, p := range products {
-		data.Fridge = append(data.Fridge, entry{p.ID, p.Name, p.StockStatus})
+		data.Fridge = append(data.Fridge, entry{p.ID, p.Name, p.Level()})
 	}
 	raw, err := json.Marshal(data)
 	return string(raw), err
@@ -180,8 +195,11 @@ func shoppingSchema() map[string]any {
 		"name": text(), "quantity": text(), "category": choice(categories...),
 	}, "name", "quantity", "category"))
 	return object(map[string]any{
-		"bought_ids": ids, "restock": ids, "bought_extra": wanted, "add": wanted,
-		"stock": list(object(map[string]any{"id": map[string]any{"type": "integer"}, "level": choice("low", "out")}, "id", "level")),
+		"bought_ids": ids, "bought_extra": wanted, "add": wanted,
+		"restock": list(object(map[string]any{"id": map[string]any{"type": "integer"}, "quantity": text()}, "id", "quantity")),
+		"stock": list(object(map[string]any{
+			"id": map[string]any{"type": "integer"}, "level": choice("have", "low", "out"), "quantity": text(),
+		}, "id", "level", "quantity")),
 	}, "bought_ids", "restock", "bought_extra", "add", "stock")
 }
 
@@ -193,7 +211,11 @@ func (s *Assistant) kitchen(ctx context.Context) (string, error) {
 	}
 	levels := map[string][]string{}
 	for _, p := range products {
-		levels[p.StockStatus] = append(levels[p.StockStatus], p.Name)
+		name := p.Name
+		if p.Quantity != nil && *p.Quantity > 0 {
+			name += " (" + domain.FormatAmount(*p.Quantity, p.DefaultUnit) + ")"
+		}
+		levels[p.StockStatus] = append(levels[p.StockStatus], name)
 	}
 	var b strings.Builder
 	for _, level := range []struct{ status, label string }{

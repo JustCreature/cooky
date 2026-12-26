@@ -1,0 +1,239 @@
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// levels lists the fridge as "Name level, quantity".
+func (k kitchen) levels(t *testing.T) string {
+	t.Helper()
+	var out []string
+	for _, p := range call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil) {
+		out = append(out, p.Name+" "+p.Level())
+	}
+	return strings.Join(out, "; ")
+}
+
+func (k kitchen) expectLevels(t *testing.T, when, want string) {
+	t.Helper()
+	if got := k.levels(t); got != want {
+		t.Errorf("%s: fridge = %q, want %q", when, got, want)
+	}
+}
+
+// measured is a product with a quantity, and with the size of its package unless that is 0.
+func measured(name, unit string, quantity, size float64) map[string]any {
+	p := product(name, "have")
+	p["default_unit"], p["quantity"] = unit, quantity
+	if size > 0 {
+		p["package_quantity"] = size
+	}
+	if unit == "pcs" {
+		p["grams_per_piece"] = 60
+	}
+	return p
+}
+
+func TestCookingTakesWhatWasUsedOutOfTheFridge(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, measured("Eggs", "pcs", 6, 10))
+	k.addProduct(t, measured("Spaghetti", "g", 300, 500))
+	bacon := k.addProduct(t, product("Bacon", "have")) // nobody knows how much
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", carbonara)
+
+	k.cook(t, recipe)
+	call[any](t, k, http.MethodPost, "/api/cooking/used", map[string]any{"product_id": bacon.ID, "amount": 100})
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "abandoned"})
+	k.expectLevels(t, "nothing was cooked", "Bacon have; Eggs have, 6 pcs; Spaghetti have, 300 g")
+
+	k.cook(t, recipe)
+	call[any](t, k, http.MethodPost, "/api/cooking/used", map[string]any{"product_id": bacon.ID, "amount": 100})
+	for _, u := range k.active(t).Session.Used {
+		if u.Name == "Eggs" { // four instead of three
+			call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/cooking/used/%d", u.ID), map[string]any{"grams": 240})
+		}
+	}
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"})
+	k.expectLevels(t, "after cooking", "Bacon have; Eggs low, 2 pcs; Spaghetti low, 50 g")
+
+	k.cook(t, recipe) // it needs more than there is
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"})
+	k.expectLevels(t, "after cooking again", "Bacon have; Eggs out; Spaghetti out")
+	if got := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[1]; got.ID != eggs.ID || got.Quantity == nil || *got.Quantity != 0 {
+		t.Errorf("eggs = %+v, want 0", got)
+	}
+}
+
+func TestChangingTheQuantityByHand(t *testing.T) {
+	k := start(t)
+	flour := k.addProduct(t, measured("Flour", "g", 1000, 1000))
+	stock := func(body map[string]any) int {
+		code, _ := k.send(t, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", flour.ID), body)
+		return code
+	}
+	stock(map[string]any{"quantity": 350})
+	k.expectLevels(t, "measured", "Flour have, 350 g")
+	stock(map[string]any{"stock_status": "low"})
+	k.expectLevels(t, "a level keeps the quantity", "Flour low, 350 g")
+	stock(map[string]any{"stock_status": "out"})
+	k.expectLevels(t, "out", "Flour out")
+	stock(map[string]any{"stock_status": "have"})
+	k.expectLevels(t, "there is some after all", "Flour have")
+	for name, body := range map[string]map[string]any{"nothing": {}, "less than nothing": {"quantity": -1}} {
+		if code := stock(body); code != 422 {
+			t.Errorf("%s = %d, want 422", name, code)
+		}
+	}
+	form := measured("Flour", "g", 0, 1000)
+	path := fmt.Sprintf("/api/fridge/products/%d", flour.ID)
+	call[any](t, k, http.MethodPut, path, form)
+	k.expectLevels(t, "form with 0", "Flour out")
+	form["quantity"], form["stock_status"] = 200, "out"
+	call[any](t, k, http.MethodPut, path, form)
+	k.expectLevels(t, "form with a new quantity", "Flour have, 200 g")
+	call[any](t, k, http.MethodPut, path, form)
+	k.expectLevels(t, "form with only the level", "Flour out")
+}
+
+func TestBuyingAddsToTheQuantity(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, measured("Flour", "g", 100, 1000))
+	k.addProduct(t, measured("Milk", "ml", 200, 0)) // the size of the package is not known
+	buy := func(name, quantity string) {
+		t.Helper()
+		call[any](t, k, http.MethodPost, "/api/shopping", map[string]any{"name": name, "quantity": quantity})
+		k.buy(t, name)
+	}
+	buy("Flour", "")
+	k.expectLevels(t, "one package", "Flour have, 1.1 kg; Milk have, 200 ml")
+	buy("Flour", "500 g")
+	buy("Milk", "2 l")
+	k.expectLevels(t, "what the list says", "Flour have, 1.6 kg; Milk have, 2.2 l")
+	for _, i := range k.shopping(t) {
+		if i.Name == "Milk" { // not in the store after all
+			call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/shopping/%d", i.ID), map[string]any{"is_bought": false})
+		}
+	}
+	k.expectLevels(t, "put back", "Flour have, 1.6 kg; Milk have, 200 ml")
+	k.buy(t, "Milk")
+	buy("Milk", "")
+	k.expectLevels(t, "nobody knows how much", "Flour have, 1.6 kg; Milk have")
+	buy("Juice", "1,5 l")
+	k.expectLevels(t, "a new product", "Flour have, 1.6 kg; Juice have, 1.5 l; Milk have")
+
+	again := measured("flour", "g", 400, 0)
+	k.addProduct(t, again)
+	k.expectLevels(t, "added again by hand", "Flour have, 2 kg; Juice have, 1.5 l; Milk have")
+}
+
+func TestRecipesBuyWholePackages(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, measured("Eggs", "pcs", 1, 10))
+	k.addProduct(t, measured("Spaghetti", "g", 0, 0))
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", carbonara)
+	k.plan(t, recipe, true)
+	if got := k.needs(t); got != "Eggs 2 pcs (Carbonara), Spaghetti 250 g (Carbonara)" { // one egg is there
+		t.Errorf("list = %q", got)
+	}
+	atHome := func() bool {
+		return call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil)[0].FromFridge
+	}
+	if atHome() {
+		t.Error("the recipe is said to be at home")
+	}
+	k.buy(t, "Eggs")
+	k.buy(t, "Spaghetti") // the package is larger than what the recipe needs, but nobody knows how large
+	k.expectLevels(t, "bought", "Eggs have, 11 pcs; Spaghetti have")
+	if !atHome() {
+		t.Error("the recipe is not at home after shopping")
+	}
+	k.addProduct(t, measured("Spaghetti", "g", 249, 0))
+	if atHome() || k.levels(t) != "Eggs have, 11 pcs; Spaghetti have, 249 g" {
+		t.Errorf("249 g are said to be enough for 250 g: %s", k.levels(t))
+	}
+}
+
+func TestAPhotoReplacesWhatTheCheckMarkCounted(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, measured("Milk", "ml", 500, 1000))
+	list := k.need(t, "Milk")
+	k.remote.gemini.when("Classify a message", shoppingIntent)
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d],"restock":[],"bought_extra":[],"add":[],"stock":[]}`, list["Milk"]))
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "I bought everything")
+	k.waitForMessage(t, "Bought: Milk")
+	k.expectLevels(t, "one package", "Milk have, 1.5 l")
+
+	twice := func(quantity int) string {
+		return strings.Replace(milk, `"photo":1`, fmt.Sprintf(`"photo":0,"package_quantity":1000,"quantity":%d`, quantity), 1)
+	}
+	k.remote.gemini.when(matchesOf, `{"matches":[{"bought":0,"fridge_id":1,"list_ids":[]},{"bought":1,"fridge_id":1,"list_ids":[]}]}`)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+twice(2000)+`,`+twice(1000)+`]}`) // the same milk from two sides
+	k.photograph(t, "", "", "", "")
+	k.waitForMessage(t, "• Milk (2.5 l): ")
+	k.expectLevels(t, "the photos show two", "Milk have, 2.5 l")
+
+	k.clock.Advance(time.Hour)
+	k.photograph(t, "/fridge", "", "")
+	k.waitForMessage(t, "• Milk (4.5 l): ")
+}
+
+func TestPhotosThatFailAreNotCountedTwice(t *testing.T) {
+	k := start(t)
+	miso := measured("Miso", "g", 100, 300)
+	miso["barcode"] = misoCode
+	k.addProduct(t, miso)
+	k.remote.gemini.set("", map[string]int{"fast": 500})
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "", misoCode, "") // the barcode is known, but Gemini has to look at the second one
+	k.waitForMessage(t, "Send /fridge to try these photos again")
+	k.expectLevels(t, "after the failure", "Miso have, 100 g")
+	k.remote.gemini.set("", nil)
+	k.remote.gemini.when(groceriesOf, `{"products":[]}`)
+	k.remote.telegram.receive(partnerA, "/fridge")
+	k.waitForMessage(t, "• Miso (400 g)")
+}
+
+func TestScanningAddsAPackage(t *testing.T) {
+	k := start(t)
+	scan := func() domain.ScanResult {
+		return call[domain.ScanResult](t, k, http.MethodPost, "/api/fridge/scan", map[string]any{"photo": photo(t, misoCode)})
+	}
+	seen := scan()
+	if seen.Draft.Package == nil || *seen.Draft.Package != 300 || seen.Draft.Quantity == nil || *seen.Draft.Quantity != 300 {
+		t.Fatalf("new product = %+v, want one package of 300 g", seen.Draft)
+	}
+	k.addProduct(t, map[string]any{
+		"name": seen.Draft.Name, "barcode": seen.Draft.Barcode, "category": "pantry", "stock_status": "have", "default_unit": "g",
+		"kcal_100g": 198, "protein_100g": 12, "fat_100g": 6, "carbs_100g": 26, "source": "off", "quantity": 300, "package_quantity": 300,
+	})
+	if again := scan(); again.ProductID == 0 || *again.Draft.Quantity != 600 {
+		t.Errorf("scanned again = %+v, want 600 g to confirm", again.Draft)
+	}
+	k.need(t, seen.Draft.Name)
+	k.buy(t, seen.Draft.Name) // and then scanned at home
+	if again := scan(); *again.Draft.Quantity != 600 {
+		t.Errorf("scanned after the check mark = %v g, want 600", *again.Draft.Quantity)
+	}
+}
+
+func TestQuantitiesInMessages(t *testing.T) {
+	k := start(t)
+	milk, rice := k.addProduct(t, measured("Milk", "ml", 200, 1000)), k.addProduct(t, product("Rice", "have"))
+	k.remote.gemini.when("Classify a message", shoppingIntent)
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":"2 l"}],
+		"bought_extra":[{"name":"Butter","quantity":"250 g","category":"dairy"}],"add":[],"stock":[{"id":%d,"level":"low","quantity":"300 g"}]}`, milk.ID, rice.ID))
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "bought 2 l of milk and 250 g butter, only 300 g rice left")
+	k.waitForMessage(t, "Rice: low, 300 g")
+	k.expectLevels(t, "after the message", "Butter have, 250 g; Milk have, 2.2 l; Rice low, 300 g")
+	if asked := k.remote.gemini.askedAbout("Update a household"); !strings.Contains(asked, `\"info\":\"have, 200 ml\"`) {
+		t.Error("Gemini does not know how much there is")
+	}
+}

@@ -128,7 +128,10 @@ test("a second dish cannot replace the one on the stove", async ({ page, request
 });
 
 test("logs the finished meal for both people and updates the fridge", async ({ page, request }) => {
-  const noodles = { name: "Ramen noodles", category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: 350, protein_100g: 11, fat_100g: 2, carbs_100g: 70 };
+  const noodles = {
+    name: "Ramen noodles", category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: 350, protein_100g: 11, fat_100g: 2, carbs_100g: 70,
+    quantity: 500, package_quantity: 500,
+  };
   await request.post("/api/fridge/products", { data: noodles });
   const id = await addRecipe(request, "Miso Ramen");
   await page.goto("/#cook");
@@ -154,6 +157,8 @@ test("logs the finished meal for both people and updates the fridge", async ({ p
   await page.getByRole("button", { name: "Finish & log meal" }).click();
 
   const ranOut = page.getByRole("dialog", { name: "Is anything low or out?" });
+  await expect(ranOut).toContainText("Ramen noodles · 100 g"); // 400 g were used
+  await expect(ranOut.getByRole("radio", { name: "Low" })).toBeChecked();
   await ranOut.getByRole("radio", { name: "Out" }).click();
   await expect(ranOut.getByRole("radio", { name: "Out" })).toBeChecked();
   await ranOut.getByRole("button", { name: "Done" }).click();

@@ -47,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish or abandon the session in progress */
+        /** Finish the session in progress, which takes the used products out of the fridge, or abandon it */
         post: operations["finish-cooking"];
         delete?: never;
         options?: never;
@@ -188,7 +188,7 @@ export interface paths {
         /** Everything in the fridge and pantry, by name */
         get: operations["list-products"];
         put?: never;
-        /** Add a product, or restock the one that already has this name */
+        /** Add a product, or restock the one that already has this name: the quantity, or one package, is added to it */
         post: operations["create-product"];
         delete?: never;
         options?: never;
@@ -204,7 +204,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change the details of a product */
+        /** Change the details of a product, also its quantity at home and the size of its package */
         put: operations["update-product"];
         post?: never;
         /** Delete a product; recipes keep their ingredients */
@@ -227,7 +227,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Set how much is left: have, low or out */
+        /** Set how much is left: have, low or out, or the exact quantity in the default_unit of the product, or both */
         patch: operations["set-product-stock"];
         trace?: never;
     };
@@ -1499,8 +1499,18 @@ export interface components {
             /** Format: double */
             kcal_100g: number;
             name: string;
+            /**
+             * Format: double
+             * @description What one package holds, in default_unit. Buying the product again adds it
+             */
+            package_quantity?: number;
             /** Format: double */
             protein_100g: number;
+            /**
+             * Format: double
+             * @description How much is at home, in default_unit. Missing when nobody knows; 0 means out
+             */
+            quantity?: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
             /** @enum {string} */
@@ -1533,8 +1543,18 @@ export interface components {
             /** Format: double */
             kcal_100g: number;
             name: string;
+            /**
+             * Format: double
+             * @description What one package holds, in default_unit. Buying the product again adds it
+             */
+            package_quantity?: number;
             /** Format: double */
             protein_100g: number;
+            /**
+             * Format: double
+             * @description How much is at home, in default_unit. Missing when nobody knows; 0 means out
+             */
+            quantity?: number;
             /**
              * @description Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate
              * @default manual
@@ -1564,8 +1584,18 @@ export interface components {
             /** Format: double */
             kcal_100g: number;
             name: string;
+            /**
+             * Format: double
+             * @description What one package holds, in default_unit. Buying the product again adds it
+             */
+            package_quantity?: number;
             /** Format: double */
             protein_100g: number;
+            /**
+             * Format: double
+             * @description How much is at home, in default_unit. Missing when nobody knows; 0 means out
+             */
+            quantity?: number;
             /** @enum {string} */
             stock_status: "have" | "low" | "out";
         };
@@ -1735,8 +1765,13 @@ export interface components {
             title: string;
         };
         StockInputBody: {
+            /**
+             * Format: double
+             * @description How much is left, in the default_unit of the product
+             */
+            quantity?: number;
             /** @enum {string} */
-            stock_status: "have" | "low" | "out";
+            stock_status?: "have" | "low" | "out";
         };
         Stop: {
             aisle: string;
@@ -1825,8 +1860,18 @@ export interface components {
             name: string;
             /** @description Another name of the product, to recognise it later */
             package_name?: string;
+            /**
+             * Format: double
+             * @description What one package holds, in default_unit. Buying the product again adds it
+             */
+            package_quantity?: number;
             /** Format: double */
             protein_100g: number;
+            /**
+             * Format: double
+             * @description How much is at home, in default_unit. Missing when nobody knows; 0 means out
+             */
+            quantity?: number;
             /**
              * @description Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate
              * @default manual

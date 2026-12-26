@@ -27,14 +27,18 @@ const (
 - "basis" is "label" when you read the values from a nutrition table, and "estimate" when they are typical values.
 - "default_unit" is "ml" for liquids, "pcs" for food that people count, such as eggs, and "g" otherwise.
 - "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".
-` + confidenceRule
+` + packageRule + confidenceRule
+
+	packageRule = `- "package_quantity" is what one package holds in default_unit, as it is printed on it: 500 for "500 g", 1500 for "1.5 l", 10 for ten eggs.
+  It is 0 when the photos do not show it, and for food without a package. Never guess it.
+`
 
 	estimateRules = `Give typical nutrition values for a food, per 100 g of the raw edible part.
 - Keep "name" as it was given. "barcode" is empty.
 - "found" is false when it is not food.
 - "default_unit" is "ml" for liquids, "pcs" for food that people count, such as eggs, and "g" otherwise.
 - "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".
-- "basis" is "estimate".
+- "basis" is "estimate", and "package_quantity" is 0.
 ` + confidenceRule
 
 	confidenceRule = `- "confidence" is how sure you are of the four nutrition values, from 0 to 100. A sharp, complete table deserves 95 or more; every value
@@ -54,11 +58,12 @@ type Scanner struct {
 	uploads  *Uploads
 	settings *Settings
 	matcher  *Matcher
+	fridge   *Fridge
 }
 
 // NewScanner returns a Scanner service. Someone is waiting with the product in hand, so g should use fast models.
-func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, uploads *Uploads, settings *Settings) *Scanner {
-	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings, matcher: NewMatcher(g)}
+func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, uploads *Uploads, settings *Settings, fridge *Fridge) *Scanner {
+	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings, matcher: NewMatcher(g), fridge: fridge}
 }
 
 // Barcode looks up a product by the digits of its barcode.
@@ -67,15 +72,42 @@ func (s *Scanner) Barcode(ctx context.Context, barcode string) (domain.ScanResul
 	if errors.Is(err, domain.ErrNotFound) {
 		return found, fmt.Errorf("%w: Open Food Facts does not know this barcode, take a photo of the nutrition table", domain.ErrNotFound)
 	}
-	return found, err
+	if err != nil {
+		return found, err
+	}
+	return s.bought(ctx, found)
+}
+
+// bought turns what was recognised into what the fridge has with it: one package more.
+func (s *Scanner) bought(ctx context.Context, seen domain.ScanResult) (domain.ScanResult, error) {
+	if seen.ProductID == 0 {
+		seen.Draft.Quantity = seen.Draft.Package
+		return seen, nil
+	}
+	product, err := s.fridge.beforePurchase(ctx, seen.ProductID)
+	if err != nil {
+		return seen, err
+	}
+	pack := seen.Draft
+	seen.Draft, seen.Origin = refreshed(product, pack, seen.Origin)
+	if pack.Image != seen.Draft.Image { // the product has a picture already
+		s.uploads.Remove(ctx, pack.Image)
+	}
+	if !sameName(pack.Name, seen.Draft.Name) {
+		seen.PackageName = pack.Name
+	}
+	return seen, nil
 }
 
 // Photo reads a photo of a barcode or a nutrition table. When the fridge already has the product, also under another name,
 // the result is that product with what is newly known about it.
 func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, error) {
 	seen, err := s.look(ctx, photo)
-	if err != nil || seen.ProductID != 0 {
+	if err != nil {
 		return seen, err
+	}
+	if seen.ProductID != 0 {
+		return s.bought(ctx, seen)
 	}
 	products, err := s.products.List(ctx)
 	if err != nil {
@@ -91,18 +123,10 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 		}
 		known = matches[0].product
 	}
-	if known == nil {
-		return seen, nil
+	if known != nil {
+		seen.ProductID = known.ID
 	}
-	draft, origin := refreshed(*known, seen.Draft, seen.Origin)
-	if seen.Draft.Image != draft.Image { // the product has a picture already
-		s.uploads.Remove(ctx, seen.Draft.Image)
-	}
-	result := domain.ScanResult{ProductID: known.ID, Draft: draft, Origin: origin}
-	if !sameName(seen.Draft.Name, draft.Name) {
-		result.PackageName = seen.Draft.Name
-	}
-	return result, nil
+	return s.bought(ctx, seen)
 }
 
 // look tries, in this order: our own fridge, Open Food Facts, and Gemini.
@@ -168,7 +192,7 @@ func (s *Scanner) known(ctx context.Context, barcode string) (*domain.ScanResult
 	if err != nil {
 		return nil, err
 	}
-	product.StockStatus = domain.StockHave // scanned because it was bought again
+	product.StockStatus, product.Quantity = domain.StockHave, nil // scanned because it was bought again: one package
 	return &domain.ScanResult{ProductID: product.ID, Draft: product.ProductDraft, Origin: product.Origin}, nil
 }
 
@@ -217,12 +241,12 @@ func productSchema() (properties map[string]any, required []string) {
 	number := map[string]any{"type": "number"}
 	properties = map[string]any{
 		"name": text(), "barcode": text(), "category": choice(categories...), "default_unit": choice("g", "ml", "pcs"),
-		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number,
+		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number, "package_quantity": number,
 		"basis": choice(domain.SourceLabel, domain.SourceEstimate), "confidence": number,
 	}
 	return properties, []string{
 		"name", "barcode", "category", "default_unit",
-		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece", "basis", "confidence",
+		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece", "package_quantity", "basis", "confidence",
 	}
 }
 
@@ -267,6 +291,11 @@ func plausible(d domain.ProductDraft) domain.ProductDraft {
 	d.Kcal, d.Protein, d.Fat, d.Carbs = within(d.Kcal, 950), within(d.Protein, 100), within(d.Fat, 100), within(d.Carbs, 100)
 	if d.GramsPerPiece != nil && (*d.GramsPerPiece < 0.1 || *d.GramsPerPiece > 10000) {
 		d.GramsPerPiece = nil
+	}
+	for _, amount := range []**float64{&d.Quantity, &d.Package} { // 0 means that nobody has seen it
+		if *amount != nil && (**amount <= 0 || **amount > 100_000) {
+			*amount = nil
+		}
 	}
 	return d
 }

@@ -2,6 +2,7 @@
 package foodfacts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ import (
 const (
 	domainName = "openfoodfacts.org" // pictures are on "images." or "static."
 	maxBytes   = 5 << 20
-	fields     = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,product_quantity_unit"
+	fields     = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,product_quantity,product_quantity_unit"
 )
 
 // Client looks up products.
@@ -33,6 +34,7 @@ type product struct {
 	Brands     string   `json:"brands"`
 	Categories []string `json:"categories_tags"`
 	Image      string   `json:"image_front_url"`
+	Quantity   any      `json:"product_quantity"` // a number, or a text with one
 	Unit       string   `json:"product_quantity_unit"`
 	Nutriments struct {
 		Kcal    *float64 `json:"energy-kcal_100g"`
@@ -86,6 +88,10 @@ func (p product) draft() domain.ProductDraft {
 	}
 	if p.Unit == "ml" || p.Unit == "l" || p.Unit == "cl" {
 		d.DefaultUnit = "ml"
+	}
+	// What the entry says without a unit is in g or ml.
+	if amount, ok := d.Amount(strings.TrimSpace(fmt.Sprint(p.Quantity, " ", cmp.Or(p.Unit, d.DefaultUnit)))); ok && amount > 0 {
+		d.Package = &amount
 	}
 	switch {
 	case p.Nutriments.Kcal != nil:

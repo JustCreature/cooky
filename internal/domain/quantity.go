@@ -1,0 +1,180 @@
+package domain
+
+import (
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// lowShare is the part of a package that is left when a product runs low.
+const lowShare = 0.25
+
+var amountPattern = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)\s*(\p{L}*)\.?$`)
+
+// unitNames maps what people and labels write to our units, and how many of them one is.
+var unitNames = map[string]struct {
+	unit   string
+	factor float64
+}{
+	"g": {"g", 1}, "gr": {"g", 1}, "gramm": {"g", 1}, "kg": {"g", 1000}, "mg": {"g", 0.001},
+	"ml": {"ml", 1}, "cl": {"ml", 10}, "dl": {"ml", 100}, "l": {"ml", 1000}, "liter": {"ml", 1000}, "litre": {"ml", 1000}, "liters": {"ml", 1000}, "litres": {"ml", 1000},
+	"tbsp": {"tbsp", 1}, "tsp": {"tsp", 1},
+	"pcs": {"pcs", 1}, "pc": {"pcs", 1}, "piece": {"pcs", 1}, "pieces": {"pcs", 1}, "stück": {"pcs", 1}, "stk": {"pcs", 1}, "шт": {"pcs", 1},
+	"г": {"g", 1}, "кг": {"g", 1000}, "мл": {"ml", 1}, "л": {"ml", 1000},
+	"": {"", 1},
+}
+
+// ParseAmount reads an amount such as "200 g", "1,5 l" or "2 pcs". The unit is empty for a number alone.
+func ParseAmount(text string) (amount float64, unit string, ok bool) {
+	parts := amountPattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(text)))
+	if parts == nil {
+		return 0, "", false
+	}
+	known, ok := unitNames[parts[2]]
+	amount, err := strconv.ParseFloat(strings.Replace(parts[1], ",", ".", 1), 64)
+	if !ok || err != nil {
+		return 0, "", false
+	}
+	return amount * known.factor, known.unit, true
+}
+
+// FormatAmount is the opposite, for people: 1500 g are "1.5 kg".
+func FormatAmount(amount float64, unit string) string {
+	if amount >= 1000 {
+		switch unit {
+		case "g":
+			amount, unit = amount/1000, "kg"
+		case "ml":
+			amount, unit = amount/1000, "l"
+		}
+	}
+	return strconv.FormatFloat(hundredths(amount), 'f', -1, 64) + " " + unit
+}
+
+func hundredths(v float64) float64 { return math.Round(v*100) / 100 }
+
+// InUnit converts an amount to the default unit of a product. It returns false when the weight of a piece is not known.
+func (d ProductDraft) InUnit(amount float64, unit string) (float64, bool) {
+	if unit == d.DefaultUnit {
+		return hundredths(amount), true
+	}
+	grams, ok := d.Grams(amount, unit)
+	if d.DefaultUnit != "pcs" || !ok {
+		return hundredths(grams), ok
+	}
+	if d.GramsPerPiece == nil {
+		return 0, false
+	}
+	return hundredths(grams / *d.GramsPerPiece), true
+}
+
+// Amount reads what somebody wrote about this product. "2" of something that is not counted are two packages.
+func (d ProductDraft) Amount(text string) (float64, bool) {
+	amount, unit, ok := ParseAmount(text)
+	if !ok {
+		return 0, false
+	}
+	if unit == "" && d.DefaultUnit == "pcs" {
+		return amount, true
+	}
+	if unit != "" {
+		if converted, ok := d.InUnit(amount, unit); ok {
+			return converted, true
+		}
+	}
+	if (unit == "" || unit == "pcs") && d.Package != nil {
+		return amount * *d.Package, true
+	}
+	return 0, false
+}
+
+// Bought adds what was bought. Without an amount, nobody knows any more how much there is. An amount of 0 says that it was
+// already counted.
+func (d *ProductDraft) Bought(amount *float64) {
+	d.Mark(StockHave)
+	switch {
+	case amount == nil:
+		d.Quantity = nil
+		return
+	case *amount == 0:
+		return
+	}
+	sum := *amount
+	if d.Quantity != nil {
+		sum += *d.Quantity
+	}
+	d.Measure(sum)
+}
+
+// Use takes away what went into a dish. Without a quantity there is nothing to calculate, and people decide about the level.
+func (d *ProductDraft) Use(grams float64) {
+	amount, ok := d.InUnit(grams, "g")
+	if d.Quantity == nil || !ok || amount <= 0 {
+		return
+	}
+	d.TakeBack(amount)
+	if d.StockStatus == StockHave && d.Package != nil && *d.Quantity <= *d.Package*lowShare {
+		d.StockStatus = StockLow
+	}
+}
+
+// TakeBack takes away an amount in the default unit, but never more than there is.
+func (d *ProductDraft) TakeBack(amount float64) {
+	if d.Quantity != nil {
+		d.Measure(max(0, *d.Quantity-amount))
+	}
+}
+
+// Measure records how much there is, in the default unit. Nothing means that the product is out.
+func (d *ProductDraft) Measure(quantity float64) {
+	quantity = hundredths(quantity)
+	d.Quantity = &quantity
+	switch {
+	case quantity == 0:
+		d.StockStatus = StockOut
+	case d.StockStatus == StockOut:
+		d.StockStatus = StockHave
+	}
+}
+
+// Mark sets the level that a person sees. "Out" is a quantity, too, and after it "have" says nothing about how much.
+func (d *ProductDraft) Mark(status string) {
+	d.StockStatus = status
+	switch {
+	case d.Quantity == nil:
+	case status == StockOut:
+		d.Quantity = new(float64)
+	case *d.Quantity == 0:
+		d.Quantity = nil
+	}
+}
+
+// Settle makes the level and the quantity agree after somebody has changed one of them. When both are new, the quantity counts.
+func (d *ProductDraft) Settle(before *float64) {
+	if d.Quantity != nil && (before == nil || *before != *d.Quantity) {
+		d.Measure(*d.Quantity)
+		return
+	}
+	d.Mark(d.StockStatus)
+}
+
+// Lacks returns how much is missing for an amount, as text such as "100 g". It is empty when there is enough. A known
+// quantity decides. Otherwise the level does, and then everything is missing.
+func (d ProductDraft) Lacks(i Ingredient) (missing string, enough bool) {
+	if need, ok := d.InUnit(i.Amount, i.Unit); ok && d.Quantity != nil && i.Amount > 0 {
+		if *d.Quantity >= need {
+			return "", true
+		}
+		return FormatAmount(need-*d.Quantity, d.DefaultUnit), false
+	}
+	return i.Quantity(), d.StockStatus == StockHave
+}
+
+// Level describes the stock for prompts and messages, such as "low, 200 ml".
+func (d ProductDraft) Level() string {
+	if d.Quantity == nil || *d.Quantity == 0 {
+		return d.StockStatus
+	}
+	return d.StockStatus + ", " + FormatAmount(*d.Quantity, d.DefaultUnit)
+}

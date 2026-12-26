@@ -154,16 +154,24 @@ func describeGroceries(done domain.Groceries) string {
 	s.WriteString("🧺 In the fridge now:\n")
 	for _, p := range done.Products {
 		if !p.HasNutrition() {
-			fmt.Fprintf(&s, "• %s: nutrition not known yet\n", p.Name)
+			fmt.Fprintf(&s, "• %s: nutrition not known yet\n", amountOf(p))
 			continue
 		}
-		fmt.Fprintf(&s, "• %s: %.0f kcal, %s\n", p.Name, p.Kcal, describeOrigin(p.Origin))
+		fmt.Fprintf(&s, "• %s: %.0f kcal, %s\n", amountOf(p), p.Kcal, describeOrigin(p.Origin))
 	}
 	if len(done.Bought) > 0 {
 		s.WriteString("✅ Checked off the list: " + strings.Join(done.Bought, ", ") + "\n")
 	}
 	s.WriteString("Calories are per 100 g or 100 ml. Is something wrong? Tell me, or tap the product on the Fridge tab.")
 	return s.String()
+}
+
+// amountOf is a product with how much of it there is now, such as "Milk (1.5 l)".
+func amountOf(p domain.Product) string {
+	if p.Quantity == nil {
+		return p.Name
+	}
+	return p.Name + " (" + domain.FormatAmount(*p.Quantity, p.DefaultUnit) + ")"
 }
 
 func describeOrigin(o domain.Origin) string {
