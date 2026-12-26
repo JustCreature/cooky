@@ -1,0 +1,64 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/repo"
+)
+
+const (
+	maxFeedback = 5000 // characters; a Telegram message has at most 4096
+
+	transcriptRules = `Write down what is said in a recording, word for word and in the language of the speaker, with punctuation.
+Never translate, shorten, answer or correct it. "text" is empty when nobody says anything.`
+)
+
+// Feedback collects what people say about the app. Nothing else happens with it here.
+type Feedback struct {
+	repo   *repo.Feedback
+	gemini *gemini.Client
+	now    func() time.Time
+}
+
+// NewFeedback returns a Feedback service. The client writes down recordings while someone waits, so it should be fast.
+func NewFeedback(r *repo.Feedback, g *gemini.Client, now func() time.Time) *Feedback {
+	return &Feedback{repo: r, gemini: g, now: now}
+}
+
+// Store keeps feedback exactly as it was said.
+func (s *Feedback) Store(ctx context.Context, f domain.Feedback) error {
+	f.Text = strings.TrimSpace(f.Text)
+	if f.Text == "" || len([]rune(f.Text)) > maxFeedback {
+		return fmt.Errorf("%w: feedback needs a text of up to %d characters", domain.ErrInvalid, maxFeedback)
+	}
+	f.At = s.now()
+	return s.repo.Add(ctx, f)
+}
+
+// Transcribe writes down what a recording says. It stores nothing.
+func (s *Feedback) Transcribe(ctx context.Context, recording []byte, mime string) (string, error) {
+	var heard struct {
+		Text string `json:"text"`
+	}
+	schema := object(map[string]any{"text": text()}, "text")
+	if err := s.gemini.JSON(ctx, transcriptRules, "The recording:", schema, &heard, gemini.Attachment{MIME: mime, Data: recording}); err != nil {
+		return "", err
+	}
+	if heard.Text = strings.TrimSpace(heard.Text); heard.Text == "" {
+		return "", fmt.Errorf("%w: I heard nothing, please try again", domain.ErrInvalid)
+	}
+	return heard.Text, nil
+}
+
+// TranscribeWAV is Transcribe for the format in which browsers send recordings.
+func (s *Feedback) TranscribeWAV(ctx context.Context, recording []byte) (string, error) {
+	if !isWAV(recording) {
+		return "", fmt.Errorf("%w: the recording must be a WAV file", domain.ErrInvalid)
+	}
+	return s.Transcribe(ctx, recording, "audio/wav")
+}

@@ -80,6 +80,18 @@ A product can also have a quantity, in grams, millilitres or pieces. Enter it in
 - **Planning** a recipe puts only what is missing on the list: with 100 g at home, a recipe for 250 g asks for 150 g.
 - A photo or a scan within half an hour after checking something off belongs to the same purchase and does not count twice.
 
+## Feedback about the app
+
+The speech bubble in the bottom bar takes notes about everything that does not work well or is missing. Type it, or tap and talk:
+Gemini writes down what you say, and you can correct it before you save. In Telegram, send `/feedback the timer is too small`, or `/feedback`
+alone and then a text or voice message.
+
+It is only stored in the database, to plan work from it later. To read all of it:
+
+```bash
+sqlite3 -header -column data/kitchen.db "SELECT created_at, source, sender, page, text FROM feedback ORDER BY id"
+```
+
 ## Voice control
 
 Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",

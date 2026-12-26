@@ -34,6 +34,7 @@ function structured(schema, question) {
   if (schema.properties.found) return estimate;
   if (schema.properties.story) return { story: "Remember the goose?" };
   if (schema.properties.writing) return { text: "A menu at the sea", writing: "Fish 12", date: "" };
+  if (Object.keys(schema.properties).join() === "text") return { text: "The colors are hard to read." };
   if (schema.properties.places) {
     const { aisles, items } = JSON.parse(question);
     return { places: items.map(({ id, name }) => ({ item: id, aisle: aisles.find((aisle) => aisle.goods?.includes(name.toLowerCase()))?.id ?? 0 })) };
