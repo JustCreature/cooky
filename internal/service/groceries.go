@@ -175,7 +175,7 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 			g.Draft.Barcode = ""
 		default: // too blurry for the decoder, but Gemini could read the digits
 			if result, err := s.scanner.byBarcode(ctx, g.Draft.Barcode); err == nil && result.Source != domain.SourceShopping {
-				g.ScanResult = result
+				g.ScanResult = withAmounts(result, g.ScanResult)
 			}
 		}
 		seen = append(seen, g)
@@ -233,7 +233,9 @@ func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries
 		if product, err = s.fridge.beforePurchase(ctx, g.known.ID); err != nil {
 			return err
 		}
-		product, err = s.fridge.restock(ctx, product, g.Draft, g.Origin)
+		if product, err = s.fridge.restock(ctx, product, g.Draft, g.Origin); err == nil {
+			err = s.fridge.replacedChecks(ctx, product.ID)
+		}
 	} else {
 		product, err = s.add(ctx, g)
 	}

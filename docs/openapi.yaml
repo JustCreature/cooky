@@ -1759,6 +1759,9 @@ components:
           maximum: 1000000
           minimum: 0
           type: number
+        scanned:
+          description: These are the details that a scan has suggested. Their quantity already contains what was checked off the shopping list just before
+          type: boolean
         source:
           default: manual
           description: "Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate"
@@ -2287,7 +2290,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Look up a product by the digits of its barcode
+      summary: Look up a product by the digits of its barcode, without changing anything
       tags:
         - Fridge
   /api/fridge/estimate:
@@ -2505,7 +2508,7 @@ paths:
         - Fridge
   /api/fridge/scan:
     post:
-      description: Returns a suggestion and saves no product. Uses Open Food Facts first and Gemini when that is not enough.
+      description: Returns a suggestion with one package more and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
       operationId: scan-photo
       requestBody:
         content:

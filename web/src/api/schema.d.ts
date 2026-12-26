@@ -153,7 +153,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look up a product by the digits of its barcode */
+        /** Look up a product by the digits of its barcode, without changing anything */
         post: operations["scan-barcode"];
         delete?: never;
         options?: never;
@@ -242,7 +242,7 @@ export interface paths {
         put?: never;
         /**
          * Recognise a product on a photo of its barcode or nutrition table
-         * @description Returns a suggestion and saves no product. Uses Open Food Facts first and Gemini when that is not enough.
+         * @description Returns a suggestion with one package more and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
          */
         post: operations["scan-photo"];
         delete?: never;
@@ -1872,6 +1872,8 @@ export interface components {
              * @description How much is at home, in default_unit. Missing when nobody knows; 0 means out
              */
             quantity?: number;
+            /** @description These are the details that a scan has suggested. Their quantity already contains what was checked off the shopping list just before */
+            scanned?: boolean;
             /**
              * @description Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate
              * @default manual

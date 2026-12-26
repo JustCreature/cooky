@@ -237,3 +237,106 @@ func TestQuantitiesInMessages(t *testing.T) {
 		t.Error("Gemini does not know how much there is")
 	}
 }
+
+func TestAScanCountsOnlyWhenItIsSaved(t *testing.T) {
+	k := start(t)
+	miso := measured("Miso", "g", 100, 300)
+	miso["barcode"] = misoCode
+	known := k.addProduct(t, miso)
+	k.need(t, "Miso")
+	k.buy(t, "Miso")
+	k.expectLevels(t, "checked off", "Miso have, 400 g")
+	check := func(bought bool) {
+		t.Helper()
+		call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/shopping/%d", k.shopping(t)[0].ID), map[string]any{"is_bought": bought})
+	}
+
+	seen := call[domain.ScanResult](t, k, http.MethodPost, "/api/fridge/barcode", map[string]any{"barcode": misoCode})
+	if seen.ProductID != known.ID || seen.Draft.Quantity == nil || *seen.Draft.Quantity != 400 {
+		t.Errorf("looked up = %+v, want the 400 g that are there", seen)
+	}
+	for range 2 { // the first form is closed without saving
+		if seen = scan(t, k, misoCode); *seen.Draft.Quantity != 400 {
+			t.Fatalf("scanned = %v g, want 400: the package is already counted", *seen.Draft.Quantity)
+		}
+	}
+	check(false)
+	k.expectLevels(t, "put back after a scan that nobody saved", "Miso have, 100 g")
+	check(true)
+
+	miso["quantity"], miso["scanned"] = 700, true // two packages, corrected in the form
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", known.ID), miso)
+	if seen = scan(t, k, misoCode); *seen.Draft.Quantity != 1000 {
+		t.Errorf("the next package = %v g, want 1000", *seen.Draft.Quantity)
+	}
+	check(false)
+	k.expectLevels(t, "put back after the scan was saved", "Miso have, 700 g")
+}
+
+func TestPhotosWithABlurredBarcodeKeepTheirQuantity(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, func() map[string]any {
+		p := measured("Hafer Barista", "ml", 0, 0)
+		p["barcode"] = "4008400401621"
+		return p
+	}())
+	seen := func(barcode string, size, quantity int) string {
+		return strings.NewReplacer(`"barcode":""`, `"barcode":"`+barcode+`"`, `"photo":1`,
+			fmt.Sprintf(`"photo":0,"package_quantity":%d,"quantity":%d`, size, quantity)).Replace(milk)
+	}
+	k.remote.gemini.when(groceriesOf, `{"products":[`+seen(misoCode, 300, 600)+`,`+seen("4008400401621", 1000, 2000)+`]}`)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "", "")
+	k.waitForMessage(t, "Hafer Barista (2 l)")
+	k.expectLevels(t, "two packages of both", "Hafer Barista have, 2 l; Misopaste (Arche) have, 600 g")
+	for _, p := range call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil) {
+		if p.Package == nil || p.Name == "Hafer Barista" && *p.Package != 1000 {
+			t.Errorf("package of %s = %v", p.Name, p.Package)
+		}
+	}
+}
+
+func TestTheSamePackageInAnotherUnitCountsOnce(t *testing.T) {
+	k := start(t)
+	eggs := measured("Eggs", "g", 0, 600)
+	k.addProduct(t, eggs)
+	seen := func(unit string, quantity int) string {
+		return strings.NewReplacer("Frische Vollmilch (Weihenstephan)", "Eggs", `"default_unit":"ml"`, `"default_unit":"`+unit+`"`, `"grams_per_piece":0`, `"grams_per_piece":60`,
+			`"photo":1`, fmt.Sprintf(`"photo":0,"package_quantity":0,"quantity":%d`, quantity)).Replace(milk)
+	}
+	k.remote.gemini.when(groceriesOf, `{"products":[`+seen("g", 600)+`,`+seen("pcs", 10)+`]}`)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "", "")
+	k.waitForMessage(t, "Eggs (600 g)")
+	k.expectLevels(t, "seen from two sides", "Eggs have, 600 g")
+}
+
+func TestTheAnswerSaysWhatTheFridgeSays(t *testing.T) {
+	k := start(t)
+	rice, flour, oats := k.addProduct(t, measured("Rice", "g", 500, 0)), k.addProduct(t, measured("Flour", "g", 500, 0)), k.addProduct(t, measured("Oats", "g", 500, 0))
+	k.remote.gemini.when("Classify a message", shoppingIntent)
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[],"add":[],
+		"bought_extra":[{"name":"Butter","quantity":"0 g","category":"dairy"},{"name":"Salt","quantity":"5000 kg","category":"pantry"}],
+		"stock":[{"id":%d,"level":"low","quantity":""},{"id":%d,"level":"have","quantity":"0 g"},
+			{"id":%d,"level":"low","quantity":""},{"id":%d,"level":"low","quantity":"200 g"}]}`, rice.ID, flour.ID, oats.ID, oats.ID))
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "little rice left, no flour, 200 g oats, and I bought butter and salt")
+	k.waitForMessage(t, "Fridge: Flour: out, Oats: low, 200 g, Rice: low, 500 g")
+	k.expectLevels(t, "after the message", "Butter have; Flour out; Oats low, 200 g; Rice low, 500 g; Salt have")
+}
+
+func TestAddingAgainWithAnExactRest(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, measured("Rice", "g", 500, 0))
+	k.addProduct(t, measured("Flour", "g", 0, 1000))
+	for _, name := range []string{"Rice", "Flour"} {
+		again := measured(name, "g", 150, 0)
+		again["stock_status"] = "low"
+		k.addProduct(t, again)
+	}
+	k.expectLevels(t, "150 g are left of both", "Flour low, 150 g; Rice low, 150 g")
+	none := measured("Rice", "g", 0, 0)
+	none["stock_status"] = "low"
+	k.addProduct(t, none)
+	k.expectLevels(t, "nothing is left", "Flour low, 150 g; Rice out")
+}

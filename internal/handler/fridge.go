@@ -38,6 +38,7 @@ type updateProductInput struct {
 	Body struct {
 		ProductBody
 		PackageName string `json:"package_name,omitempty" maxLength:"120" doc:"Another name of the product, to recognise it later"`
+		Scanned     bool   `json:"scanned,omitempty" doc:"These are the details that a scan has suggested. Their quantity already contains what was checked off the shopping list just before"`
 	}
 }
 
@@ -99,7 +100,11 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		Summary: "Change the details of a product, also its quantity at home and the size of its package", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
-		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.origin(), in.Body.PackageName)
+		save := svc.UpdateProduct
+		if in.Body.Scanned {
+			save = svc.SaveScan
+		}
+		return nil, save(ctx, in.ID, in.Body.ProductDraft, in.Body.origin(), in.Body.PackageName)
 	})
 
 	register(api, huma.Operation{

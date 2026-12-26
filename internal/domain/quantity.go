@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// MaxAmount of a product in its default unit. Whoever reads more than 100 kg on a label or in a message is mistaken.
+const MaxAmount = 100_000
+
 // lowShare is the part of a package that is left when a product runs low.
 const lowShare = 0.25
 
@@ -71,6 +74,14 @@ func (d ProductDraft) InUnit(amount float64, unit string) (float64, bool) {
 
 // Amount reads what somebody wrote about this product. "2" of something that is not counted are two packages.
 func (d ProductDraft) Amount(text string) (float64, bool) {
+	amount, ok := d.amount(text)
+	if !ok || amount > MaxAmount {
+		return 0, false
+	}
+	return amount, true
+}
+
+func (d ProductDraft) amount(text string) (float64, bool) {
 	amount, unit, ok := ParseAmount(text)
 	if !ok {
 		return 0, false
@@ -147,6 +158,16 @@ func (d *ProductDraft) Mark(status string) {
 		d.Quantity = new(float64)
 	case *d.Quantity == 0:
 		d.Quantity = nil
+	}
+}
+
+// Report records what somebody says is left: a level, a quantity, or both. Then the quantity counts.
+func (d *ProductDraft) Report(level string, quantity *float64) {
+	if level != "" {
+		d.Mark(level)
+	}
+	if quantity != nil {
+		d.Measure(*quantity)
 	}
 }
 

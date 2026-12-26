@@ -43,6 +43,7 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- What only suggests something must not write. A scan forgot what a check mark had counted, before anybody saved it.
 - A pipe hides a failure: after `go test … | tail`, a script went on and pushed. Start scripts with `set -euo pipefail`.
 - What people do in several steps ("I bought everything", then photos of it) reports the same purchase twice. Ask what counts once.
 - The assistant learns the app from the summaries of the endpoints. An outdated one makes it tell people things that did not happen.

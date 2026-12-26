@@ -86,23 +86,24 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase, now tim
 	return tx.Commit()
 }
 
-// Counted returns how much of a product the check marks since then have added, and only once: whoever asks replaces it by a
-// better number, for example the one on a photo of the same purchase.
+// Counted returns how much of a product the check marks since then have added.
 func (r *Shopping) Counted(ctx context.Context, productID int64, since time.Time) (float64, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	const recent = " WHERE product_id = ? AND is_bought = 1 AND added_quantity IS NOT NULL AND bought_at >= ?"
 	var sum float64
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(added_quantity), 0) FROM shopping_items"+recent, productID, since.UTC()).Scan(&sum); err != nil {
+	if err := r.db.QueryRowContext(ctx, `SELECT coalesce(sum(added_quantity), 0) FROM shopping_items
+		WHERE product_id = ? AND is_bought = 1 AND bought_at >= ?`, productID, since.UTC()).Scan(&sum); err != nil {
 		return 0, fmt.Errorf("read what was counted: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE shopping_items SET added_quantity = NULL"+recent, productID, since.UTC()); err != nil {
-		return 0, fmt.Errorf("mark as counted: %w", err)
+	return sum, nil
+}
+
+// ForgetCounted is for after a better number has replaced what these check marks have added, for example the one on a photo
+// of the same purchase. Taking a check mark back then changes nothing.
+func (r *Shopping) ForgetCounted(ctx context.Context, productID int64, since time.Time) error {
+	if _, err := r.db.ExecContext(ctx, `UPDATE shopping_items SET added_quantity = NULL
+		WHERE product_id = ? AND is_bought = 1 AND bought_at >= ?`, productID, since.UTC()); err != nil {
+		return fmt.Errorf("forget what was counted: %w", err)
 	}
-	return sum, tx.Commit()
+	return nil
 }
 
 // PutBack marks bought items as still needed, all or nothing. What the check mark has added goes out of the fridge again.
