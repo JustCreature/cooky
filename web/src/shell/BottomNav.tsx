@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import { color, compactWidth, radius } from "../theme";
 import { Icon } from "../ui/Icon";
 import { CookingPill } from "./CookingPill";
+import { FeedbackButton } from "./FeedbackButton";
 import { open, type TabId, tabs } from "./tabs";
 
 export function BottomNav({ active }: { active: TabId }) {
@@ -28,6 +29,7 @@ export function BottomNav({ active }: { active: TabId }) {
           );
         })}
       </View>
+      <FeedbackButton />
       <CookingPill />
     </View>
   );
