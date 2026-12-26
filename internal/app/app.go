@@ -98,7 +98,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
-			service.NewGroceries(scanner, fridge, patient))
+			service.NewGroceries(scanner, fridge, patient), now)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify

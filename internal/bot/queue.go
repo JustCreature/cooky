@@ -49,7 +49,7 @@ func (q *queue) enter(m telegram.Message) *turn {
 	switch {
 	case command == "/aisle":
 		lane = aisleLane
-	case len(m.Photo) > 0 && (command == "" || command == "/fridge"):
+	case len(m.Photo) > 0 && (command == "" || command == "/fridge" || command == "/media"):
 		if q.photos[chat].join(m) {
 			return nil
 		}
