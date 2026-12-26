@@ -23,6 +23,11 @@ make run                # http://127.0.0.1:8080
 3. Put both of your ids into `ALLOWED_TELEGRAM_USER_IDS`, separated by a comma, and restart.
 4. Each of you sends `/start` once. Telegram does not let bots write first, so timer alerts need this.
 
+After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
+messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up
+barcodes in Open Food Facts, lets Gemini read the table or estimate, and puts everything into the fridge. For half an hour after a
+purchase, photos need no text. `/fridge` as the caption always works.
+
 ## At the supermarket
 
 Walk through your supermarket once and send the bot one photo per aisle with the caption `/aisle REWE`, or all of them as an

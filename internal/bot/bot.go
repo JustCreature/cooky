@@ -32,6 +32,9 @@ I can also add kitchen tasks:
 And I keep the shopping list and the fridge up to date:
 "Bought everything except lemon", "We are out of milk", "What do we need?"
 
+After shopping, send photos of what you bought, with the text "I bought everything" or right after it. I read the barcode or
+the nutrition table, or estimate the calories, and put everything into the fridge.
+
 Out of ideas? "What can we cook in under 20 min with what we have?"
 
 Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
@@ -39,7 +42,7 @@ Send me YouTube links, Instagram reels or videos, and they play on the kitchen s
 At the supermarket: send photos of the aisles in walking order, one by one or as an album, with the caption "/aisle REWE".
 Then "/list REWE" sorts the shopping list for that store.
 
-Shortcuts: /cook ramen, /task take out the compost, /list, /memory we danced in the rain (also as the caption of a photo)`
+Shortcuts: /cook ramen, /task take out the compost, /list, /fridge (for photos of groceries), /memory we danced in the rain (also as the caption of a photo)`
 )
 
 // Bot answers the people on the allowlist and ignores everyone else.
@@ -53,11 +56,18 @@ type Bot struct {
 	media     *service.Media
 	memories  *service.Memories
 	stores    *service.Stores
+	groceries *service.Groceries
+
+	mu        sync.Mutex
+	purchases map[int64]purchase // of each chat
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores) *Bot {
-	return &Bot{telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media, memories: memories, stores: stores}
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries) *Bot {
+	return &Bot{
+		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
+		memories: memories, stores: stores, groceries: groceries, purchases: map[int64]purchase{},
+	}
 }
 
 // Run handles messages until ctx ends, then waits for the replies in progress.
@@ -65,7 +75,7 @@ func (b *Bot) Run(ctx context.Context) {
 	var replies sync.WaitGroup
 	defer replies.Wait()
 	slots := make(chan struct{}, maxReplies)
-	aisles := newAisleQueue()
+	waiting := newQueue()
 	var offset int64
 	for ctx.Err() == nil {
 		updates, err := b.telegram.Updates(ctx, offset)
@@ -83,51 +93,29 @@ func (b *Bot) Run(ctx context.Context) {
 			}
 			// A recipe can take a minute; the other person should not have to wait for it.
 			// After an outage many messages arrive at once, and all but a few wait here for their turn.
-			ready, done := aisles.enter(update.Message)
+			next := waiting.enter(*update.Message)
+			if next == nil {
+				continue
+			}
 			replies.Go(func() {
-				defer done()
-				select { // first of all, because an aisle that waits must not take a slot from the one before it
-				case <-ready:
+				defer next.done()
+				select { // first of all, because a message that waits must not take a slot from the one before it
+				case <-next.ready:
 				case <-ctx.Done():
 					return
+				}
+				if next.photos != nil {
+					next.photos.settle(ctx)
 				}
 				select {
 				case slots <- struct{}{}:
 					defer func() { <-slots }()
-					b.answer(ctx, *update.Message)
+					b.answer(ctx, next)
 				case <-ctx.Done():
 				}
 			})
 		}
 	}
-}
-
-// aisleQueue keeps photos of aisles in the order in which Telegram delivers them, because that is the walking order.
-// Gemini may answer in any order.
-type aisleQueue struct {
-	open   chan struct{}              // closed: there is nothing to wait for
-	last   chan struct{}              // closed when the newest photo is done
-	newest map[int64]telegram.Message // photo of each chat
-}
-
-func newAisleQueue() *aisleQueue {
-	open := make(chan struct{})
-	close(open)
-	return &aisleQueue{open: open, last: open, newest: map[int64]telegram.Message{}}
-}
-
-// enter returns what a message has to wait for, and what to call when it is done. Only photos of aisles wait.
-func (q *aisleQueue) enter(m *telegram.Message) (ready <-chan struct{}, done func()) {
-	before := q.newest[m.Chat.ID]
-	if m.Caption == "" && m.Album != "" && m.Album == before.Album {
-		m.Caption = before.Caption // only the first photo of an album has it
-	}
-	if command, _ := splitCommand(m.Caption); command != "/aisle" {
-		return q.open, func() {}
-	}
-	previous, own := q.last, make(chan struct{})
-	q.last, q.newest[m.Chat.ID] = own, *m
-	return previous, func() { close(own) }
 }
 
 // Notify sends a message to everyone on the allowlist. It fails only when nobody could be
@@ -159,8 +147,14 @@ func (b *Bot) accepts(ctx context.Context, m telegram.Message) bool {
 	return false
 }
 
-func (b *Bot) answer(ctx context.Context, m telegram.Message) {
-	reply, err := b.handle(ctx, m)
+func (b *Bot) answer(ctx context.Context, t *turn) {
+	var reply string
+	var err error
+	if t.photos != nil {
+		reply, err = b.sortPhotos(ctx, t.photos.messages)
+	} else {
+		reply, err = b.handle(ctx, t)
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "telegram message failed", "err", err)
 		reply = "Sorry, that did not work. Please try again."
@@ -168,7 +162,7 @@ func (b *Bot) answer(ctx context.Context, m telegram.Message) {
 			reply = "Sorry, that did not work: " + err.Error()
 		}
 	}
-	b.send(ctx, m.Chat.ID, reply)
+	b.send(ctx, t.message.Chat.ID, reply)
 }
 
 func (b *Bot) send(ctx context.Context, chatID int64, text string) {
@@ -179,13 +173,22 @@ func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 
 // handle runs explicit commands before it looks for links, so "/task check https://..." stays a task.
 // Only what is left goes to Gemini. New commands belong into the first switch.
-func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
+func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
+	m := t.message
 	command, text := splitCommand(m.Text)
+	waiting := b.purchaseOf(m.Chat.ID).waiting
 	switch {
 	case m.Video != nil || len(m.Photo) > 0:
 		return b.receive(ctx, m)
+	case command == "/fridge" && len(waiting) > 0:
+		return b.putAway(ctx, m.Chat.ID, b.takeWaiting(m.Chat.ID))
+	case command == "/fridge":
+		b.shopped(m.Chat.ID)
+		return "Send me photos of what you bought, and I put it into the fridge.", nil
+	case command == "/media" && len(waiting) > 0:
+		return b.addPictures(ctx, b.takeWaiting(m.Chat.ID))
 	case command == "/cook" && text != "":
-		return b.cook(ctx, m, text)
+		return b.cook(ctx, t, text)
 	case command == "/task" && text != "":
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
@@ -204,7 +207,7 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 		}
 		return drop.Title + " is on the Media tab.", nil
 	}
-	intent, err := b.assistant.Understand(ctx, text)
+	intent, err := b.assistant.Understand(ctx, text, len(waiting))
 	if err != nil {
 		return "", err
 	}
@@ -212,13 +215,14 @@ func (b *Bot) handle(ctx context.Context, m telegram.Message) (string, error) {
 	case domain.IntentTask:
 		return b.addTask(ctx, intent.Text)
 	case domain.IntentRecipe:
-		return b.cook(ctx, m, intent.Text)
+		return b.cook(ctx, t, intent.Text)
 	case domain.IntentShopping:
-		update, err := b.assistant.UpdateShopping(ctx, m.Text)
-		if err != nil {
-			return "", err
+		return b.updateShopping(ctx, m.Chat.ID, m.Text, b.takeWaiting(m.Chat.ID))
+	case domain.IntentGroceries:
+		if len(waiting) == 0 {
+			return help, nil
 		}
-		return summary(update), nil
+		return b.putAway(ctx, m.Chat.ID, b.takeWaiting(m.Chat.ID))
 	case domain.IntentList:
 		return b.shoppingList(ctx)
 	case domain.IntentIdeas:
@@ -244,7 +248,8 @@ func (b *Bot) addTask(ctx context.Context, title string) (string, error) {
 }
 
 // cook writes a recipe for a wish, or for the video that the wish links to.
-func (b *Bot) cook(ctx context.Context, m telegram.Message, wish string) (string, error) {
+func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
+	m := t.message
 	write := func() (domain.Recipe, error) { return b.assistant.CreateRecipe(ctx, wish, "telegram") }
 	if link, rest := service.FindLink(wish); link != "" { // Gemini cannot open links in a text
 		drop, err := b.media.AddLink(ctx, link, rest, m.From.FirstName)
@@ -257,6 +262,7 @@ func (b *Bot) cook(ctx context.Context, m telegram.Message, wish string) (string
 		write = func() (domain.Recipe, error) { return b.assistant.RecipeFromMedia(ctx, drop.ID) }
 	}
 	b.send(ctx, m.Chat.ID, "Writing the recipe, this can take a minute…")
+	t.done() // nobody has to wait for it
 	recipe, err := write()
 	if err != nil {
 		return "", err
@@ -290,13 +296,9 @@ func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
 		thumbnail = m.Photo[len(m.Photo)-1]
 	}
 	if thumbnail.ID != "" {
-		file, err := b.telegram.Download(ctx, thumbnail)
-		if err != nil {
+		var err error
+		if picture, err = b.picture(ctx, thumbnail); err != nil {
 			return "", err
-		}
-		defer func() { _ = file.Close() }()
-		if picture, err = io.ReadAll(file); err != nil {
-			return "", fmt.Errorf("read picture: %w", err)
 		}
 	}
 	if command, note := splitCommand(m.Caption); command == "/memory" && m.Video == nil {

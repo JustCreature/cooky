@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ type geminiFake struct {
 	answer string
 	broken map[string]int // model name to HTTP status
 	asked  string
+	all    []string // every question
 	models []string
 	script map[string]string // answers for requests that contain a text, before the general answer
 	gate   chan struct{}     // when set, answers wait until it is closed
@@ -44,6 +46,18 @@ func (g *geminiFake) when(part, answer string) {
 	g.script[part] = answer
 }
 
+// askedAbout returns the last question that contains a text.
+func (g *geminiFake) askedAbout(part string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, question := range slices.Backward(g.all) {
+		if strings.Contains(question, part) {
+			return question
+		}
+	}
+	return ""
+}
+
 // questions returns how often any model was asked since the last call of set.
 func (g *geminiFake) questions() int {
 	g.mu.Lock()
@@ -63,6 +77,7 @@ func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.models = append(g.models, model)
 	body, _ := io.ReadAll(r.Body)
 	g.asked = string(body)
+	g.all = append(g.all, g.asked)
 	w.Header().Set("Content-Type", "application/json")
 	if status := g.broken[model]; status != 0 {
 		w.WriteHeader(status)

@@ -55,6 +55,8 @@ type remote struct {
 	spotify  spotifyFake
 	calendar atomic.Bool // there is a Google calendar
 	photo    []byte
+	photoIDs atomic.Int32
+	photos   sync.Map        // more photos that Telegram has, by name
 	together *sync.WaitGroup // when set, YouTube answers after this many requests for a title have arrived
 }
 

@@ -35,6 +35,11 @@ Rules:
 - "other": anything else. "text" is empty.
 Keep the language of the message.`
 
+	photoRules = `
+The person has sent %d photos with this message or right before it, and we do not know yet what they show. One more kind is possible:
+- "groceries": they say or confirm that the photos show food or other products for the fridge, for example "yes" or "add these". "text" is empty.
+When they also report what they bought or did not get, the kind is "shopping".`
+
 	chatRules = household + " You are the sous-chef during cooking. Hands are messy and time is short: " +
 		"answer in at most four short sentences of plain text without Markdown."
 )
@@ -150,12 +155,17 @@ func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, te
 	return s.recipes.CreateWithShopping(ctx, draft)
 }
 
-// Understand finds out what a chat message asks for.
-func (s *Assistant) Understand(ctx context.Context, message string) (domain.Intent, error) {
+// Understand finds out what a chat message asks for. photos says how many photos wait for an explanation.
+func (s *Assistant) Understand(ctx context.Context, message string, photos int) (domain.Intent, error) {
 	var intent domain.Intent
-	err := s.quick.JSON(ctx, intentRules, message, object(map[string]any{
-		"kind": choice(domain.IntentRecipe, domain.IntentTask, domain.IntentShopping,
-			domain.IntentList, domain.IntentIdeas, domain.IntentOther),
+	rules, kinds := intentRules, []string{
+		domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentIdeas, domain.IntentOther,
+	}
+	if photos > 0 {
+		rules, kinds = rules+fmt.Sprintf(photoRules, photos), append(kinds, domain.IntentGroceries)
+	}
+	err := s.quick.JSON(ctx, rules, message, object(map[string]any{
+		"kind": choice(kinds...),
 		"text": text(), "max_minutes": map[string]any{"type": "integer"}, "from_fridge": map[string]any{"type": "boolean"},
 	}, "kind", "text", "max_minutes", "from_fridge"), &intent)
 	return intent, err
