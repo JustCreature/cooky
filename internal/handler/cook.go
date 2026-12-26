@@ -140,7 +140,7 @@ func registerCooking(api huma.API, svc *service.Cooking) {
 
 	register(api, huma.Operation{
 		OperationID: "finish-cooking", Method: http.MethodPost, Path: "/api/cooking/finish", Tags: tags,
-		Summary: "Finish or abandon the session in progress", DefaultStatus: http.StatusNoContent,
+		Summary: "Finish the session in progress, which takes the used products out of the fridge, or abandon it", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *finishInput) (*struct{}, error) {
 		return nil, svc.Finish(ctx, in.Body.Outcome == domain.SessionCompleted, in.Body.Meal)

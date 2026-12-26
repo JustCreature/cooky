@@ -21,8 +21,10 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 
 ## Design decisions
 
-- When the PRD and the mockups disagree, the PRD wins. Example: the fridge uses `have / low / out`,
-  not the gram steppers in the mockup.
+- When the PRD and the mockups disagree, the PRD wins, and what the owner says later wins over both.
+- The fridge has `have / low / out` for every product, and a quantity (`default_unit`: g, ml or pcs) when it is known. The owner added that
+  later; the PRD has only the levels. A known quantity decides, `NULL` means that nobody knows, and it is better to say so than to guess.
+  Level and quantity change only through the methods in `domain/quantity.go`, which keep them in agreement.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the household and goods of its country.
@@ -41,6 +43,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- A pipe hides a failure: after `go test … | tail`, a script went on and pushed. Start scripts with `set -euo pipefail`.
+- What people do in several steps ("I bought everything", then photos of it) reports the same purchase twice. Ask what counts once.
 - The assistant learns the app from the summaries of the endpoints. An outdated one makes it tell people things that did not happen.
 - Work that takes longer than a few seconds belongs into a queue in the database, with its state in the API. A button that only the page
   knows to be busy is free again after a reload, and a failure in the background is seen by nobody.

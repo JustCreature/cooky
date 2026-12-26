@@ -11,7 +11,7 @@ import (
 )
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
-	kcal_100g, protein_100g, fat_100g, carbs_100g, source, confidence,
+	kcal_100g, protein_100g, fat_100g, carbs_100g, source, confidence, quantity, package_quantity,
 	coalesce(image_path, ''), updated_at,
 	coalesce((SELECT group_concat(n.name, char(10)) FROM product_names n WHERE n.product_id = fridge_products.id), '')`
 
@@ -24,7 +24,7 @@ func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
 func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
-		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Image, &p.UpdatedAt,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Image, &p.UpdatedAt,
 		(*lines)(&p.OtherNames),
 	}
 }
@@ -118,10 +118,10 @@ func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, o dom
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
 		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g,
-		source, confidence, image_path)
-		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
+		source, confidence, quantity, package_quantity, image_path)
+		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Image).Scan(&id)
+		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Quantity, d.Package, d.Image).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create product: %w", barcodeTaken(err))
 	}
@@ -167,9 +167,9 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		source = ?, confidence = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		source = ?, confidence = ?, quantity = ?, package_quantity = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Image, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Quantity, d.Package, d.Image, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {
@@ -195,12 +195,34 @@ func refreshUsed(ctx context.Context, tx *sql.Tx, id int64, d domain.ProductDraf
 	return nil
 }
 
-// SetStock changes how much of a product is left.
-func (r *Products) SetStock(ctx context.Context, id int64, status string) error {
-	return mustAffect(r.db.ExecContext(ctx, setStock, status, id))
+// ChangeStock changes how much of a product is left.
+func (r *Products) ChangeStock(ctx context.Context, id int64, change func(*domain.ProductDraft)) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := changeStock(ctx, tx, id, change); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-const setStock = "UPDATE fridge_products SET stock_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+// changeStock reads and writes in one transaction, so that nothing gets lost when somebody shops while a dish is finished.
+func changeStock(ctx context.Context, tx *sql.Tx, id int64, change func(*domain.ProductDraft)) error {
+	var d domain.ProductDraft
+	err := tx.QueryRowContext(ctx, "SELECT default_unit, grams_per_piece, stock_status, quantity, package_quantity FROM fridge_products WHERE id = ?", id).
+		Scan(&d.DefaultUnit, &d.GramsPerPiece, &d.StockStatus, &d.Quantity, &d.Package)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read stock: %w", err)
+	}
+	change(&d)
+	return mustAffect(tx.ExecContext(ctx, "UPDATE fridge_products SET stock_status = ?, quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+		d.StockStatus, d.Quantity, id))
+}
 
 // Delete removes a product. Recipes keep their ingredient lines.
 func (r *Products) Delete(ctx context.Context, id int64) error {

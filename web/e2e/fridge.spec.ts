@@ -45,6 +45,40 @@ test("adds a product, filters it and runs out of it", async ({ page }) => {
   await expect(eggs).toBeHidden();
 });
 
+test("knows how much there is, and adds what is bought", async ({ page }) => {
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: /product$/ });
+  await form.getByLabel("Product name").fill("Flour");
+  const [home, size] = [form.getByLabel("Quantity at home"), form.getByLabel("Package size")];
+  await home.fill("2 l");
+  await size.fill("1 kg");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("alert")).toHaveText("At home: “2 l” does not fit, enter for example 500 g or 1.5 kg");
+  await home.fill("1,5 kg");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const flour = page.getByRole("group", { name: "Flour" });
+  await expect(flour).toContainText("1.5 kg");
+
+  await page.getByRole("button", { name: "Edit Flour" }).click();
+  await expect(home).toHaveValue("1.5 kg");
+  await expect(size).toHaveValue("1 kg");
+  await home.fill("200");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(flour).toContainText("200 g");
+
+  await page.getByLabel("New shopping item").fill("Flour");
+  await page.getByLabel("New shopping item").press("Enter");
+  const item = page.getByRole("checkbox", { name: "Flour" });
+  await item.click();
+  await expect(flour).toContainText("1.2 kg");
+  await item.click(); // a mistake
+  await expect(flour).toContainText("200 g");
+  await flour.getByRole("radio", { name: "Out" }).click();
+  await expect(flour).not.toContainText("200 g");
+});
+
 test("something new from the shopping list lands in the fridge", async ({ page }) => {
   await page.goto("/#fridge");
   await page.getByLabel("New shopping item").fill("Miso paste");

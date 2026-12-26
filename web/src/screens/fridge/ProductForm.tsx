@@ -12,6 +12,7 @@ import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { choosePhoto, toBase64 } from "./photo";
 import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
+import { changeUnit, exampleOf, formatQuantity, readQuantity, type Unit } from "./quantity";
 
 const units = [
   { value: "g", label: "Grams" },
@@ -54,6 +55,12 @@ const typed = (draft: Draft) => ({
   grams_per_piece: show(draft.grams_per_piece),
 });
 
+/** The quantities are text while someone types, because "1.5 kg" is easier than 1500. */
+const amounts = (draft: Draft) => {
+  const show = (value?: number) => (value === undefined ? "" : formatQuantity(value, draft.default_unit));
+  return { home: show(draft.quantity), pack: show(draft.package_quantity) };
+};
+
 interface ProductFormProps {
   start: Scan;
   /** What is in the fridge now. */
@@ -65,10 +72,17 @@ export function ProductForm({ start, products, onClose }: ProductFormProps) {
   const id = start.product_id;
   const [draft, setDraft] = useState(start.draft);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
+  const [amount, setAmount] = useState(() => amounts(start.draft));
   // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
   const [origin, setOrigin] = useState<Origin & { numbers: typeof numbers }>({ ...start, numbers });
   const [busy, run] = useBusy();
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
+
+  const setUnit = (unit: Unit) => {
+    const { default_unit: before } = draft;
+    set({ default_unit: unit });
+    setAmount({ home: changeUnit(amount.home, before, unit), pack: changeUnit(amount.pack, before, unit) });
+  };
 
   const fill = (found: Scan) => {
     setNumbers(typed(found.draft));
@@ -85,11 +99,14 @@ export function ProductForm({ start, products, onClose }: ProductFormProps) {
     const found = await unwrap(api.POST("/api/fridge/barcode", { body: { barcode: draft.barcode ?? "" } }));
     if (found.product_id && found.product_id !== id) throw new Error(`${found.draft.name} already has this barcode`);
     setDraft({ ...found.draft, stock_status: draft.stock_status, image: found.draft.image ?? draft.image });
+    const keep = (text: string) => changeUnit(text, draft.default_unit, found.draft.default_unit);
+    setAmount({ home: keep(amount.home), pack: amounts(found.draft).pack || keep(amount.pack) }); // looking something up buys nothing
     fill(found);
   };
   const estimate = async () => {
     const found = await unwrap(api.POST("/api/fridge/estimate", { body: { name: draft.name } }));
-    set({ category: found.draft.category, default_unit: found.draft.default_unit });
+    set({ category: found.draft.category });
+    setUnit(found.draft.default_unit);
     fill(found);
     showToast("Typical values, please check them");
   };
@@ -113,6 +130,8 @@ export function ProductForm({ start, products, onClose }: ProductFormProps) {
       fat_100g: readAmount(numbers.fat_100g, "Fat") ?? 0,
       carbs_100g: readAmount(numbers.carbs_100g, "Carbs") ?? 0,
       grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
+      quantity: readQuantity(amount.home, draft.default_unit, "At home"),
+      package_quantity: readQuantity(amount.pack, draft.default_unit, "One package") || undefined, // an empty package is no size
     };
     if (id) {
       await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body: { ...body, package_name: start.package_name } }));
@@ -138,7 +157,17 @@ export function ProductForm({ start, products, onClose }: ProductFormProps) {
       <Pills label="Category" options={categories} value={draft.category} onChange={(category) => set({ category })} />
       <View style={styles.row}>
         <Pills label="Stock" options={stocks} value={draft.stock_status} onChange={(stock_status) => set({ stock_status })} />
-        <Pills label="Unit" options={units} value={draft.default_unit} onChange={(default_unit) => set({ default_unit })} />
+        <Pills label="Unit" options={units} value={draft.default_unit} onChange={setUnit} />
+      </View>
+      <View style={styles.row}>
+        <View style={styles.amount}>
+          <Text style={styles.label}>At home</Text>
+          <Field aria-label="Quantity at home" placeholder={exampleOf(draft.default_unit)} value={amount.home} onChangeText={(home) => setAmount({ ...amount, home })} />
+        </View>
+        <View style={styles.amount}>
+          <Text style={styles.label}>One package (added when bought)</Text>
+          <Field aria-label="Package size" placeholder={exampleOf(draft.default_unit)} value={amount.pack} onChangeText={(pack) => setAmount({ ...amount, pack })} />
+        </View>
       </View>
       {draft.default_unit === "pcs" && (
         <NumberField label="Grams per piece" value={numbers.grams_per_piece} onChange={(grams_per_piece) => setNumbers({ ...numbers, grams_per_piece })} />
@@ -197,6 +226,7 @@ const styles = StyleSheet.create({
   identity: { flexDirection: "row", alignItems: "center", gap: 8 },
   picture: { width: 44, height: 44, borderRadius: 8 },
   fill: { flex: 1 },
+  amount: { flexGrow: 1, flexBasis: 220, gap: 4 },
   label: { color: color.muted, fontSize: 14 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 10 },
 });
