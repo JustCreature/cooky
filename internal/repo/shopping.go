@@ -79,9 +79,19 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 	return tx.Commit()
 }
 
-// PutBack marks a bought item as still needed.
-func (r *Shopping) PutBack(ctx context.Context, id int64) error {
-	return mustAffect(r.db.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 0 WHERE id = ?", id))
+// PutBack marks bought items as still needed, all or nothing.
+func (r *Shopping) PutBack(ctx context.Context, ids ...int64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, id := range ids {
+		if err := mustAffect(tx.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 0 WHERE id = ?", id)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Delete removes an item.

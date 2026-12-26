@@ -83,12 +83,13 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
   };
   const remove = async () => {
     if (!window.confirm(`Delete ${recipe.title}?`)) return;
-    await change("recipes", api.DELETE("/api/recipes/{id}", { params }));
+    await change("recipes fridge", api.DELETE("/api/recipes/{id}", { params }));
     open("cook");
   };
   const plan = async () => {
-    await change("recipes", api.PATCH("/api/recipes/{id}", { params, body: { is_planned: !recipe.is_planned } }));
-    showToast(recipe.is_planned ? "Off the plan and off the shopping list." : "Planned. What is missing is on the shopping list.");
+    await change("recipes fridge", api.PATCH("/api/recipes/{id}", { params, body: { is_planned: !recipe.is_planned } }));
+    const planned = recipe.from_fridge ? "Planned. Everything is at home." : "Planned. What is missing is on the shopping list.";
+    showToast(recipe.is_planned ? "Off the plan and off the shopping list." : planned);
   };
   const abandon = () => {
     if (window.confirm("Stop cooking without finishing?")) abandonCooking();

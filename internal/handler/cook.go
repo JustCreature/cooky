@@ -106,15 +106,7 @@ func registerRecipes(api huma.API, svc *service.Recipes) {
 		Summary: "Mark a favorite, or plan to cook a recipe, which also puts its missing ingredients on the shopping list", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *updateRecipeInput) (*struct{}, error) {
-		if in.Body.IsFavorite != nil {
-			if err := svc.SetFavorite(ctx, in.ID, *in.Body.IsFavorite); err != nil {
-				return nil, err
-			}
-		}
-		if in.Body.IsPlanned != nil {
-			return nil, svc.SetPlanned(ctx, in.ID, *in.Body.IsPlanned)
-		}
-		return nil, nil
+		return nil, svc.Update(ctx, in.ID, in.Body.IsFavorite, in.Body.IsPlanned)
 	})
 
 	register(api, huma.Operation{

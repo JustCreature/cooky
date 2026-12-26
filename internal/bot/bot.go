@@ -372,7 +372,7 @@ func (b *Bot) route(ctx context.Context, name string) (string, error) {
 		s.WriteString(stop.Aisle + "\n")
 		for _, i := range stop.Items {
 			if i.RecipeTitle != "" {
-				i.Quantity += " (" + i.RecipeTitle + ")"
+				i.Quantity = strings.TrimSpace(i.Quantity + " (" + i.RecipeTitle + ")")
 			}
 			s.WriteString(bullet(i))
 		}

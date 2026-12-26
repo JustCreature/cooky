@@ -163,13 +163,22 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 		return err
 	}
 	purchases := make([]domain.Purchase, 0, len(ids))
-	created := map[string]int{} // purchases of new products by name, so that two recipes needing eggs create them once
+	created := map[string]int{}   // purchases of new products by name, so that two recipes needing eggs create them once
+	linked := map[string]*int64{} // products of the items that know theirs, for the others with the same name
+	for _, i := range items {
+		if i.ProductID != nil && slices.Contains(ids, i.ID) {
+			linked[nameKey(i.Name)] = i.ProductID
+		}
+	}
 	for _, id := range ids {
 		at := slices.IndexFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id })
 		if at < 0 {
 			return fmt.Errorf("%w: shopping item %d", domain.ErrNotFound, id)
 		}
 		item := items[at]
+		if item.ProductID == nil {
+			item.ProductID = linked[nameKey(item.Name)]
+		}
 		if item.ProductID == nil {
 			if p := findProduct(products, item.Name); p != nil {
 				item.ProductID = &p.ID
@@ -209,8 +218,8 @@ func (s *Fridge) buyAs(ctx context.Context, productID int64, ids ...int64) ([]st
 }
 
 // PutBack undoes a check mark. The product keeps its stock level, because nobody knows what it was before.
-func (s *Fridge) PutBack(ctx context.Context, id int64) error {
-	return s.changed(s.shopping.PutBack(ctx, id))
+func (s *Fridge) PutBack(ctx context.Context, ids ...int64) error {
+	return s.changed(s.shopping.PutBack(ctx, ids...))
 }
 
 // RemoveFromList deletes an item from the shopping list.
