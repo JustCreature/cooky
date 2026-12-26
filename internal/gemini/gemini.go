@@ -66,14 +66,30 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out an
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal([]byte(text), out); err != nil {
-		return fmt.Errorf("gemini returned invalid JSON: %w", err)
+	return decode(text, out)
+}
+
+// Converse continues a conversation with an answer that follows the JSON schema, and decodes it into out.
+func (c *Client) Converse(ctx context.Context, system string, messages []domain.ChatMessage, schema, out any) error {
+	text, err := c.generate(ctx, conversation(messages), &genai.GenerateContentConfig{
+		SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
+		ResponseMIMEType:   "application/json",
+		ResponseJsonSchema: schema,
+	})
+	if err != nil {
+		return err
 	}
-	return nil
+	return decode(text, out)
 }
 
 // Chat continues a conversation.
 func (c *Client) Chat(ctx context.Context, system string, messages []domain.ChatMessage) (string, error) {
+	return c.generate(ctx, conversation(messages), &genai.GenerateContentConfig{
+		SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
+	})
+}
+
+func conversation(messages []domain.ChatMessage) []*genai.Content {
 	contents := make([]*genai.Content, 0, len(messages))
 	for _, m := range messages {
 		role := genai.Role(genai.RoleUser)
@@ -82,26 +98,48 @@ func (c *Client) Chat(ctx context.Context, system string, messages []domain.Chat
 		}
 		contents = append(contents, genai.NewContentFromText(m.Text, role))
 	}
-	return c.generate(ctx, contents, &genai.GenerateContentConfig{
-		SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
-	})
+	return contents
+}
+
+func decode(text string, out any) error {
+	if err := json.Unmarshal([]byte(text), out); err != nil {
+		return fmt.Errorf("gemini returned invalid JSON: %w", err)
+	}
+	return nil
 }
 
 func (c *Client) generate(ctx context.Context, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {
 	if c.api == nil {
 		return "", fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
 	}
-	for _, model := range c.models {
-		text, err := c.try(ctx, model, contents, cfg)
-		if err == nil {
-			return text, nil
+	models, second := c.models, false
+	for {
+		var busy []string // models that are worth a second try
+		wait := longestWait
+		for _, model := range models {
+			text, err := c.try(ctx, model, contents, cfg)
+			if err == nil {
+				return text, nil
+			}
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
+			if !worthRetrying(err) {
+				return "", err
+			}
+			if delay := retryDelay(err); delay > 0 && delay <= longestWait {
+				busy, wait = append(busy, model), min(wait, delay)
+			}
 		}
-		if ctx.Err() != nil {
+		if second || len(busy) == 0 {
+			break
+		}
+		second, models = true, busy
+		select {
+		case <-ctx.Done():
 			return "", ctx.Err()
-		}
-		slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
-		if !worthRetrying(err) {
-			return "", err
+		case <-time.After(wait):
 		}
 	}
 	return "", fmt.Errorf("%w: Gemini is overloaded, please try again in a minute", domain.ErrUnavailable)
@@ -125,6 +163,28 @@ func (c *Client) try(ctx context.Context, model string, contents []*genai.Conten
 }
 
 var errEmpty = errors.New("empty answer")
+
+// longestWait is how long it is better to wait than to give up.
+const longestWait = 25 * time.Second
+
+// retryDelay is when a model may answer after all, or 0. A free key allows only a few requests per minute and says
+// how long to wait. A sudden high demand is often over after a moment.
+func retryDelay(err error) time.Duration {
+	var api genai.APIError
+	if !errors.As(err, &api) {
+		return 0
+	}
+	if api.Code == 503 {
+		return time.Second
+	}
+	for _, detail := range api.Details {
+		text, _ := detail["retryDelay"].(string)
+		if delay, err := time.ParseDuration(text); err == nil {
+			return delay
+		}
+	}
+	return 0
+}
 
 // worthRetrying reports whether another model may succeed: overload, quota, a retired model or a timeout.
 func worthRetrying(err error) bool {

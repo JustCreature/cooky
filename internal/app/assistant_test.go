@@ -24,8 +24,9 @@ type geminiFake struct {
 	asked  string
 	all    []string // every question
 	models []string
-	script map[string]string // answers for requests that contain a text, before the general answer
-	gate   chan struct{}     // when set, answers wait until it is closed
+	reply  func(question string) string // decides first; an empty answer leaves it to the rest
+	script map[string]string            // answers for requests that contain a text, before the general answer
+	gate   chan struct{}                // when set, answers wait until it is closed
 
 	waiting atomic.Int32 // requests at the gate
 }
@@ -88,6 +89,11 @@ func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for part, scripted := range g.script {
 		if strings.Contains(g.asked, part) {
 			answer = scripted
+		}
+	}
+	if g.reply != nil {
+		if own := g.reply(g.asked); own != "" {
+			answer = own
 		}
 	}
 	if answer == blocked {

@@ -3,6 +3,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,9 @@ And I keep the shopping list and the fridge up to date:
 After shopping, send photos of what you bought, with the text "I bought everything" or right after it. I read the barcode or
 the nutrition table, or estimate the calories, and put everything into the fridge.
 
+Anything else, just say it: "I had a döner for lunch", "The tofu has 150 kcal", "How much protein did I have today?", "Pause the music".
+I see our last 10 messages; say "read the last 30" if I need more.
+
 Out of ideas? "What can we cook in under 20 min with what we have?"
 
 Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
@@ -57,6 +61,7 @@ type Bot struct {
 	memories  *service.Memories
 	stores    *service.Stores
 	groceries *service.Groceries
+	operator  *service.Operator
 	now       func() time.Time
 
 	mu        sync.Mutex
@@ -64,10 +69,10 @@ type Bot struct {
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, now func() time.Time) *Bot {
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, now func() time.Time) *Bot {
 	return &Bot{
 		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
-		memories: memories, stores: stores, groceries: groceries, now: now, purchases: map[int64]purchase{},
+		memories: memories, stores: stores, groceries: groceries, operator: operator, now: now, purchases: map[int64]purchase{},
 	}
 }
 
@@ -164,6 +169,7 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 		}
 	}
 	b.send(ctx, t.message.Chat.ID, reply)
+	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), reply)
 }
 
 func (b *Bot) send(ctx context.Context, chatID int64, text string) {
@@ -208,7 +214,11 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 		}
 		return drop.Title + " is on the Media tab.", nil
 	}
-	intent, err := b.assistant.Understand(ctx, text, len(waiting))
+	history, err := b.operator.History(ctx, m.Chat.ID)
+	if err != nil {
+		return "", err
+	}
+	intent, err := b.assistant.Understand(ctx, text, history, len(waiting))
 	if err != nil {
 		return "", err
 	}
@@ -218,19 +228,28 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	case domain.IntentRecipe:
 		return b.cook(ctx, t, intent.Text)
 	case domain.IntentShopping:
-		return b.updateShopping(ctx, m.Chat.ID, m.Text, b.takeWaiting(m.Chat.ID))
-	case domain.IntentGroceries:
-		if len(waiting) == 0 {
-			return help, nil
-		}
-		return b.putAway(ctx, m.Chat.ID, b.takeWaiting(m.Chat.ID))
+		return b.updateShopping(ctx, m.Chat.ID, cmp.Or(intent.Text, m.Text), b.takeWaiting(m.Chat.ID))
 	case domain.IntentList:
 		return b.shoppingList(ctx)
 	case domain.IntentIdeas:
 		return b.ideas(ctx, intent)
-	default:
-		return help, nil
+	case domain.IntentGroceries:
+		if len(waiting) > 0 {
+			return b.putAway(ctx, m.Chat.ID, b.takeWaiting(m.Chat.ID))
+		}
 	}
+	return b.operator.Reply(ctx, service.Request{
+		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Manual: help,
+	})
+}
+
+// person says who of the household has a Telegram id. ALLOWED_TELEGRAM_USER_IDS has them in the order of the app.
+func (b *Bot) person(id int64) string {
+	people := []string{"me", "wife"}
+	if at := slices.Index(b.allowed, id); at >= 0 && at < len(people) {
+		return people[at]
+	}
+	return ""
 }
 
 func (b *Bot) remember(ctx context.Context, note string) (string, error) {

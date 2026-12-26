@@ -94,11 +94,19 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
+	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
+	operator := service.NewOperator(quick, local, macros, repo.NewChats(db), cfg.Zone, now)
+	local.Handler = handler.New(handler.Deps{
+		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
+		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator), Hub: hub, Web: web,
+	})
+
 	var notify func(context.Context, string) error
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
-			service.NewGroceries(scanner, fridge, patient), now)
+			service.NewGroceries(scanner, fridge, patient), operator, now)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify
@@ -106,12 +114,5 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	}
 	jobs = append(jobs, media.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
-	return &App{
-		jobs: jobs,
-		Hub:  hub,
-		Handler: handler.New(handler.Deps{
-			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home), Hub: hub, Web: web,
-		}),
-	}, nil
+	return &App{jobs: jobs, Hub: hub, Handler: local.Handler}, nil
 }
