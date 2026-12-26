@@ -72,7 +72,7 @@ test("adding or scanning something again makes no second entry", async ({ page, 
   });
   await page.goto("/#fridge");
   await page.getByRole("button", { name: "Add product" }).click();
-  const form = page.getByRole("dialog");
+  const form = page.getByRole("dialog", { name: /product$/ });
   await form.getByLabel("Product name").fill("lemon ");
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByRole("alert")).toHaveText("Lemon was already there and is up to date now");
