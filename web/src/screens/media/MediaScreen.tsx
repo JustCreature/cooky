@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
@@ -113,14 +113,20 @@ function Actions({ drop }: { drop: Drop }) {
   const { url, recipe_id: recipeId } = drop;
   const writing = drop.recipe === "queued"; // the server knows it, so it is still true after a reload
   const [started, start] = useBusy();
-  const [before, setBefore] = useState<{ recipeId?: number }>(); // set after a tap: open the next recipe that appears
+  const before = useRef<{ recipeId?: number }>(undefined); // set by a tap: open the next recipe that appears
   useEffect(() => {
-    if (before && recipeId !== undefined && recipeId !== before.recipeId) open("cook", recipeId);
-  }, [before, recipeId]);
+    if (drop.recipe === "failed") before.current = undefined; // a later recipe is somebody else's wish
+    else if (before.current && recipeId !== undefined && recipeId !== before.current.recipeId) open("cook", recipeId);
+  }, [drop.recipe, recipeId]);
   const cook = () =>
     start(async () => {
-      setBefore({ recipeId });
-      await change("media", api.POST("/api/media/{id}/recipe", { params }));
+      before.current = { recipeId };
+      try {
+        await change("media", api.POST("/api/media/{id}/recipe", { params }));
+      } catch (error) {
+        before.current = undefined;
+        throw error;
+      }
     });
   const remove = () => {
     if (!window.confirm(`Delete ${drop.title}?`)) return;

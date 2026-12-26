@@ -144,3 +144,20 @@ func TestOldCaloriesGetAnOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestQueueingARecipe(t *testing.T) {
+	media := repo.NewMedia(open(t, filepath.Join(t.TempDir(), "kitchen.db")))
+	id, err := media.Create(t.Context(), domain.MediaDrop{Platform: domain.PlatformYouTube, URL: "https://www.youtube.com/watch?v=x", Download: domain.DownloadNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := media.QueueRecipe(t.Context(), id); err != nil {
+		t.Errorf("first = %v", err)
+	}
+	if err := media.QueueRecipe(t.Context(), id); !errors.Is(err, repo.ErrRecipeQueued) {
+		t.Errorf("second = %v, want already queued", err)
+	}
+	if err := media.QueueRecipe(t.Context(), id+1); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("a deleted video = %v, want not found", err)
+	}
+}

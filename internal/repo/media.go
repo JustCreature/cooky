@@ -49,10 +49,13 @@ var ErrRecipeQueued = fmt.Errorf("%w: the recipe is already being written", doma
 // QueueRecipe puts a video into the queue, unless it is already there.
 func (r *Media) QueueRecipe(ctx context.Context, id int64) error {
 	err := mustAffect(r.db.ExecContext(ctx, "UPDATE media_drops SET recipe = 'queued', recipe_error = '' WHERE id = ? AND recipe <> 'queued'", id))
-	if errors.Is(err, domain.ErrNotFound) {
-		return ErrRecipeQueued
+	if !errors.Is(err, domain.ErrNotFound) {
+		return err
 	}
-	return err
+	if _, err := r.Get(ctx, id); err != nil { // deleted a moment ago
+		return err
+	}
+	return ErrRecipeQueued
 }
 
 // FinishRecipe saves how writing the recipe went.
