@@ -115,7 +115,7 @@ export function ProductForm({ start, products, onClose }: ProductFormProps) {
       grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
     };
     if (id) {
-      await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body }));
+      await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body: { ...body, package_name: start.package_name } }));
     } else {
       const saved = await change("fridge", api.POST("/api/fridge/products", { body }));
       if (products?.some((product) => product.id === saved.id)) showToast(`${saved.name} was already there and is up to date now`);

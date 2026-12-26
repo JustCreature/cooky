@@ -2,7 +2,10 @@ package app_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -148,5 +151,69 @@ func TestFactsReplaceAnEstimateOfTheSameProduct(t *testing.T) {
 	facts["source"] = "off" // without a rating, which the server adds
 	if got := k.addProduct(t, facts); got.Kcal != 144 || got.Source != "off" || sure(got.Origin) != 95 {
 		t.Errorf("tofu = %+v, want the facts", got)
+	}
+}
+
+func TestTypingALearnedNameMakesNoSecondEntry(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, product("Bio-Eier (Alnatura)", "out"))
+	k.matching(eggs.ID)
+	k.tick(t, "Eggs")
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", eggs.ID), map[string]any{"stock_status": "out"})
+	if got := k.addProduct(t, product("eggs", "have")); got.ID != eggs.ID || got.Name != "Bio-Eier (Alnatura)" || got.StockStatus != "have" {
+		t.Errorf("typed again = %+v, want the eggs that the fridge knows", got)
+	}
+}
+
+func TestAnotherBarcodeIsAnotherProduct(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, withBarcode(product("Misopaste (Arche)", "have"), unknownCode)) // the name that Open Food Facts has for misoCode
+	if seen := scan(t, k, misoCode); seen.ProductID != 0 || seen.Draft.Barcode != misoCode {
+		t.Errorf("scan = %+v, want something new", seen)
+	}
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "", misoCode)
+	k.waitForMessage(t, "In the fridge now")
+	k.addProduct(t, withBarcode(product("misopaste (arche)", "have"), mysteryCode)) // typed
+	if got := k.stock(t); strings.Count(strings.ToLower(got), "misopaste (arche) have") != 3 {
+		t.Errorf("fridge = %q, want three products", got)
+	}
+	if code, body := k.send(t, http.MethodPost, "/api/fridge/products", withBarcode(product("Butter", "have"), misoCode)); code != 409 {
+		t.Errorf("a wrong digit = %d %s, want 409 instead of changed miso", code, body)
+	}
+}
+
+func TestAScannedNameIsLearnedWhenItIsSaved(t *testing.T) {
+	k := start(t)
+	name := k.upload(t)
+	body := product("Hafer Barista", "low")
+	body["image"] = name
+	oat := k.addProduct(t, body)
+	recipe := maps.Clone(ramen)
+	recipe["ingredients"] = []map[string]any{{"name": "Oat Drink Barista (Oatly)", "amount": 200, "unit": "ml", "store_category": "dairy"}}
+	waiting := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", recipe)
+	k.remote.gemini.set(strings.Replace(oatLabel, "Hafer Barista", "Oat Drink Barista (Oatly)", 1), nil)
+	k.matching(oat.ID)
+
+	seen := scan(t, k, "")
+	if seen.ProductID != oat.ID || seen.PackageName != "Oat Drink Barista (Oatly)" {
+		t.Fatalf("scan = %+v, want the name on the package", seen)
+	}
+	body["package_name"] = seen.PackageName
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", oat.ID), body)
+	if id := k.saved(t, waiting.ID).Ingredients[0].ProductID; id == nil || *id != oat.ID {
+		t.Error("the recipe still waits for a product with this name")
+	}
+	asked := k.remote.gemini.questions()
+	if again := scan(t, k, ""); again.ProductID != oat.ID || k.remote.gemini.questions() != asked+1 {
+		t.Errorf("scanned again = %+v after %d questions, want only the one about the label", again, k.remote.gemini.questions()-asked)
+	}
+
+	// The picture of Open Food Facts is not needed, because the product has one.
+	if known := scan(t, k, misoCode); known.ProductID != oat.ID || known.Draft.Image != name {
+		t.Errorf("with a barcode = %+v", known)
+	}
+	if files, _ := os.ReadDir(filepath.Join(k.dir, "uploads")); len(files) != 1 {
+		t.Errorf("%d pictures, want 1", len(files))
 	}
 }
