@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
@@ -6,6 +7,7 @@ import { Button, Card, Note } from "../../ui/controls";
 import { describeOrigin } from "../../ui/origin";
 import { showError } from "../../ui/toast";
 import { type Meal, meals } from "./AddFoodSheet";
+import { EditEntrySheet } from "./EditEntrySheet";
 import { formatDate, type Profile, sum } from "./stats";
 
 type Entry = Schemas["MacroEntry"];
@@ -43,16 +45,17 @@ export function DiaryCard({ date, people, entries, onAdd }: DiaryCardProps) {
 }
 
 function Line({ entry, who }: { entry: Entry; who?: string }) {
+  const [editing, setEditing] = useState(false);
   const grams = (value: number) => Math.round(value);
   return (
     <View style={styles.row}>
-      <View style={styles.fill}>
+      <Pressable role="button" aria-label={`Edit ${entry.name}`} onPress={() => setEditing(true)} style={styles.fill}>
         <Text style={styles.food}>{entry.name}</Text>
         <Text style={styles.detail}>
           {[who, entry.amount, `C ${grams(entry.carbs)} F ${grams(entry.fat)} P ${grams(entry.protein)}`].filter(Boolean).join(" · ")}
         </Text>
         <Text style={styles.detail}>{describeOrigin(entry)}</Text>
-      </View>
+      </Pressable>
       <Text style={styles.kcal}>{Math.round(entry.kcal)}</Text>
       <Button
         label="✕"
@@ -61,6 +64,7 @@ function Line({ entry, who }: { entry: Entry; who?: string }) {
           change("macros", api.DELETE("/api/macros/diary/{id}", { params: { path: { id: entry.id } } })).catch(showError);
         }}
       />
+      {editing && <EditEntrySheet entry={entry} onClose={() => setEditing(false)} />}
     </View>
   );
 }

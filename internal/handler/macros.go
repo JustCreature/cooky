@@ -43,6 +43,11 @@ type logInput struct {
 	Body domain.NewEntry
 }
 
+type correctInput struct {
+	ID   int64 `path:"id"`
+	Body domain.EntryChange
+}
+
 func registerMacros(api huma.API, svc *service.Macros) {
 	tags := []string{"Macros"}
 
@@ -75,6 +80,14 @@ func registerMacros(api huma.API, svc *service.Macros) {
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *logInput) (*struct{}, error) {
 		return nil, svc.Log(ctx, in.Body)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "correct-diary-entry", Method: http.MethodPatch, Path: "/api/macros/diary/{id}", Tags: tags,
+		Summary: "Correct a diary entry: its calories and nutrients, name, meal, person or day", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *correctInput) (*struct{}, error) {
+		return nil, svc.Correct(ctx, in.ID, in.Body)
 	})
 
 	register(api, huma.Operation{
