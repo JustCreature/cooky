@@ -73,7 +73,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
   const [asking, setAsking] = useState(false);
   const [finishing, setFinishing] = useState<Session>();
   const params = { path: { id: recipe.id } };
-  const [starting, run] = useBusy();
+  const [busy, run] = useBusy();
   const copy = async () => {
     // Browsers hide the clipboard on plain http:// addresses.
     if (!window.isSecureContext) throw new Error("Copying needs the https:// address of Kitchen Hub");
@@ -86,6 +86,10 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
     await change("recipes", api.DELETE("/api/recipes/{id}", { params }));
     open("cook");
   };
+  const plan = async () => {
+    await change("recipes", api.PATCH("/api/recipes/{id}", { params, body: { is_planned: !recipe.is_planned } }));
+    showToast(recipe.is_planned ? "Off the plan and off the shopping list." : "Planned. What is missing is on the shopping list.");
+  };
   const abandon = () => {
     if (window.confirm("Stop cooking without finishing?")) abandonCooking();
   };
@@ -94,7 +98,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
       <View style={styles.titleRow}>
         <View style={styles.fill}>
           <Text style={session ? styles.badge : styles.meta}>
-            {session ? "ACTIVE COOKING" : `${recipe.servings} servings · ${Math.round(recipe.est_total_sec / 60)} min`}
+            {session ? "ACTIVE COOKING" : `${recipe.is_planned ? "Planned · " : ""}${recipe.servings} servings · ${Math.round(recipe.est_total_sec / 60)} min`}
           </Text>
           <Text role="heading" style={styles.title}>{recipe.title}</Text>
         </View>
@@ -104,8 +108,9 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
         {session ? (
           <Button label="Finish" kind="primary" onPress={() => setFinishing(session)} />
         ) : (
-          <Button label="Start cooking" kind="primary" disabled={starting} onPress={() => run(() => startCooking(recipe.id))} />
+          <Button label="Start cooking" kind="primary" disabled={busy} onPress={() => run(() => startCooking(recipe.id))} />
         )}
+        {!session && <Button label={recipe.is_planned ? "Take off the plan" : "Plan"} icon="cart" disabled={busy} onPress={() => run(plan)} />}
         <Button label="Ask Gemini" icon="sparkles" onPress={() => setAsking(true)} />
         <Button
           label="Copy prompt"

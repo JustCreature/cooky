@@ -120,21 +120,15 @@ func ramenJSON(t *testing.T) string {
 
 var wish = map[string]any{"wish": "I want to cook ramen"}
 
-func TestGeneratedRecipeFillsTheShoppingList(t *testing.T) {
+func TestGeneratedRecipeLeavesTheShoppingListAlone(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set(ramenJSON(t), nil)
 	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes/generate", wish)
-	if recipe.Title != "Spicy Miso Ramen" || len(recipe.Steps) != 3 || recipe.Steps[2].StepNum != 3 {
+	if recipe.Title != "Spicy Miso Ramen" || len(recipe.Steps) != 3 || recipe.Steps[2].StepNum != 3 || recipe.IsPlanned {
 		t.Errorf("recipe = %+v", recipe)
 	}
-	var list string
-	if err := k.conn.QueryRowContext(t.Context(),
-		"SELECT group_concat(name || ' ' || quantity_text, ', ') FROM shopping_items WHERE recipe_id = ? AND is_bought = 0", recipe.ID).
-		Scan(&list); err != nil {
-		t.Fatal(err)
-	}
-	if list != "Ramen noodles 200 g, Eggs 2 pcs" {
-		t.Errorf("shopping list = %q", list)
+	if list := k.shopping(t); len(list) != 0 {
+		t.Errorf("shopping list = %+v, but nobody has planned to cook it", list)
 	}
 }
 

@@ -137,7 +137,9 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	}
 	list, err = s.stillNeeded(ctx)
 	for _, item := range list {
-		done.Left = append(done.Left, item.Name)
+		if !slices.Contains(done.Left, item.Name) { // two recipes can need the same
+			done.Left = append(done.Left, item.Name)
+		}
 	}
 	return done, err
 }

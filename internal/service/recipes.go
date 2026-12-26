@@ -80,17 +80,8 @@ func nutrition(ingredients []domain.Ingredient, products []domain.Product) domai
 	return total
 }
 
-// Create adds a recipe to the library.
+// Create adds a recipe to the library. It does not touch the shopping list, because nobody has planned to cook it yet.
 func (s *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (domain.Recipe, error) {
-	return s.create(ctx, d, false)
-}
-
-// CreateWithShopping adds a recipe and puts the ingredients that are not in the kitchen on the shopping list.
-func (s *Recipes) CreateWithShopping(ctx context.Context, d domain.RecipeDraft) (domain.Recipe, error) {
-	return s.create(ctx, d, true)
-}
-
-func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (domain.Recipe, error) {
 	d.Title = strings.TrimSpace(d.Title)
 	if d.Title == "" || len(d.Steps) == 0 {
 		return domain.Recipe{}, fmt.Errorf("%w: a recipe needs a title and at least one step", domain.ErrInvalid)
@@ -105,7 +96,6 @@ func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (
 	if err != nil {
 		return domain.Recipe{}, err
 	}
-	var shopping []domain.ShoppingItem
 	for i := range d.Ingredients {
 		item := &d.Ingredients[i]
 		product := ingredientProduct(products, *item)
@@ -113,21 +103,52 @@ func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (
 		if product != nil {
 			item.ProductID = &product.ID
 		}
-		if shop && (product == nil || product.StockStatus != domain.StockHave) {
-			shopping = append(shopping, domain.ShoppingItem{
-				ProductID: item.ProductID, Name: item.Name, Quantity: item.Quantity(), StoreCategory: item.StoreCategory,
-			})
-		}
 	}
-	id, err := s.repo.Create(ctx, d, shopping)
+	id, err := s.repo.Create(ctx, d)
 	if err != nil {
 		return domain.Recipe{}, err
 	}
 	s.hub.Publish(TopicRecipes)
-	if len(shopping) > 0 {
-		s.hub.Publish(TopicFridge)
-	}
 	return s.Get(ctx, id)
+}
+
+// SetPlanned puts the ingredients that are not at home on the shopping list, or takes them off again.
+func (s *Recipes) SetPlanned(ctx context.Context, id int64, planned bool) error {
+	recipe, err := s.repo.Get(ctx, id)
+	if err != nil || recipe.IsPlanned == planned {
+		return err
+	}
+	if planned {
+		var needs []domain.ShoppingItem
+		if needs, err = s.Missing(ctx, recipe); err == nil {
+			err = s.repo.Plan(ctx, id, needs)
+		}
+	} else {
+		err = s.repo.Unplan(ctx, id)
+	}
+	if err != nil {
+		return err
+	}
+	s.hub.Publish(TopicRecipes)
+	s.hub.Publish(TopicFridge)
+	return nil
+}
+
+// Missing returns the ingredients of a recipe that are not at home, or running low.
+func (s *Recipes) Missing(ctx context.Context, recipe domain.Recipe) ([]domain.ShoppingItem, error) {
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var missing []domain.ShoppingItem
+	for _, i := range recipe.Ingredients {
+		if p := ingredientProduct(products, i); p == nil || p.StockStatus != domain.StockHave {
+			missing = append(missing, domain.ShoppingItem{
+				ProductID: i.ProductID, Name: i.Name, Quantity: i.Quantity(), StoreCategory: i.StoreCategory,
+			})
+		}
+	}
+	return missing, nil
 }
 
 // ingredientProduct finds the fridge product of an ingredient. Its name can be in another language.
@@ -155,11 +176,12 @@ func (s *Recipes) SetFavorite(ctx context.Context, id int64, favorite bool) erro
 	return nil
 }
 
-// Delete removes a recipe, unless it is being cooked right now.
+// Delete removes a recipe and what is still open for it on the shopping list, unless it is being cooked right now.
 func (s *Recipes) Delete(ctx context.Context, id int64) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
 	s.hub.Publish(TopicRecipes)
+	s.hub.Publish(TopicFridge)
 	return nil
 }

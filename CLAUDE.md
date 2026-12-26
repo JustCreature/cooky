@@ -23,6 +23,9 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 
 - When the PRD and the mockups disagree, the PRD wins. Example: the fridge uses `have / low / out`,
   not the gram steppers in the mockup.
+- Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
+  goes through `unplan` in the repo.
+- Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the household and goods of its country.
 - Target device is an iPad with 2 GB RAM: no animation libraries, no `backdrop-filter` blur, few DOM nodes.
 - Timers belong to the server (`ends_at` in UTC). The frontend only displays `ends_at - now`.
 
@@ -36,6 +39,7 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- The assistant learns the app from the summaries of the endpoints. An outdated one makes it tell people things that did not happen.
 - Work that takes longer than a few seconds belongs into a queue in the database, with its state in the API. A button that only the page
   knows to be busy is free again after a reload, and a failure in the background is seen by nobody.
 - A free Gemini key allows 15 requests per minute and model. Give Gemini what it needs in one question instead of letting it ask for more.

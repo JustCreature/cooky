@@ -32,7 +32,10 @@ The products of the household:
 - "recipe": they want to cook or eat something. "text" is the wish, with every detail they mentioned.
 - "task": they want to remember or do a chore. "text" is the chore as a short instruction, such as "Take out the compost".
 - "shopping": they report what they bought, ask to put things on the shopping list, or say that food is running out. "text" repeats the message.
-- "list": they ask what is on the shopping list. "text" is empty.
+- "list": they ask what is on the whole shopping list. "text" is empty.
+- "plan": it is about cooking one of their recipes or not, or about its ingredients: "plan it", "let's cook the ramen on Friday", "add everything for
+  the ramen to the list", "take it off the plan", "we will not cook it after all", "what do we need for the ramen?". "text" is empty.
+  It goes before "shopping" and "list". A dish that they have no recipe for is "recipe".
 - "ideas": they ask which dish they could cook, without naming one, for example "what can we cook in under 20 min?".
   "max_minutes" is the time limit or 0, and "from_fridge" is true when they want to use what is at home.
 - "other": anything else, for example what somebody ate, corrections, questions, music, or calories. "text" is empty.
@@ -71,9 +74,8 @@ func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, f
 	}
 }
 
-// CreateRecipe writes a recipe for a wish such as "I want to cook ramen", stores it and
-// puts its ingredients on the shopping list. It continues when the caller disconnects,
-// because a suspended iPad should still find the recipe later.
+// CreateRecipe writes a recipe for a wish such as "I want to cook ramen" and stores it. It continues
+// when the caller disconnects, because a suspended iPad should still find the recipe later.
 func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (domain.Recipe, error) {
 	return s.write(ctx, s.gemini, wish, domain.RecipeDraft{SourceType: source})
 }
@@ -113,7 +115,7 @@ func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, te
 			item.StoreCategory = "other"
 		}
 	}
-	return s.recipes.CreateWithShopping(ctx, draft)
+	return s.recipes.Create(ctx, draft)
 }
 
 // recipeRules has the language, the goods and the products of the household.
@@ -142,7 +144,7 @@ func (s *Assistant) recipeRules(ctx context.Context) (string, error) {
 func (s *Assistant) Understand(ctx context.Context, message string, history []domain.SaidMessage, photos int) (domain.Intent, error) {
 	var intent domain.Intent
 	rules, kinds := intentRules, []string{
-		domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentIdeas, domain.IntentOther,
+		domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentIdeas, domain.IntentPlan, domain.IntentOther,
 	}
 	if photos > 0 {
 		rules, kinds = rules+fmt.Sprintf(photoRules, photos), append(kinds, domain.IntentGroceries)

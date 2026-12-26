@@ -17,8 +17,8 @@ type Summary = Schemas["RecipeSummary"];
 
 const filters = {
   All: () => true,
-  Planned: (recipe: Summary) => recipe.status === "planned",
-  Cooked: (recipe: Summary) => recipe.status === "cooked",
+  Planned: (recipe: Summary) => recipe.is_planned,
+  Cooked: (recipe: Summary) => recipe.is_cooked,
   Favorites: (recipe: Summary) => recipe.is_favorite,
   "Under 20m": (recipe: Summary) => recipe.est_total_sec > 0 && recipe.est_total_sec <= 1200,
   "From fridge": (recipe: Summary) => recipe.from_fridge,
@@ -72,6 +72,11 @@ function Library({ selected }: { selected?: number }) {
 function RecipeTile({ recipe, selected, wide }: { recipe: Summary; selected: boolean; wide: boolean }) {
   const { session } = useCooking();
   const cooking = session?.recipe_id === recipe.id;
+  const state = cooking ? "Cooking now" : recipe.is_planned ? "Planned" : recipe.is_cooked ? "Cooked" : "";
+  const facts = [
+    recipe.est_total_sec > 0 && `${Math.round(recipe.est_total_sec / 60)} min`,
+    recipe.last_actual_sec !== undefined && `took ${formatSeconds(recipe.last_actual_sec)}`,
+  ];
   return (
     <Pressable
       role="link"
@@ -84,11 +89,8 @@ function RecipeTile({ recipe, selected, wide }: { recipe: Summary; selected: boo
         {recipe.is_favorite && <Text style={styles.star}>★</Text>}
       </View>
       <Text style={styles.meta}>
-        <Text style={cooking ? styles.activeText : undefined}>
-          {cooking ? "Cooking now" : recipe.status === "cooked" ? "Cooked" : "Planned"}
-        </Text>
-        {recipe.est_total_sec > 0 && ` · ${Math.round(recipe.est_total_sec / 60)} min`}
-        {recipe.last_actual_sec !== undefined && ` · took ${formatSeconds(recipe.last_actual_sec)}`}
+        <Text style={cooking || recipe.is_planned ? styles.activeText : undefined}>{state}</Text>
+        {(state ? " · " : "") + facts.filter(Boolean).join(" · ")}
       </Text>
     </Pressable>
   );

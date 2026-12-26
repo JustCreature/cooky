@@ -26,7 +26,8 @@ type createRecipeInput struct {
 type updateRecipeInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		IsFavorite bool `json:"is_favorite"`
+		IsFavorite *bool `json:"is_favorite,omitempty"`
+		IsPlanned  *bool `json:"is_planned,omitempty" doc:"True puts the ingredients that are not at home on the shopping list, false takes them off again"`
 	}
 }
 
@@ -102,14 +103,23 @@ func registerRecipes(api huma.API, svc *service.Recipes) {
 
 	register(api, huma.Operation{
 		OperationID: "update-recipe", Method: http.MethodPatch, Path: "/api/recipes/{id}", Tags: tags,
-		Summary: "Mark or unmark a favorite", DefaultStatus: http.StatusNoContent, Errors: []int{http.StatusNotFound},
+		Summary: "Mark a favorite, or plan to cook a recipe, which also puts its missing ingredients on the shopping list", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *updateRecipeInput) (*struct{}, error) {
-		return nil, svc.SetFavorite(ctx, in.ID, in.Body.IsFavorite)
+		if in.Body.IsFavorite != nil {
+			if err := svc.SetFavorite(ctx, in.ID, *in.Body.IsFavorite); err != nil {
+				return nil, err
+			}
+		}
+		if in.Body.IsPlanned != nil {
+			return nil, svc.SetPlanned(ctx, in.ID, *in.Body.IsPlanned)
+		}
+		return nil, nil
 	})
 
 	register(api, huma.Operation{
 		OperationID: "delete-recipe", Method: http.MethodDelete, Path: "/api/recipes/{id}", Tags: tags,
-		Summary: "Delete a recipe and its cooking history", Errors: []int{http.StatusNotFound, http.StatusConflict},
+		Summary: "Delete a recipe with its cooking history and its open shopping items", Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
 		return nil, svc.Delete(ctx, in.ID)
 	})

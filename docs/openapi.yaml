@@ -1172,7 +1172,13 @@ components:
           items:
             $ref: "#/components/schemas/Ingredient"
           type: array
+        is_cooked:
+          description: It was cooked at least once
+          type: boolean
         is_favorite:
+          type: boolean
+        is_planned:
+          description: Somebody wants to cook it, so what is missing is on the shopping list
           type: boolean
         last_actual_sec:
           description: How long it took last time
@@ -1188,11 +1194,6 @@ components:
           type: string
         source_url:
           type: string
-        status:
-          enum:
-            - planned
-            - cooked
-          type: string
         steps:
           items:
             $ref: "#/components/schemas/Step"
@@ -1205,7 +1206,8 @@ components:
         - nutrition
         - id
         - title
-        - status
+        - is_planned
+        - is_cooked
         - is_favorite
         - servings
         - est_total_sec
@@ -1271,7 +1273,13 @@ components:
         id:
           format: int64
           type: integer
+        is_cooked:
+          description: It was cooked at least once
+          type: boolean
         is_favorite:
+          type: boolean
+        is_planned:
+          description: Somebody wants to cook it, so what is missing is on the shopping list
           type: boolean
         last_actual_sec:
           description: How long it took last time
@@ -1280,17 +1288,13 @@ components:
         servings:
           format: int64
           type: integer
-        status:
-          enum:
-            - planned
-            - cooked
-          type: string
         title:
           type: string
       required:
         - id
         - title
-        - status
+        - is_planned
+        - is_cooked
         - is_favorite
         - servings
         - est_total_sec
@@ -1639,8 +1643,9 @@ components:
       properties:
         is_favorite:
           type: boolean
-      required:
-        - is_favorite
+        is_planned:
+          description: True puts the ingredients that are not at home on the shopping list, false takes them off again
+          type: boolean
       type: object
     UpdateShoppingInputBody:
       additionalProperties: false
@@ -3455,7 +3460,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
-      summary: Let Gemini write a recipe and fill the shopping list
+      summary: Let Gemini write a new recipe and store it; this plans nothing and buys nothing
       tags:
         - Assistant
   /api/recipes/{id}:
@@ -3495,7 +3500,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Delete a recipe and its cooking history
+      summary: Delete a recipe with its cooking history and its open shopping items
       tags:
         - Recipes
     get:
@@ -3571,7 +3576,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Mark or unmark a favorite
+      summary: Mark a favorite, or plan to cook a recipe, which also puts its missing ingredients on the shopping list
       tags:
         - Recipes
   /api/recipes/{id}/ask:

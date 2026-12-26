@@ -60,6 +60,10 @@ New recipes, their names and their ingredients are always in the language of the
 It is English until you choose another one with the button next to *Recipes* on the Cook tab. Buttons and menus stay in English.
 Recipes only use goods that supermarkets in `COUNTRY` (Germany by default) sell. Products that you scan keep the name on their package.
 
+A new recipe is only stored. Press **Plan** on the recipe, or tell the bot "plan it", to put what is not in the fridge on the shopping list.
+**Take off the plan** removes it again, and so do cooking or deleting the recipe. The recipe itself stays.
+The shopping list says what each item is for, joins the same item for several recipes, and shows only what you need for the recipes you pick.
+
 ## Voice control
 
 Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",

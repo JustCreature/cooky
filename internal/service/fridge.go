@@ -125,7 +125,8 @@ func (s *Fridge) ShoppingList(ctx context.Context) ([]domain.ShoppingItem, error
 	return s.shopping.List(ctx)
 }
 
-// AddToList puts something on the shopping list. Something that is already waiting there is not added twice.
+// AddToList puts something on the shopping list. Something that is already waiting there is not added twice,
+// unless it is there for a recipe: that disappears when the recipe is taken off the plan.
 func (s *Fridge) AddToList(ctx context.Context, item domain.ShoppingItem) error {
 	item.Name = strings.TrimSpace(item.Name)
 	if item.Name == "" {
@@ -136,7 +137,7 @@ func (s *Fridge) AddToList(ctx context.Context, item domain.ShoppingItem) error 
 		return err
 	}
 	if slices.ContainsFunc(items, func(i domain.ShoppingItem) bool {
-		return !i.IsBought && sameName(i.Name, item.Name) && i.Quantity == item.Quantity
+		return !i.IsBought && i.RecipeID == nil && sameName(i.Name, item.Name) && i.Quantity == item.Quantity
 	}) {
 		return nil
 	}

@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -61,8 +62,16 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 			return fmt.Errorf("restock product: %w", err)
 		}
 		for _, item := range p.ItemIDs {
-			if err := mustAffect(tx.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 1, product_id = ? WHERE id = ?",
-				*p.ProductID, item)); err != nil {
+			var name string
+			err := tx.QueryRowContext(ctx, "UPDATE shopping_items SET is_bought = 1, product_id = ? WHERE id = ? RETURNING name", *p.ProductID, item).Scan(&name)
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			if err != nil {
+				return fmt.Errorf("check off shopping item: %w", err)
+			}
+			// The package can have another name than the recipe, which should find it at home next time.
+			if err := connectWaiting(ctx, tx, *p.ProductID, name); err != nil {
 				return err
 			}
 		}
