@@ -128,6 +128,9 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 	}
 	entry.Date, entry.Person = cmp.Or(c.Date, entry.Date), cmp.Or(c.Person, entry.Person)
 	entry.Meal, entry.Name = cmp.Or(c.Meal, entry.Meal), cmp.Or(strings.TrimSpace(c.Name), entry.Name)
+	if c.Amount != nil {
+		entry.Amount = strings.TrimSpace(*c.Amount)
+	}
 	if c.Macros != nil && *c.Macros != entry.Macros {
 		entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
 	}

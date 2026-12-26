@@ -47,45 +47,50 @@ func FactsOrigin(d ProductDraft) Origin {
 }
 
 // Blend combines the origins of the parts of a dish or a day. Parts count by their calories, so the oil
-// matters and the salt does not.
-type Blend struct {
-	kcal, sure float64
-	source     string
-	unknown    bool
-	light      *Origin // the first part without calories, for a glass of water
+// matters and the salt does not. When nothing has calories, as with water and tea, all parts count the same.
+type Blend struct{ heavy, light tally }
+
+type tally struct {
+	weight, sure float64
+	source       string
+	unknown      bool
 }
 
 // Add adds a part.
 func (b *Blend) Add(kcal float64, o Origin) {
-	if kcal <= 0 {
-		if b.light == nil {
-			b.light = &o
-		}
-		return
+	if kcal > 0 {
+		b.heavy.add(kcal, o)
+	} else {
+		b.light.add(1, o)
 	}
-	switch b.source {
+}
+
+func (t *tally) add(weight float64, o Origin) {
+	switch t.source {
 	case "", o.Source:
-		b.source = o.Source
+		t.source = o.Source
 	default:
-		b.source = SourceMixed
+		t.source = SourceMixed
 	}
 	if o.Confidence == nil {
-		b.unknown = true
+		t.unknown = true
 		return
 	}
-	b.kcal += kcal
-	b.sure += kcal * float64(*o.Confidence)
+	t.weight += weight
+	t.sure += weight * float64(*o.Confidence)
 }
 
 // Origin returns the result. The confidence is unknown as soon as it is unknown for one part.
 func (b *Blend) Origin() Origin {
-	switch {
-	case b.source == "" && b.light != nil:
-		return *b.light
-	case b.source == "":
-		return Origin{Source: SourceManual}
-	case b.unknown:
-		return Origin{Source: b.source}
+	t := b.heavy
+	if t.source == "" {
+		t = b.light
 	}
-	return From(b.source, int(math.Round(b.sure/b.kcal)))
+	switch {
+	case t.source == "":
+		return Origin{Source: SourceManual}
+	case t.unknown:
+		return Origin{Source: t.source}
+	}
+	return From(t.source, int(math.Round(t.sure/t.weight)))
 }

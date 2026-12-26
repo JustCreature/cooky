@@ -207,6 +207,15 @@ func TestCorrectingADiaryEntry(t *testing.T) {
 	if e := entry(); e.Kcal != 800 || e.Protein != 40 || e.Source != "manual" || sure(e.Origin) != 100 {
 		t.Errorf("corrected = %+v", e)
 	}
+	call[any](t, k, http.MethodPatch, path, map[string]any{"amount": " 1 piece "})
+	call[any](t, k, http.MethodPatch, path, map[string]any{"name": "Dürüm"})
+	if e := entry(); e.Amount != "1 piece" || e.Kcal != 800 {
+		t.Errorf("with a portion = %+v", e)
+	}
+	call[any](t, k, http.MethodPatch, path, map[string]any{"amount": ""})
+	if e := entry(); e.Amount != "" {
+		t.Errorf("portion = %q, want none", e.Amount)
+	}
 	if code, _ := k.send(t, http.MethodPatch, "/api/macros/diary/99", map[string]any{"name": "Nothing"}); code != 404 {
 		t.Errorf("an entry that does not exist = %d, want 404", code)
 	}

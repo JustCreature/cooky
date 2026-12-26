@@ -14,12 +14,14 @@ type Entry = Schemas["MacroEntry"];
 
 interface DiaryCardProps {
   date: string;
+  /** Whose food is shown. */
   people: Profile[];
+  everyone: Profile[];
   entries: Entry[];
   onAdd: (meal: Meal) => void;
 }
 
-export function DiaryCard({ date, people, entries, onAdd }: DiaryCardProps) {
+export function DiaryCard({ date, people, everyone, entries, onAdd }: DiaryCardProps) {
   const names = new Map(people.map(({ person, display_name }) => [person, display_name]));
   return (
     <Card>
@@ -34,7 +36,7 @@ export function DiaryCard({ date, people, entries, onAdd }: DiaryCardProps) {
               <Button label="+ Add" name={`Add food to ${label}`} onPress={() => onAdd(value)} />
             </View>
             {eaten.map((entry) => (
-              <Line key={entry.id} entry={entry} who={people.length > 1 ? names.get(entry.person) : undefined} />
+              <Line key={entry.id} entry={entry} everyone={everyone} who={people.length > 1 ? names.get(entry.person) : undefined} />
             ))}
           </View>
         );
@@ -44,7 +46,7 @@ export function DiaryCard({ date, people, entries, onAdd }: DiaryCardProps) {
   );
 }
 
-function Line({ entry, who }: { entry: Entry; who?: string }) {
+function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who?: string }) {
   const [editing, setEditing] = useState(false);
   const grams = (value: number) => Math.round(value);
   return (
@@ -64,7 +66,7 @@ function Line({ entry, who }: { entry: Entry; who?: string }) {
           change("macros", api.DELETE("/api/macros/diary/{id}", { params: { path: { id: entry.id } } })).catch(showError);
         }}
       />
-      {editing && <EditEntrySheet entry={entry} onClose={() => setEditing(false)} />}
+      {editing && <EditEntrySheet entry={entry} people={everyone} onClose={() => setEditing(false)} />}
     </View>
   );
 }

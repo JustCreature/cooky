@@ -92,6 +92,7 @@ type EntryChange struct {
 	Person string  `json:"person,omitempty" enum:"me,wife"`
 	Meal   string  `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
 	Name   string  `json:"name,omitempty" maxLength:"120"`
+	Amount *string `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
 	Macros *Macros `json:"macros,omitempty" doc:"What was eaten, not per 100 g. The source becomes manual"`
 }
 

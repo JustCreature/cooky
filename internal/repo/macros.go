@@ -56,9 +56,9 @@ func (r *Macros) entries(ctx context.Context, where string, arg any) ([]domain.M
 
 // Update stores a corrected entry.
 func (r *Macros) Update(ctx context.Context, e domain.MacroEntry) error {
-	return mustAffect(r.db.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?,
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?, grams_or_portion = ?,
 		kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ? WHERE id = ?`,
-		e.Date, e.Person, e.Meal, e.Name, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.ID))
+		e.Date, e.Person, e.Meal, e.Name, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.ID))
 }
 
 // Totals sums up each day from one date to another, both included. Days without entries are missing.

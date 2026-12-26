@@ -67,7 +67,7 @@ export function MacrosScreen() {
               <SummaryCard key={person.person} person={person} entries={entries.filter((entry) => entry.person === person.person)} />
             ))}
           </View>
-          <DiaryCard date={date} people={shown} entries={entries} onAdd={setAdding} />
+          <DiaryCard date={date} people={shown} everyone={people} entries={entries} onAdd={setAdding} />
         </View>
       </View>
       {adding && <AddFoodSheet date={date} meal={adding} people={people} person={who === "both" ? "me" : who} onClose={() => setAdding(undefined)} />}

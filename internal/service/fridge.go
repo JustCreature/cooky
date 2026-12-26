@@ -42,12 +42,20 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 	if err != nil {
 		return domain.Product{}, err
 	}
-	id, err := s.products.Create(ctx, d, o.Settled())
+	id, err := s.products.Create(ctx, d, rated(d, o))
 	if err != nil {
 		return domain.Product{}, err
 	}
 	s.hub.Publish(TopicFridge)
 	return s.products.Get(ctx, id)
+}
+
+// rated completes the origin of a product. How far Open Food Facts can be trusted follows from the values themselves.
+func rated(d domain.ProductDraft, o domain.Origin) domain.Origin {
+	if o.Source == domain.SourceFacts {
+		return domain.FactsOrigin(d)
+	}
+	return o.Settled()
 }
 
 // UpdateProduct replaces the details of a product.
@@ -60,7 +68,7 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err != nil {
 		return err
 	}
-	if err := s.changed(s.products.Update(ctx, id, d, o.Settled())); err != nil {
+	if err := s.changed(s.products.Update(ctx, id, d, rated(d, o))); err != nil {
 		return err
 	}
 	s.hub.Publish(TopicCooking) // the dish on the stove may contain it

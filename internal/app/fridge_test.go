@@ -197,3 +197,19 @@ func TestBuyingTheSameNewThingTwice(t *testing.T) {
 		}
 	}
 }
+
+// The confidence of Open Food Facts follows from the values, whatever a caller says.
+func TestFactsAreRatedByTheServer(t *testing.T) {
+	k := start(t)
+	body := product("Tofu", "have") // 144 kcal from 15 g protein, 8 g fat, 2 g carbs
+	body["source"] = "off"
+	tofu := k.addProduct(t, body)
+	if sure(tofu.Origin) != 95 {
+		t.Errorf("without a rating = %+v, want 95", tofu.Origin)
+	}
+	body["kcal_100g"], body["confidence"] = 600, 100
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", tofu.ID), body)
+	if got := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[0]; sure(got.Origin) != 60 {
+		t.Errorf("values that do not add up = %+v, want 60", got.Origin)
+	}
+}
