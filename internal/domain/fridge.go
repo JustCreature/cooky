@@ -54,6 +54,12 @@ type ShoppingItem struct {
 	IsBought      bool   `json:"is_bought"`
 }
 
+// Groceries says what photos of a purchase have changed.
+type Groceries struct {
+	Products []Product // in the fridge now
+	Bought   []string  // checked off the shopping list
+}
+
 // Purchase says which product bought items restock. Without ProductID a new product is created.
 type Purchase struct {
 	ItemIDs   []int64 // several when, for example, two recipes need eggs

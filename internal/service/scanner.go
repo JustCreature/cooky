@@ -61,10 +61,7 @@ func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Clie
 
 // Barcode looks up a product by the digits of its barcode.
 func (s *Scanner) Barcode(ctx context.Context, barcode string) (domain.ScanResult, error) {
-	if known, err := s.known(ctx, barcode); err != nil || known != nil {
-		return deref(known), err
-	}
-	found, err := s.lookUp(ctx, barcode)
+	found, err := s.byBarcode(ctx, barcode)
 	if errors.Is(err, domain.ErrNotFound) {
 		return found, fmt.Errorf("%w: Open Food Facts does not know this barcode, take a photo of the nutrition table", domain.ErrNotFound)
 	}
@@ -156,29 +153,53 @@ func (s *Scanner) lookUp(ctx context.Context, barcode string) (domain.ScanResult
 	return domain.ScanResult{Draft: draft, Origin: domain.FactsOrigin(draft)}, nil
 }
 
-func (s *Scanner) ask(ctx context.Context, rules, question string, photo ...gemini.Attachment) (domain.ScanResult, error) {
-	number := map[string]any{"type": "number"}
-	var answer struct {
-		domain.ProductDraft
-		Found      bool    `json:"found"`
-		Basis      string  `json:"basis"`
-		Confidence float64 `json:"confidence"`
+// byBarcode returns what the fridge or Open Food Facts knows. The source is "shopping" when that is only a name.
+func (s *Scanner) byBarcode(ctx context.Context, barcode string) (domain.ScanResult, error) {
+	if known, err := s.known(ctx, barcode); err != nil || known != nil {
+		return deref(known), err
 	}
-	err := s.gemini.JSON(ctx, rules, question, object(map[string]any{
-		"found": map[string]any{"type": "boolean"}, "name": text(), "barcode": text(),
-		"category": choice(categories...), "default_unit": choice("g", "ml", "pcs"),
+	return s.lookUp(ctx, barcode)
+}
+
+// seenProduct is how Gemini describes a product.
+type seenProduct struct {
+	domain.ProductDraft
+	Basis      string  `json:"basis"`
+	Confidence float64 `json:"confidence"`
+}
+
+func (p seenProduct) result() domain.ScanResult {
+	p.StockStatus = domain.StockHave
+	return domain.ScanResult{Draft: plausible(p.ProductDraft), Origin: seenBy(p.Basis, p.Confidence)}
+}
+
+func productSchema() (properties map[string]any, required []string) {
+	number := map[string]any{"type": "number"}
+	properties = map[string]any{
+		"name": text(), "barcode": text(), "category": choice(categories...), "default_unit": choice("g", "ml", "pcs"),
 		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number,
 		"basis": choice(domain.SourceLabel, domain.SourceEstimate), "confidence": number,
-	}, "found", "name", "barcode", "category", "default_unit",
-		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece", "basis", "confidence"), &answer, photo...)
-	if err != nil {
+	}
+	return properties, []string{
+		"name", "barcode", "category", "default_unit",
+		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece", "basis", "confidence",
+	}
+}
+
+func (s *Scanner) ask(ctx context.Context, rules, question string, photo ...gemini.Attachment) (domain.ScanResult, error) {
+	var answer struct {
+		seenProduct
+		Found bool `json:"found"`
+	}
+	properties, required := productSchema()
+	properties["found"] = map[string]any{"type": "boolean"}
+	if err := s.gemini.JSON(ctx, rules, question, object(properties, append(required, "found")...), &answer, photo...); err != nil {
 		return domain.ScanResult{}, err
 	}
 	if !answer.Found {
 		return domain.ScanResult{}, fmt.Errorf("%w: no product recognised", domain.ErrInvalid)
 	}
-	answer.StockStatus = domain.StockHave
-	return domain.ScanResult{Draft: plausible(answer.ProductDraft), Origin: seenBy(answer.Basis, answer.Confidence)}, nil
+	return answer.result(), nil
 }
 
 // seenBy is the origin of values from Gemini.

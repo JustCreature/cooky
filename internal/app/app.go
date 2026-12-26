@@ -77,6 +77,10 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
+	patient, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiFastModels, time.Minute) // for many photos at once
+	if err != nil {
+		return nil, err
+	}
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
 		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)
@@ -93,7 +97,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	var notify func(context.Context, string) error
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
-		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores)
+		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
+			service.NewGroceries(scanner, fridge, patient))
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify

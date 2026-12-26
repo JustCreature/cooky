@@ -188,6 +188,25 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 	return s.changed(s.shopping.Buy(ctx, purchases))
 }
 
+// buyAs checks items off the list because this product was bought, and returns their names.
+func (s *Fridge) buyAs(ctx context.Context, productID int64, ids ...int64) ([]string, error) {
+	items, err := s.shopping.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	purchase := domain.Purchase{ProductID: &productID}
+	for _, i := range items {
+		if !i.IsBought && slices.Contains(ids, i.ID) {
+			names, purchase.ItemIDs = append(names, i.Name), append(purchase.ItemIDs, i.ID)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return names, s.changed(s.shopping.Buy(ctx, []domain.Purchase{purchase}))
+}
+
 // PutBack undoes a check mark. The product keeps its stock level, because nobody knows what it was before.
 func (s *Fridge) PutBack(ctx context.Context, id int64) error {
 	return s.changed(s.shopping.PutBack(ctx, id))

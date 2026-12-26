@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -50,7 +52,18 @@ func (f *telegramFake) send(from int64, message map[string]any) {
 	f.inbox = append(f.inbox, map[string]any{"update_id": f.nextID, "message": message})
 }
 
+// addPhoto gives Telegram another photo and returns its file id.
+func (f *remote) addPhoto(data []byte) string {
+	id := "photo-" + strconv.Itoa(int(f.photoIDs.Add(1)))
+	f.photos.Store(id, data)
+	return id
+}
+
 func (f *remote) telegramFile(w http.ResponseWriter, r *http.Request) {
+	if data, ok := f.photos.Load(path.Base(r.URL.Path)); ok {
+		_, _ = w.Write(data.([]byte))
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/photo") {
 		_, _ = w.Write(f.photo)
 		return

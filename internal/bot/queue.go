@@ -1,0 +1,111 @@
+package bot
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/telegram"
+)
+
+// photoPause is how long the bot waits for another photo. An album arrives as one message per photo.
+const photoPause = 1200 * time.Millisecond
+
+// queue decides which messages have to wait for others. Only the loop that receives the messages uses it.
+type queue struct {
+	lanes  map[int64]<-chan struct{} // closed when the newest message in it is done
+	newest map[int64]telegram.Message
+	photos map[int64]*photos // the newest ones of each chat; more may join
+}
+
+func newQueue() *queue {
+	return &queue{lanes: map[int64]<-chan struct{}{}, newest: map[int64]telegram.Message{}, photos: map[int64]*photos{}}
+}
+
+// Lanes. A conversation has the number of its chat: "I bought everything" must count before the photos that follow it.
+const (
+	noLane    = -1 // commands do not depend on each other
+	aisleLane = 0  // photos of aisles arrive in walking order, and Gemini may answer in any order
+)
+
+// turn is the place of a message, or of some photos, in the queue.
+type turn struct {
+	message telegram.Message
+	photos  *photos // instead of a message
+	ready   <-chan struct{}
+	done    func() // lets the next message start; may be called more than once
+}
+
+// enter gives a message its turn. It returns nil when a photo joins the ones before it.
+func (q *queue) enter(m telegram.Message) *turn {
+	chat, lane := m.Chat.ID, m.Chat.ID
+	before := q.newest[chat]
+	if m.Caption == "" && m.Album != "" && m.Album == before.Album && isCommand(before.Caption) {
+		m.Caption = before.Caption // only the first photo of an album has it
+	}
+	q.newest[chat] = m
+	t := &turn{message: m}
+	command, _ := splitCommand(m.Caption + m.Text) // a message has only one of them
+	switch {
+	case command == "/aisle":
+		lane = aisleLane
+	case len(m.Photo) > 0 && (command == "" || command == "/fridge"):
+		if q.photos[chat].join(m) {
+			return nil
+		}
+		t.photos = &photos{messages: []telegram.Message{m}}
+	case command != "" && command != "/fridge" && command != "/media":
+		lane = noLane
+	}
+	if lane == chat {
+		q.photos[chat] = t.photos
+	}
+	done := make(chan struct{})
+	t.done = sync.OnceFunc(func() { close(done) })
+	t.ready = q.lanes[lane]
+	if t.ready == nil || lane == noLane {
+		open := make(chan struct{})
+		close(open)
+		t.ready = open
+	}
+	q.lanes[lane] = done
+	return t
+}
+
+func isCommand(text string) bool {
+	command, _ := splitCommand(text)
+	return command != ""
+}
+
+// photos are messages that arrived together.
+type photos struct {
+	mu       sync.Mutex
+	messages []telegram.Message
+	closed   bool
+}
+
+func (p *photos) join(m telegram.Message) bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.closed {
+		p.messages = append(p.messages, m)
+	}
+	return !p.closed
+}
+
+// settle waits until no photo has joined for a moment. After that, none can join.
+func (p *photos) settle(ctx context.Context) {
+	for seen := 0; ; {
+		pause(ctx, photoPause)
+		p.mu.Lock()
+		p.closed = len(p.messages) == seen || ctx.Err() != nil
+		seen = len(p.messages)
+		p.mu.Unlock()
+		if p.closed {
+			return
+		}
+	}
+}
