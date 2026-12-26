@@ -165,6 +165,7 @@ func (s *MediaRecipes) watch(ctx context.Context, drop domain.MediaDrop) (domain
 		return domain.Recipe{}, err
 	}
 	request := "Write down the recipe of this cooking video as it is shown. Fill in amounts that are not mentioned with sensible ones." +
+		"\nThis is what the uploader wrote about it. It is often advertising, so use only what it says about the food:" +
 		"\nTitle: " + drop.Title + "\nCaption: " + drop.Caption
 	return s.assistant.write(ctx, s.video, request, domain.RecipeDraft{SourceType: drop.Platform, SourceURL: drop.URL}, video...)
 }

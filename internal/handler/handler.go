@@ -33,6 +33,7 @@ type Deps struct {
 	Memories     *service.Memories
 	Stores       *service.Stores
 	Voice        *service.Voice
+	Settings     *service.Settings
 	Hub          *events.Hub
 	Web          http.Handler // serves everything outside /api/
 }
@@ -78,6 +79,7 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	registerMemories(api, d.Memories)
 	registerStores(api, d.Stores)
 	registerVoice(api, d.Voice)
+	registerSettings(api, d.Settings)
 	registerStream(api, d.Hub)
 	return api
 }

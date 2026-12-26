@@ -9,6 +9,7 @@ import { open } from "../../shell/tabs";
 import { color, compactWidth, radius } from "../../theme";
 import { Card, Note } from "../../ui/controls";
 import { plain, Pills } from "../../ui/Pills";
+import { LanguageButton, LanguageSheet } from "./LanguageSheet";
 import { RecipeDetail } from "./RecipeDetail";
 import { WishForm } from "./WishForm";
 
@@ -44,12 +45,16 @@ export function CookScreen({ recipeId }: { recipeId?: number }) {
 
 function Library({ selected }: { selected?: number }) {
   const [filter, setFilter] = useState<Filter>("All");
+  const [choosing, setChoosing] = useState(false);
   const { data, error } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
   const recipes = data?.filter(filters[filter]);
   const sidebar = selected !== undefined;
   return (
     <Card style={styles.library}>
-      <Text role="heading" style={styles.heading}>Recipes</Text>
+      <View style={styles.titleRow}>
+        <Text role="heading" style={styles.heading}>Recipes</Text>
+        {!sidebar && <LanguageButton onPress={() => setChoosing(true)} />}
+      </View>
       {!sidebar && <WishForm />}
       <Pills label="Filter recipes" options={plain(Object.keys(filters) as Filter[])} value={filter} onChange={setFilter} />
       {error && !data && <Note>Could not load recipes: {error}</Note>}
@@ -59,6 +64,7 @@ function Library({ selected }: { selected?: number }) {
           <RecipeTile key={recipe.id} recipe={recipe} selected={recipe.id === selected} wide={!sidebar} />
         ))}
       </View>
+      {choosing && <LanguageSheet onClose={() => setChoosing(false)} />}
     </Card>
   );
 }
@@ -93,7 +99,8 @@ const styles = StyleSheet.create({
   sidebar: { width: 270 },
   detail: { flex: 1, minWidth: 0 },
   library: { gap: 12 },
-  heading: { color: color.text, fontSize: 22, fontWeight: "700" },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  heading: { flex: 1, color: color.text, fontSize: 22, fontWeight: "700" },
   active: { backgroundColor: color.accentSoft, borderColor: color.accent },
   activeText: { color: color.accent },
   list: { gap: 8 },

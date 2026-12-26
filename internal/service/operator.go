@@ -62,12 +62,13 @@ type API interface {
 
 // Operator answers messages that are no simple command. It lets Gemini choose endpoints, and calls them.
 type Operator struct {
-	gemini *gemini.Client
-	api    API
-	macros *Macros
-	chats  *repo.Chats
-	zone   *time.Location
-	now    func() time.Time
+	gemini   *gemini.Client
+	api      API
+	macros   *Macros
+	chats    *repo.Chats
+	settings *Settings
+	zone     *time.Location
+	now      func() time.Time
 
 	mu        sync.Mutex
 	unclaimed map[int64]pending // of each chat
@@ -81,8 +82,8 @@ type pending struct {
 }
 
 // NewOperator returns an Operator service. Someone is waiting for the answer, so g should use fast models.
-func NewOperator(g *gemini.Client, api API, macros *Macros, chats *repo.Chats, zone *time.Location, now func() time.Time) *Operator {
-	return &Operator{gemini: g, api: api, macros: macros, chats: chats, zone: zone, now: now, unclaimed: map[int64]pending{}}
+func NewOperator(g *gemini.Client, api API, macros *Macros, chats *repo.Chats, settings *Settings, zone *time.Location, now func() time.Time) *Operator {
+	return &Operator{gemini: g, api: api, macros: macros, chats: chats, settings: settings, zone: zone, now: now, unclaimed: map[int64]pending{}}
 }
 
 // Request is a message to the assistant.
@@ -226,6 +227,11 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	if r.Spoken {
 		b.WriteString(spokenRule)
 	}
+	naming, err := s.settings.goodsRules(ctx)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString("\n\nWhen you add goods to the shopping list, the fridge or the food diary:\n" + naming)
 	if r.Manual != "" {
 		b.WriteString("\n\nIn this chat, the person can also do this without you:\n" + r.Manual)
 	}

@@ -9,6 +9,7 @@ export async function emptyKitchen(request: APIRequestContext) {
     const items = (await (await request.get(path)).json()) as { id: number }[];
     await Promise.all(items.map(({ id }) => request.delete(`${path}/${id}`)));
   }
+  await request.put("/api/settings", { data: { language: "en" } });
   const totals = await request.get(`/api/macros/totals?from=${day(-200)}&to=${day(1)}`);
   for (const date of new Set(((await totals.json()) as { date: string }[]).map((day) => day.date))) {
     const entries = (await (await request.get(`/api/macros/diary?date=${date}`)).json()) as { id: number }[];

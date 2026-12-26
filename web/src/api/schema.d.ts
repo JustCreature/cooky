@@ -832,6 +832,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The language of recipes and goods */
+        get: operations["get-settings"];
+        /** Change the language of new recipes and goods */
+        put: operations["update-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shopping": {
         parameters: {
             query?: never;
@@ -1273,9 +1291,9 @@ export interface components {
             name: string;
             /**
              * Format: int64
-             * @description The matching fridge product
+             * @description The same thing in the fridge. Without it, the product with the same name
              */
-            readonly product_id?: number;
+            product_id?: number;
             /** @enum {string} */
             store_category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @enum {string} */
@@ -1656,6 +1674,13 @@ export interface components {
             timers: components["schemas"]["Timer"][];
             /** @description Fridge products that went into the dish */
             used: components["schemas"]["Used"][];
+        };
+        Settings: {
+            /**
+             * @description Language of recipes and goods
+             * @enum {string}
+             */
+            language: "en" | "de" | "ru" | "uk" | "es" | "fr" | "it" | "pl" | "tr";
         };
         ShoppingItem: {
             /** Format: int64 */
@@ -4352,6 +4377,66 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Settings"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -20,6 +20,7 @@ type Config struct {
 	Zone      *time.Location
 	Latitude  string
 	Longitude string
+	Country   string // where the household shops, in English
 
 	// Third-party addresses, replaced by fakes in tests.
 	WeatherURL  string
@@ -65,6 +66,7 @@ func Load() (Config, error) {
 		Zone:               zone,
 		Latitude:           env("LATITUDE", "52.52"),
 		Longitude:          env("LONGITUDE", "13.405"),
+		Country:            env("COUNTRY", "Germany"),
 		WeatherURL:         env("WEATHER_URL", "https://api.open-meteo.com"),
 		PhotosURL:          env("PHOTOS_URL", "https://picsum.photos"),
 		GeminiURL:          env("GEMINI_URL", "https://generativelanguage.googleapis.com"),

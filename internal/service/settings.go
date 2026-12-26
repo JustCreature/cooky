@@ -1,0 +1,58 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/events"
+	"github.com/JustCreature/cooky/internal/repo"
+)
+
+// TopicSettings is published when the household changes a setting.
+const TopicSettings = "settings"
+
+// Settings knows the language of the household and the country where it shops.
+type Settings struct {
+	repo    *repo.Settings
+	hub     *events.Hub
+	country string
+}
+
+// NewSettings returns a Settings service. The country is its English name, such as "Germany".
+func NewSettings(r *repo.Settings, hub *events.Hub, country string) *Settings {
+	return &Settings{repo: r, hub: hub, country: country}
+}
+
+// Get returns the settings.
+func (s *Settings) Get(ctx context.Context) (domain.Settings, error) { return s.repo.Get(ctx) }
+
+// Set replaces the settings. Recipes and goods that exist keep their language.
+func (s *Settings) Set(ctx context.Context, settings domain.Settings) error {
+	if err := s.repo.Set(ctx, settings); err != nil {
+		return err
+	}
+	s.hub.Publish(TopicSettings)
+	return nil
+}
+
+// language returns the English name of the language for recipes and goods.
+func (s *Settings) language(ctx context.Context) (string, error) {
+	settings, err := s.repo.Get(ctx)
+	return settings.LanguageName(), err
+}
+
+// household introduces the people to Gemini.
+func (s *Settings) household() string {
+	return fmt.Sprintf("You help a household of two people who cook at home in %[1]s. "+
+		"Use metric units and degrees Celsius, and ingredients that ordinary supermarkets in %[1]s sell.", s.country)
+}
+
+// goodsRules tells Gemini how to name food that is not on a package.
+func (s *Settings) goodsRules(ctx context.Context) (string, error) {
+	language, err := s.language(ctx)
+	return fmt.Sprintf(`- Names of goods are short and always in %[1]s, whatever language the person, the video or an earlier name uses.
+- Goods are always the ones that supermarkets in %[2]s sell. Replace what is hard to get there with the closest product that is not.
+  When a package in %[2]s has a name that a reader of %[1]s would not expect, add it in brackets, for example "Curd cheese (Magerquark)".`,
+		language, s.country), err
+}

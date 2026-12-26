@@ -17,7 +17,8 @@ const shoppingRules = `Update a household's shopping list and fridge from a chat
   Something that was bought without being on the list goes to "restock" if the fridge has it, and otherwise to "bought_extra".
 - "stock": fridge products whose level the message changes, for example "we are out of milk" (out) or "little rice left" (low).
 - "restock": ids of fridge products that were bought although they are not in the list.
-Never guess: leave a field empty when the message says nothing about it. Keep the names short and in the language of the message.`
+Never guess: leave a field empty when the message says nothing about it.
+`
 
 // UpdateShopping applies a report such as "bought everything except lemon" to the shopping list and the fridge.
 func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.ShoppingUpdate, error) {
@@ -27,6 +28,10 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		return done, err
 	}
 	products, err := s.fridge.Products(ctx)
+	if err != nil {
+		return done, err
+	}
+	naming, err := s.settings.goodsRules(ctx)
 	if err != nil {
 		return done, err
 	}
@@ -49,7 +54,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 			Level string `json:"level"`
 		} `json:"stock"`
 	}
-	if err := s.quick.JSON(ctx, shoppingRules, question, shoppingSchema(), &plan); err != nil {
+	if err := s.quick.JSON(ctx, shoppingRules+naming, question, shoppingSchema(), &plan); err != nil {
 		return done, err
 	}
 

@@ -108,7 +108,7 @@ func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (
 	var shopping []domain.ShoppingItem
 	for i := range d.Ingredients {
 		item := &d.Ingredients[i]
-		product := findProduct(products, item.Name)
+		product := ingredientProduct(products, *item)
 		item.ProductID = nil
 		if product != nil {
 			item.ProductID = &product.ID
@@ -128,6 +128,16 @@ func (s *Recipes) create(ctx context.Context, d domain.RecipeDraft, shop bool) (
 		s.hub.Publish(TopicFridge)
 	}
 	return s.Get(ctx, id)
+}
+
+// ingredientProduct finds the fridge product of an ingredient. Its name can be in another language.
+func ingredientProduct(products []domain.Product, i domain.Ingredient) *domain.Product {
+	if i.ProductID != nil {
+		if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.ID == *i.ProductID }); at >= 0 {
+			return &products[at]
+		}
+	}
+	return findProduct(products, i.Name)
 }
 
 // SetFavorite marks or unmarks a favorite.
