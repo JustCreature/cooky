@@ -36,7 +36,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
-- `cooky backup` opens the database, and opening migrates it. A job must use the binary of the running service, not a fresh `bin/cooky`.
+- `repo.Open` migrates. A command that runs next to the app, like `cooky backup`, needs `repo.OpenExisting`, or it changes the live database.
+- Try a flag before trusting it: without a network, `rclone` gives up after a second, whatever `--retries` says.
 - Homebrew has nothing ready-made for Intel Macs, so installs can take hours. Look for an official download first.
 - `git rebase --onto <new base> <old base> <branch>`: with the branch's own tip as old base, its commits vanish without an error.
   Count the commits after every step.

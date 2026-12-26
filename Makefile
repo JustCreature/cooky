@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
 GOLANGCI_VERSION := 2.16.0
 LINT := bin/golangci-lint
-LOAD_ENV := if [ -f .env ]; then set -a; . ./.env; set +a; fi
+# What the caller sets wins over .env, for example: DATA_DIR=./data-dev make run
+LOAD_ENV := given=$$(export -p); if [ -f .env ]; then set -a; . ./.env; set +a; fi; eval "$$given"
 NPM := npm --prefix web
 
 .PHONY: help setup dev dev-web build build-web run lint lint-go lint-web fmt test test-go test-web e2e \

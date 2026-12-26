@@ -21,6 +21,7 @@ import (
 	"github.com/JustCreature/cooky/internal/config"
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/repo"
+	"github.com/JustCreature/cooky/internal/service"
 	"github.com/JustCreature/cooky/internal/webui"
 )
 
@@ -45,9 +46,15 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 
+	if command != "" && command != "backup" {
+		return fmt.Errorf("unknown command %q (usage: server [backup|openapi])", command)
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+	if command == "backup" {
+		return backup(ctx, cfg)
 	}
 	conn, err := repo.Open(ctx, cfg.DBPath())
 	if err != nil {
@@ -65,19 +72,22 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 
-	switch command {
-	case "":
-		return serve(ctx, stop, cfg.Addr, kitchen)
-	case "backup":
-		path, err := kitchen.System.Backup(ctx)
-		if err != nil {
-			return err
-		}
-		fmt.Println(path)
-		return nil
-	default:
-		return fmt.Errorf("unknown command %q (usage: server [backup|openapi])", command)
+	return serve(ctx, stop, cfg.Addr, kitchen)
+}
+
+// backup copies the database of a running app, which may be an older version. So it must not migrate it.
+func backup(ctx context.Context, cfg config.Config) error {
+	conn, err := repo.OpenExisting(ctx, cfg.DBPath())
+	if err != nil {
+		return err
 	}
+	defer func() { _ = conn.Close() }()
+	path, err := service.NewSystem(repo.NewSystem(conn), cfg.BackupDir()).Backup(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Println(path)
+	return nil
 }
 
 // serve runs until ctx ends or the port fails. Then it calls stop, which ends all other work of the kitchen.

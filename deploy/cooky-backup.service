@@ -9,7 +9,7 @@ User=cooky
 WorkingDirectory=/opt/cooky
 EnvironmentFile=/etc/cooky/env
 # Set here and not with Environment=, because the file above would win over that.
-ExecStart=/usr/bin/env DATA_DIR=/var/lib/cooky RCLONE_CONFIG=/var/lib/cooky/rclone.conf /opt/cooky/scripts/backup.sh
+ExecStart=/usr/bin/env BACKUP_TRIES=10 DATA_DIR=/var/lib/cooky RCLONE_CONFIG=/var/lib/cooky/rclone.conf /opt/cooky/scripts/backup.sh
 SyslogIdentifier=cooky-backup
 StateDirectory=cooky
 StateDirectoryMode=0750

@@ -1,9 +1,12 @@
 #!/bin/sh
-# Snapshots the database and copies backups, photos and memories to the rclone remote.
+# Snapshots the database and copies backups, photos, videos and memories to the rclone remote.
 # Without RCLONE_REMOTE it only writes the snapshot. "make laptop-start" and the Raspberry Pi run this every night.
+# What the caller sets wins over .env: DATA_DIR=./data-dev RCLONE_REMOTE= make backup
 set -eu
 cd "$(dirname "$0")/.."
+given=$(export -p)
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+eval "$given"
 data="${DATA_DIR:-./data}"
 
 "${COOKY_BIN:-./bin/cooky}" backup
@@ -12,7 +15,21 @@ if [ -z "${RCLONE_REMOTE:-}" ]; then
   exit 0
 fi
 # "copy" never deletes on the remote, so a local mistake cannot wipe the backups.
-for dir in backups uploads memories; do
-  if [ -d "$data/$dir" ]; then rclone copy "$data/$dir" "$RCLONE_REMOTE/$dir"; fi
+upload() {
+  for dir in backups uploads media memories; do
+    [ ! -d "$data/$dir" ] || rclone copy "$data/$dir" "$RCLONE_REMOTE/$dir" || return 1
+  done
+}
+# The nightly jobs try for a few minutes, because a computer that has just woken up has no network yet.
+# "rclone --retries" does not help there: without a network, rclone gives up before the first try.
+tries="${BACKUP_TRIES:-1}"
+until upload; do
+  tries=$((tries - 1))
+  if [ "$tries" -le 0 ]; then
+    echo "the upload failed; the snapshot is only on this computer" >&2
+    exit 1
+  fi
+  echo "trying the upload again in 30 seconds"
+  sleep 30
 done
 echo "uploaded to $RCLONE_REMOTE"

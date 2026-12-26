@@ -15,13 +15,13 @@ The service uses `ADDR` from `.env` (port 8080 by default) and `./data`. For dev
 `ADDR=127.0.0.1:8081 DATA_DIR=./data-dev ./bin/cooky`.
 
 Every night at 03:30 a second job makes a [backup](../README.md#backups); its log is `data/backup.log`. A Mac that sleeps at that time
-makes it after waking up. If a backup fails, the Mac shows a notification. To try it now, run `make backup`, or the job itself:
+makes it after waking up, and tries for five minutes until the network is back. If a backup fails, the Mac shows a notification. To try it now, run `make backup`, or the job itself:
 `launchctl kickstart gui/$(id -u)/com.justcreature.cooky.backup`.
 
 Reels need `yt-dlp`. With Apple silicon: `brew install yt-dlp`. Homebrew has nothing ready-made for Intel Macs and would build for
 hours; there, use the official file:
-`curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp`.
-Instagram changes often, so upgrade it when downloads start to fail (`brew upgrade yt-dlp` or `yt-dlp -U`).
+`sudo mkdir -p /usr/local/bin && sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp`.
+Instagram changes often, so upgrade it when downloads start to fail (`brew upgrade yt-dlp` or `sudo yt-dlp -U`).
 
 ## On a Raspberry Pi (later)
 
