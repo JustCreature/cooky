@@ -28,7 +28,6 @@ import (
 // App is the assembled application.
 type App struct {
 	Hub     *events.Hub
-	System  *service.System
 	Handler http.Handler
 
 	jobs []func(context.Context)
@@ -103,9 +102,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	jobs = append(jobs, media.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{
-		jobs:   jobs,
-		Hub:    hub,
-		System: system,
+		jobs: jobs,
+		Hub:  hub,
 		Handler: handler.New(handler.Deps{
 			System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
 			Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music, Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home), Hub: hub, Web: web,

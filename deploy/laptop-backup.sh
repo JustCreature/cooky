@@ -3,9 +3,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" # rclone from Homebrew
-# The copy that the service runs: a newer bin/cooky from development would migrate the live database.
-COOKY_BIN=./bin/cooky-service
-export PATH COOKY_BIN
+COOKY_BIN=./bin/cooky-service # bin/cooky may be missing or half built
+BACKUP_TRIES=10
+export PATH COOKY_BIN BACKUP_TRIES
 date '+%Y-%m-%d %H:%M:%S backup'
 if ! ./scripts/backup.sh; then
   echo "the backup failed"

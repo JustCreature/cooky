@@ -124,7 +124,7 @@ The repository is **public**.
 ## Roadmap as PRs
 
 Branches are named `stageN/0n-topic`.
-All of them are built and wait for review. Not built: the native mobile app from Stage 5.
+Not built: the native mobile app from Stage 5.
 
 | Stage | PRs |
 | :--- | :--- |
@@ -132,5 +132,5 @@ All of them are built and wait for review. Not built: the native mobile app from
 | 1 | 1 fridge and shopping list, 2 product scanner, 3 Telegram shopping sync |
 | 2 | 1 macros diary, 2 finish and log a meal, "what can we cook" filters |
 | 3 | 1 media tab, 2 Spotify, 3 daily memories |
-| 4 | 1 background service, Raspberry Pi and Google Calendar |
+| 4 | 1 background service, Raspberry Pi and Google Calendar, 2 daily backup on the Mac |
 | 5 | 1 photo memories, 2 aisle navigator, 3 voice control |

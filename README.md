@@ -86,8 +86,8 @@ Treat the address like a password; Google can reset it on the same page.
 Kitchen Hub backs itself up every night at 03:30, on the Mac and on the Raspberry Pi. `make backup` does it now.
 It writes a snapshot of the database to `data/backups`, which keeps the newest 14.
 
-To copy the backups, photos and memories to Google Drive as well, install and configure [rclone](https://rclone.org/drive/)
-and set `RCLONE_REMOTE`. Nothing is ever deleted there.
+To copy the backups, photos, videos and memories to Google Drive as well, install and configure [rclone](https://rclone.org/drive/)
+and set `RCLONE_REMOTE`. Nothing is ever deleted there. A video takes up to 100 MB, most take a few.
 
 ## Development
 

@@ -22,19 +22,39 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
-	q := url.Values{
+	conn, err := connect(path, url.Values{
 		"_pragma":      {"journal_mode(WAL)", "foreign_keys(1)", "busy_timeout(5000)", "synchronous(NORMAL)"},
 		"_txlock":      {"immediate"},
 		"_time_format": {"sqlite"},
-	}
-	// SQLite reads this as a URI, so "?", "#" and "%" in the path have to be escaped.
-	conn, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+q.Encode())
+	})
 	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
+		return nil, err
 	}
 	if err := migrate(ctx, conn); err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	return conn, nil
+}
+
+// OpenExisting opens a database as it is, without creating or migrating it. Another version of the app may be using it.
+func OpenExisting(ctx context.Context, path string) (*sql.DB, error) {
+	conn, err := connect(path, url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(5000)"}})
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.PingContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	return conn, nil
+}
+
+func connect(path string, options url.Values) (*sql.DB, error) {
+	// SQLite reads this as a URI, so "?", "#" and "%" in the path have to be escaped.
+	conn, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+options.Encode())
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 	return conn, nil
 }
