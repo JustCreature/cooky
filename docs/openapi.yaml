@@ -2234,7 +2234,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Add a product
+      summary: Add a product, or restock the one that already has this name
       tags:
         - Fridge
   /api/fridge/products/{id}:

@@ -1,0 +1,140 @@
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// matching makes Gemini say that everything that was bought is this product.
+func (k kitchen) matching(id int64) {
+	k.remote.gemini.when(matchesOf, fmt.Sprintf(`{"matches":[{"bought":0,"fridge_id":%d,"list_ids":[]}]}`, id))
+}
+
+func (k kitchen) tick(t *testing.T, name string) {
+	t.Helper()
+	call[any](t, k, http.MethodPost, "/api/shopping", map[string]any{"name": name})
+	k.buy(t, name)
+}
+
+func TestAddingAProductTwiceKeepsOneEntry(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, product("Milk", "out")) // 144 kcal, typed
+	again := map[string]any{"name": " milk", "category": "other", "stock_status": "have", "default_unit": "g", "kcal_100g": 0, "protein_100g": 0, "fat_100g": 0, "carbs_100g": 0}
+	k.addProduct(t, again)
+	if got := k.stocked(t); got != "Milk 144 manual 100 have" {
+		t.Errorf("only the name again = %q", got)
+	}
+	again["kcal_100g"] = 64
+	k.addProduct(t, again)
+	if got := k.stocked(t); got != "Milk 64 manual 100 have" {
+		t.Errorf("typed again = %q", got)
+	}
+	again["protein_100g"], again["fat_100g"] = 90, 90
+	if code, _ := k.send(t, http.MethodPost, "/api/fridge/products", again); code != 422 {
+		t.Errorf("impossible values = %d, want 422", code)
+	}
+
+	var people sync.WaitGroup
+	for range 4 {
+		people.Go(func() { k.send(t, http.MethodPost, "/api/fridge/products", product("Butter", "have")) })
+	}
+	people.Wait()
+	if got := k.stock(t); got != "Butter have, Milk have" {
+		t.Errorf("four people at the same time = %q", got)
+	}
+}
+
+func TestScanningTheSamePackageAgain(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(oatLabel, nil) // no barcode, "Hafer Barista"
+	first := scan(t, k, "")
+	if first.ProductID != 0 {
+		t.Fatalf("first scan = %+v, want something new", first)
+	}
+	body := product("Hafer Barista", "low")
+	body["source"], body["confidence"] = "label", 90
+	oat := k.addProduct(t, body)
+	if again := scan(t, k, ""); again.ProductID != oat.ID || again.Draft.StockStatus != "have" || again.Draft.Kcal != 59 {
+		t.Errorf("second scan = %+v, want the same product with the better values", again)
+	}
+
+	// Under another name, Gemini recognises it.
+	k.remote.gemini.set(strings.Replace(oatLabel, "Hafer Barista", "Oat Drink Barista (Oatly)", 1), nil)
+	k.matching(oat.ID)
+	if again := scan(t, k, ""); again.ProductID != oat.ID || again.Draft.Name != "Hafer Barista" {
+		t.Errorf("another name = %+v, want the same product with its own name", again)
+	}
+	// A new barcode for something that was only known by name.
+	if again := scan(t, k, misoCode); again.ProductID != oat.ID || again.Draft.Barcode != misoCode {
+		t.Errorf("first barcode = %+v, want it added to the product", again)
+	}
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", oat.ID), withBarcode(body, unknownCode))
+	if other := scan(t, k, misoCode); other.ProductID != 0 {
+		t.Errorf("another barcode = %+v, want another product", other)
+	}
+}
+
+func withBarcode(body map[string]any, digits string) map[string]any {
+	body["barcode"] = digits
+	return body
+}
+
+func TestTickingOffSomethingTheFridgeKnowsUnderAnotherName(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, product("Bio-Eier (Alnatura)", "out"))
+	k.remote.gemini.set("", nil)
+	k.matching(eggs.ID)
+	k.tick(t, "Eggs")
+	if got := k.stock(t); got != "Bio-Eier (Alnatura) have" {
+		t.Errorf("fridge = %q, want the eggs that it knows", got)
+	}
+
+	k.remote.gemini.set("", map[string]int{"fast": 503}) // from now on the name is known, also without Gemini
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", eggs.ID), map[string]any{"stock_status": "out"})
+	call[any](t, k, http.MethodPost, "/api/shopping/clear-bought", nil)
+	k.tick(t, "eggs")
+	if got := k.stock(t); got != "Bio-Eier (Alnatura) have" || k.remote.gemini.questions() != 0 {
+		t.Errorf("fridge = %q after %d questions, want the learned name", got, k.remote.gemini.questions())
+	}
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	if id := recipe.Ingredients[1].ProductID; id == nil || *id != eggs.ID {
+		t.Errorf("a new recipe does not know the eggs: %+v", recipe.Ingredients[1])
+	}
+
+	k.tick(t, "Foil") // unknown, and Gemini is down: better a new entry than none
+	if got := k.stock(t); got != "Bio-Eier (Alnatura) have, Foil have" {
+		t.Errorf("fridge = %q", got)
+	}
+	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/fridge/products/%d", eggs.ID), nil)
+	k.tick(t, "Eggs")
+	if got := k.stock(t); got != "Eggs have, Foil have" {
+		t.Errorf("after deleting the eggs = %q", got)
+	}
+}
+
+func TestBoughtAgainEveryWeek(t *testing.T) {
+	k := start(t)
+	milk := k.addProduct(t, product("Frische Vollmilch (Weihenstephan)", "low"))
+	k.remote.gemini.when("Classify a message", shoppingIntent)
+	// Gemini gets carried away and also wants to buy it.
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[%d],"bought_extra":[],"stock":[],"add":[
+		{"name":"Frische Vollmilch (Weihenstephan)","quantity":"","category":"dairy"}]}`, milk.ID))
+	k.runJobs(t)
+	for week := 1; week <= 3; week++ {
+		k.remote.telegram.receive(partnerA, "I bought milk")
+		eventually(t, "the answer", func() bool {
+			return strings.Count(k.remote.telegram.messages(), "✅ Bought: Frische Vollmilch (Weihenstephan)") == week
+		})
+	}
+	if got := k.stock(t); got != "Frische Vollmilch (Weihenstephan) have" {
+		t.Errorf("fridge = %q", got)
+	}
+	if got := k.needs(t); got != "" {
+		t.Errorf("shopping list = %q, but it was just bought", got)
+	}
+}

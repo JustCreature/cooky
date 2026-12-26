@@ -188,7 +188,7 @@ export interface paths {
         /** Everything in the fridge and pantry, by name */
         get: operations["list-products"];
         put?: never;
-        /** Add a product */
+        /** Add a product, or restock the one that already has this name */
         post: operations["create-product"];
         delete?: never;
         options?: never;

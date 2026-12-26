@@ -11,12 +11,16 @@ import (
 )
 
 const shoppingRules = `Update a household's shopping list and fridge from a chat message. You get both as JSON.
-- "bought_ids": ids from "list" that the message says were bought. "Bought everything except lemon" means every id except the lemons.
+Everything that the message says was bought belongs in exactly one of these three:
+- "bought_ids": ids from "list" that were bought. "Bought everything except lemon" means every id except the lemons.
   Match by meaning and across languages: "Eier" are "Eggs". Only use ids that are in the list.
-- "add": things to buy that the message asks for and that are not in the list yet. Also something that ran out.
-  Something that was bought without being on the list goes to "restock" if the fridge has it, and otherwise to "bought_extra".
+- "restock": ids from "fridge" of what was bought and is not in the list. Match by meaning and across languages, too: "eggs" are
+  "Bio-Eier Freiland (Alnatura)", but oat milk is not milk. Only use ids that are in the fridge.
+- "bought_extra": what was bought and is in neither. "I bought milk" with an empty list and an empty fridge means milk.
+And what else the message says:
+- "add": things that they still have to buy and that are not in the list yet, because they ask for it or because it ran out:
+  "we are out of milk" means milk, also when the fridge does not know it. Never something that was just bought.
 - "stock": fridge products whose level the message changes, for example "we are out of milk" (out) or "little rice left" (low).
-- "restock": ids of fridge products that were bought although they are not in the list.
 Never guess: leave a field empty when the message says nothing about it.
 `
 
@@ -127,8 +131,8 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	}
 	for _, item := range plan.Add {
 		name := plausible(domain.ProductDraft{Name: item.Name, Category: item.Category})
-		if name.Name == "" {
-			continue
+		if p := findProduct(products, name.Name); name.Name == "" || bought[nameKey(name.Name)] || p != nil && bought[nameKey(p.Name)] {
+			continue // it is at home now
 		}
 		if err := s.fridge.AddToList(ctx, domain.ShoppingItem{Name: name.Name, Quantity: item.Quantity, StoreCategory: name.Category}); err != nil {
 			return done, err
