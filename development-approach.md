@@ -134,3 +134,4 @@ Not built: the native mobile app from Stage 5.
 | 3 | 1 media tab, 2 Spotify, 3 daily memories |
 | 4 | 1 background service, Raspberry Pi and Google Calendar, 2 daily backup on the Mac |
 | 5 | 1 photo memories, 2 aisle navigator, 3 voice control |
+| 6 | 1 confidence and editable diary, 2 groceries from photos, 3 assistant, 4 recipes from videos in the background, 5 Instagram memories |
