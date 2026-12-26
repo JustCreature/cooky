@@ -127,7 +127,7 @@ func startAlone(t *testing.T) kitchen {
 	cfg.SpotifyAccountsURL, cfg.SpotifyURL, cfg.SpotifyClientID = external.URL, external.URL, "client"
 	cfg.PublicURL = "https://kitchen.example"
 	cfg.CalendarURLs = []string{external.URL + "/secret/basic.ics", external.URL + "/missing.ics", external.URL + "/partner/basic.ics"}
-	cfg.GeminiFastModels = []string{"fast"}
+	cfg.GeminiFastModels, cfg.GeminiVideoModels = []string{"fast"}, []string{"first", "second"}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())
 	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)

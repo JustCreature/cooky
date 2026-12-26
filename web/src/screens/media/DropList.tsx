@@ -26,7 +26,7 @@ export function DropList({ drops, current }: { drops: Drop[]; current: number })
           <View style={styles.fill}>
             <Text numberOfLines={2} style={styles.title}>{drop.title}</Text>
             <Text style={styles.detail}>
-              {drop.download === "queued" ? "Downloading…" : drop.download === "failed" ? "Download failed" : `Sent by ${drop.sender}`}
+              {drop.download === "queued" ? "Downloading…" : drop.download === "failed" ? "Download failed" : drop.recipe === "queued" ? "Writing the recipe…" : `Sent by ${drop.sender}`}
             </Text>
           </View>
         </Pressable>

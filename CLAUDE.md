@@ -36,6 +36,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- Work that takes longer than a few seconds belongs into a queue in the database, with its state in the API. A button that only the page
+  knows to be busy is free again after a reload, and a failure in the background is seen by nobody.
 - A free Gemini key allows 15 requests per minute and model. Give Gemini what it needs in one question instead of letting it ask for more.
 - `repo.Open` migrates. A command that runs next to the app, like `cooky backup`, needs `repo.OpenExisting`, or it changes the live database.
 - Try a flag before trusting it: without a network, `rclone` gives up after a second, whatever `--retries` says.

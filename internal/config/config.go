@@ -40,9 +40,10 @@ type Config struct {
 
 	YTDLP string // command that downloads reels
 
-	GeminiKey        string
-	GeminiModels     []string // write recipes and answer questions, tried in order
-	GeminiFastModels []string // understand short messages, tried in order
+	GeminiKey         string
+	GeminiModels      []string // write recipes and answer questions, tried in order
+	GeminiFastModels  []string // understand short messages, tried in order
+	GeminiVideoModels []string // watch videos, tried in order
 
 	TelegramToken   string
 	TelegramUserIDs []int64 // the only people the bot talks to
@@ -68,7 +69,8 @@ func Load() (Config, error) {
 		PhotosURL:          env("PHOTOS_URL", "https://picsum.photos"),
 		GeminiURL:          env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
 		GeminiKey:          env("GEMINI_API_KEY", ""),
-		GeminiModels:       parseList(env("GEMINI_MODELS", "gemini-4-hydrogen,gemini-3.5-flash")),
+		GeminiModels:       parseList(env("GEMINI_MODELS", "gemini-3.5-flash,gemini-4-hydrogen")),
+		GeminiVideoModels:  parseList(env("GEMINI_VIDEO_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-4-hydrogen")),
 		GeminiFastModels:   parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
 		FactsURL:           env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
 		YouTubeURL:         env("YOUTUBE_URL", "https://www.youtube.com"),

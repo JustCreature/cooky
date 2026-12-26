@@ -57,6 +57,58 @@ func (k kitchen) files() int {
 	return len(videos) + len(pictures)
 }
 
+// drop returns one video from the list.
+func (k kitchen) drop(t *testing.T, id int64) domain.MediaDrop {
+	t.Helper()
+	for _, drop := range k.media(t) {
+		if drop.ID == id {
+			return drop
+		}
+	}
+	t.Fatalf("video %d is missing", id)
+	return domain.MediaDrop{}
+}
+
+// recipeFrom has a recipe written from a video and waits for it. The jobs must be running.
+func (k kitchen) recipeFrom(t *testing.T, id int64) domain.Recipe {
+	t.Helper()
+	call[any](t, k, http.MethodPost, fmt.Sprintf("/api/media/%d/recipe", id), nil)
+	eventually(t, "the recipe", func() bool { return k.drop(t, id).RecipeID != nil })
+	return call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", *k.drop(t, id).RecipeID), nil)
+}
+
+func TestRecipesFromVideosAreWrittenInTheBackground(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", map[string]int{"first": 500, "second": 500})
+	id := k.addLink(t, "https://www.youtube.com/watch?v=dQw4w9WgXcQ").ID
+	path := fmt.Sprintf("/api/media/%d/recipe", id)
+	if state := k.drop(t, id); state.Recipe != "none" || state.RecipeID != nil {
+		t.Errorf("new video = %+v", state)
+	}
+	call[any](t, k, http.MethodPost, path, nil)
+	if state := k.drop(t, id).Recipe; state != "queued" { // what a screen sees after a reload
+		t.Errorf("state = %q, want queued", state)
+	}
+	if code, body := k.send(t, http.MethodPost, path, nil); code != 409 || !strings.Contains(string(body), "already being written") {
+		t.Errorf("second tap = %d %s, want 409", code, body)
+	}
+
+	k.runJobs(t) // the queue is in the database, so a restart continues it
+	eventually(t, "the failure", func() bool { return k.drop(t, id).Recipe == "failed" })
+	if state := k.drop(t, id); !strings.Contains(state.RecipeError, "Gemini is overloaded") {
+		t.Errorf("reason = %q", state.RecipeError)
+	}
+	k.remote.gemini.set(ramenJSON(t), nil)
+	recipe := k.recipeFrom(t, id)
+	if state := k.drop(t, id); state.Recipe != "none" || state.RecipeError != "" {
+		t.Errorf("after the recipe = %+v", state)
+	}
+	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
+	if state := k.drop(t, id); state.RecipeID != nil {
+		t.Errorf("the video still knows the deleted recipe %d", *state.RecipeID)
+	}
+}
+
 func TestYouTubeLinkFromTelegramBecomesARecipe(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set(ramenJSON(t), nil)
@@ -73,7 +125,7 @@ func TestYouTubeLinkFromTelegramBecomesARecipe(t *testing.T) {
 	if drop.VideoID != "dQw4w9WgXcQ" || drop.Sender != "Alex" || drop.Caption != "look at this  yummy" || drop.Thumbnail == "" {
 		t.Errorf("drop = %+v", drop)
 	}
-	recipe := call[domain.Recipe](t, k, http.MethodPost, fmt.Sprintf("/api/media/%d/recipe", drop.ID), nil)
+	recipe := k.recipeFrom(t, drop.ID)
 	if recipe.SourceType != "youtube" || recipe.SourceURL != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
 		t.Errorf("source = %q %q", recipe.SourceType, recipe.SourceURL)
 	}
@@ -106,7 +158,7 @@ func TestReelIsDownloadedAndPlayed(t *testing.T) {
 	if code != http.StatusPartialContent || string(part) != "video" {
 		t.Errorf("range = %d %q", code, part)
 	}
-	call[domain.Recipe](t, k, http.MethodPost, fmt.Sprintf("/api/media/%d/recipe", drop.ID), nil)
+	k.recipeFrom(t, drop.ID)
 	if !strings.Contains(k.remote.gemini.asked, "video/mp4") || !strings.Contains(k.remote.gemini.asked, "With butter") {
 		t.Error("Gemini did not get the video and its caption")
 	}
@@ -238,7 +290,7 @@ func TestVideoAndScreenshotFromTelegram(t *testing.T) {
 	if _, video := k.send(t, http.MethodGet, fmt.Sprintf("/api/media/%d/video", drops[1].ID), nil); string(video) != "telegram video" {
 		t.Errorf("video = %q", video)
 	}
-	call[domain.Recipe](t, k, http.MethodPost, fmt.Sprintf("/api/media/%d/recipe", drops[0].ID), nil)
+	k.recipeFrom(t, drops[0].ID)
 	if !strings.Contains(k.remote.gemini.asked, "image/jpeg") || !strings.Contains(k.remote.gemini.asked, "1 kg garlic") {
 		t.Error("Gemini did not get the screenshot and its caption")
 	}

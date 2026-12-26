@@ -73,7 +73,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
-	video, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels, 3*time.Minute)
+	video, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiVideoModels, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	}, hub)
 	memories := service.NewMemories(repo.NewMemories(db), quick, uploads, cfg.MemoryDir(), hub, cfg.Zone, now)
 	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, hub, ctx.Done())
-	assistant := service.NewAssistant(ai, quick, video, recipes, cooking, fridge, media, ctx.Done())
+	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, ctx.Done())
+	mediaRecipes := service.NewMediaRecipes(assistant, media, video)
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
 
@@ -98,7 +99,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	operator := service.NewOperator(quick, local, macros, repo.NewChats(db), cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
-		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, Music: music,
+		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
 		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator), Hub: hub, Web: web,
 	})
 
@@ -106,13 +107,13 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
-			service.NewGroceries(scanner, fridge, patient), operator, now)
+			service.NewGroceries(scanner, fridge, patient), operator, mediaRecipes, now)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify
 		}
 	}
-	jobs = append(jobs, media.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
+	jobs = append(jobs, media.Run, mediaRecipes.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
 
 	return &App{jobs: jobs, Hub: hub, Handler: local.Handler}, nil
 }
