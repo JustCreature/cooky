@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -113,4 +114,45 @@ func TestVoiceMessagesAsFeedback(t *testing.T) {
 	if !strings.Contains(k.remote.gemini.askedAbout(transcriptOf), `"mimeType":"audio/ogg"`) {
 		t.Error("Gemini did not get the recording")
 	}
+}
+
+func TestScreenshotsWithFeedback(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	stored := func(count int) {
+		t.Helper()
+		eventually(t, fmt.Sprintf("%d stored", count), func() bool { return strings.Count(k.remote.telegram.messages(), "📝 Stored") == count })
+	}
+	k.photograph(t, "/feedback The buttons overlap", "one", "", "") // an album has one caption for all
+	k.waitForMessage(t, "to 101: 📝 Stored, thank you. I keep only the words, not the picture.")
+	k.remote.telegram.send(partnerA, map[string]any{
+		"caption": "/feedback It stutters", "video": map[string]any{"file_id": "video", "mime_type": "video/mp4", "file_size": 100},
+	})
+	stored(2)
+
+	k.remote.telegram.receive(partnerA, "/feedback")
+	k.photograph(t, "The list is cut off", "two", "", "")
+	stored(3)
+
+	// Without a word there is nothing to store yet, and the next message still is the feedback.
+	k.photograph(t, "/feedback", "", "")
+	k.photograph(t, "", "", "")
+	eventually(t, "two questions", func() bool { return strings.Count(k.remote.telegram.messages(), "I can keep only words") == 2 })
+	k.remote.telegram.receive(partnerA, "The photo shows it")
+	stored(4)
+
+	want := "telegram Alex : The buttons overlap\ntelegram Alex : It stutters\ntelegram Alex : The list is cut off\ntelegram Alex : The photo shows it"
+	if got := k.collected(t); got != want {
+		t.Errorf("feedback = %q, want %q", got, want)
+	}
+	if n := len(k.media(t)); n != 0 {
+		t.Errorf("%d pictures on the Media tab, want none", n)
+	}
+
+	// Another command ends it, and its photos are groceries again.
+	k.remote.gemini.when(groceriesOf, `{"products":[`+milk+`]}`)
+	k.remote.telegram.receive(partnerA, "/feedback")
+	k.photograph(t, "/fridge", "", "", "")
+	k.waitForMessage(t, "Frische Vollmilch")
+	stored(4)
 }

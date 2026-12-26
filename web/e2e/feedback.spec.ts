@@ -15,11 +15,22 @@ test("stores feedback that was typed and said", async ({ page }) => {
   await text.fill("The numbers are small.");
 
   // Gemini is busy, but the recording is not lost.
-  await page.route("**/api/feedback/transcript", (route) => route.fulfill({ status: 503, json: { detail: "Gemini is overloaded" } }), { times: 1 });
+  let refuse = () => {};
+  const asked = new Promise<void>((resolve) => (refuse = resolve));
+  await page.route("**/api/feedback/transcript", async (route) => {
+    await asked;
+    await route.fulfill({ status: 503, json: { detail: "Gemini is overloaded" } });
+  }, { times: 1 });
   await form.getByRole("button", { name: "Tap and talk" }).click();
   await page.waitForTimeout(2000); // Chrome plays beeps into its pretend microphone, which starts slowly
+  await expect(save).toBeDisabled(); // or what is being said would be lost
   await form.getByRole("button", { name: /tap when you are done/ }).click();
+  await expect(form.getByRole("button", { name: "Thinking…" })).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await expect(form.getByRole("button", { name: "Try the recording again" })).toBeHidden(); // it is still being tried
+  refuse();
   await expect(page.getByRole("alert")).toHaveText("Gemini is overloaded");
+  await expect(save).toBeEnabled();
   await form.getByRole("button", { name: "Try the recording again" }).click();
   await expect(text).toHaveValue("The numbers are small. The colors are hard to read.");
   await expect(form.getByRole("button", { name: "Try the recording again" })).toBeHidden();
