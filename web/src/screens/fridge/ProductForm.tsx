@@ -5,6 +5,7 @@ import { api, change, type Schemas, unwrap } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
 import { readAmount } from "../../ui/numbers";
+import { describeOrigin, type Origin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showError, showToast } from "../../ui/toast";
@@ -40,8 +41,8 @@ type Scan = Schemas["ScanResult"];
 /** What the form starts with: nothing, a product of the fridge, or something that was just scanned. */
 export function toScan(product?: Product): Scan {
   if (!product) return { draft: empty, source: "manual" };
-  const { id, source, updated_at: _updated, ...draft } = product;
-  return { product_id: id, draft, source };
+  const { id, source, confidence, updated_at: _updated, ...draft } = product;
+  return { product_id: id, draft, source, confidence };
 }
 
 const typed = (draft: Draft) => ({
@@ -56,7 +57,8 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
   const id = start.product_id;
   const [draft, setDraft] = useState(start.draft);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
-  const [source, setSource] = useState(start.source);
+  // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
+  const [origin, setOrigin] = useState<Origin & { numbers: typeof numbers }>({ ...start, numbers });
   const [busy, setBusy] = useState(false);
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
 
@@ -66,18 +68,24 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
       .catch(showError)
       .finally(() => setBusy(false));
   };
+  const fill = (found: Scan) => {
+    setNumbers(typed(found.draft));
+    setOrigin({ ...found, numbers: typed(found.draft) });
+  };
+  // "shopping" means that the nutrition is unknown. Typing it, even a 0 for water, changes that.
+  const changed = nutrition.some(({ key }) => numbers[key].trim() !== origin.numbers[key]);
+  const now: Origin = changed ? { source: "manual", confidence: 100 } : { source: origin.source, confidence: origin.confidence };
+
   const lookUp = run(async () => {
     const found = await unwrap(api.POST("/api/fridge/barcode", { body: { barcode: draft.barcode ?? "" } }));
     if (found.product_id && found.product_id !== id) throw new Error(`${found.draft.name} already has this barcode`);
     setDraft({ ...found.draft, stock_status: draft.stock_status, image: found.draft.image ?? draft.image });
-    setNumbers(typed(found.draft));
-    setSource(found.source);
+    fill(found);
   });
   const estimate = run(async () => {
     const found = await unwrap(api.POST("/api/fridge/estimate", { body: { name: draft.name } }));
     set({ category: found.draft.category, default_unit: found.draft.default_unit });
-    setNumbers(typed(found.draft));
-    setSource(found.source);
+    fill(found);
     showToast("Typical values, please check them");
   });
   const takePicture = async () => {
@@ -90,11 +98,10 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
   };
 
   const save = async () => {
-    // "shopping" means that the nutrition is unknown. Typing it, even a 0 for water, changes that.
-    const known = nutrition.some(({ key }) => numbers[key].trim() !== "");
     const body: Schemas["ProductBody"] = {
       ...draft,
-      source: source === "shopping" && known ? "manual" : source,
+      source: now.source === "mixed" ? "estimate" : now.source, // "mixed" is only for dishes and days
+      confidence: now.confidence,
       barcode: draft.barcode || undefined,
       kcal_100g: readAmount(numbers.kcal_100g, "Kcal") ?? 0,
       protein_100g: readAmount(numbers.protein_100g, "Protein") ?? 0,
@@ -129,7 +136,10 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
         <Number label="Grams per piece" value={numbers.grams_per_piece} onChange={(grams_per_piece) => setNumbers({ ...numbers, grams_per_piece })} />
       )}
       <View style={styles.identity}>
-        <Text style={[styles.label, styles.fill]}>Nutrition per 100 {draft.default_unit === "ml" ? "ml" : "g"}</Text>
+        <View style={styles.fill}>
+          <Text style={styles.label}>Nutrition per 100 {draft.default_unit === "ml" ? "ml" : "g"}</Text>
+          {(id !== undefined || now.source !== "manual" || changed) && <Text style={styles.label}>{describeOrigin(now)}</Text>}
+        </View>
         <Button label="Estimate" name="Estimate nutrition" icon="sparkles" disabled={busy || draft.name.trim().length < 2} onPress={estimate} />
       </View>
       <View style={styles.row}>

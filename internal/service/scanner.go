@@ -23,15 +23,23 @@ const (
 - "name" is the product name with the brand in brackets, in the language of the packaging.
 - "barcode" has the digits printed under the barcode, or is empty.
 - "found" is false when the photo shows neither a nutrition table nor a food that you recognise.
-- For loose food without a label, such as a lemon, use typical values.
+- Without a readable nutrition table, for example for a lemon or the front of a package, use typical values for this food.
+- "basis" is "label" when you read the values from a nutrition table, and "estimate" when they are typical values.
 - "default_unit" is "ml" for liquids, "pcs" for food that people count, such as eggs, and "g" otherwise.
-- "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".`
+- "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".
+` + confidenceRule
 
 	estimateRules = `Give typical nutrition values for a food, per 100 g of the raw edible part.
 - Keep "name" as it was given. "barcode" is empty.
 - "found" is false when it is not food.
 - "default_unit" is "ml" for liquids, "pcs" for food that people count, such as eggs, and "g" otherwise.
-- "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".`
+- "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".
+- "basis" is "estimate".
+` + confidenceRule
+
+	confidenceRule = `- "confidence" is how sure you are of the four nutrition values, from 0 to 100. A sharp, complete table deserves 95 or more; every value
+  that is blurred, cut off or converted lowers it. Typical values of plain food such as milk or carrots deserve 75 to 90, values of a
+  product whose recipe varies, such as a sauce or a ready meal, 40 to 70, and a guess about something that you hardly recognise less than 40.`
 
 	readable = 1600 // pixels, enough to read small print
 )
@@ -77,7 +85,7 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 			return deref(known), err
 		}
 		facts, err = s.lookUp(ctx, barcode)
-		if err == nil && facts.Draft.HasNutrition() {
+		if err == nil && facts.Source == domain.SourceFacts {
 			return facts, nil
 		}
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -124,16 +132,17 @@ func (s *Scanner) known(ctx context.Context, barcode string) (*domain.ScanResult
 		return nil, err
 	}
 	product.StockStatus = domain.StockHave // scanned because it was bought again
-	return &domain.ScanResult{ProductID: product.ID, Draft: product.ProductDraft, Source: product.Source}, nil
+	return &domain.ScanResult{ProductID: product.ID, Draft: product.ProductDraft, Origin: product.Origin}, nil
 }
 
 func (s *Scanner) lookUp(ctx context.Context, barcode string) (domain.ScanResult, error) {
-	draft, picture, err := s.facts.Find(ctx, barcode)
+	found, err := s.facts.Find(ctx, barcode)
 	if err != nil {
 		return domain.ScanResult{}, err
 	}
-	if picture != "" {
-		data, err := s.facts.Picture(ctx, picture)
+	draft := plausible(found.Draft)
+	if found.Picture != "" {
+		data, err := s.facts.Picture(ctx, found.Picture)
 		if err == nil {
 			draft.Image, err = s.uploads.Save(data)
 		}
@@ -141,21 +150,27 @@ func (s *Scanner) lookUp(ctx context.Context, barcode string) (domain.ScanResult
 			slog.WarnContext(ctx, "product picture failed", "err", err)
 		}
 	}
-	return domain.ScanResult{Draft: plausible(draft), Source: domain.SourceFacts}, nil
+	if !found.Nutrition {
+		return domain.ScanResult{Draft: draft, Origin: domain.Origin{Source: domain.SourceShopping}}, nil
+	}
+	return domain.ScanResult{Draft: draft, Origin: domain.FactsOrigin(draft)}, nil
 }
 
 func (s *Scanner) ask(ctx context.Context, rules, question string, photo ...gemini.Attachment) (domain.ScanResult, error) {
 	number := map[string]any{"type": "number"}
 	var answer struct {
 		domain.ProductDraft
-		Found bool `json:"found"`
+		Found      bool    `json:"found"`
+		Basis      string  `json:"basis"`
+		Confidence float64 `json:"confidence"`
 	}
 	err := s.gemini.JSON(ctx, rules, question, object(map[string]any{
 		"found": map[string]any{"type": "boolean"}, "name": text(), "barcode": text(),
 		"category": choice(categories...), "default_unit": choice("g", "ml", "pcs"),
 		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number,
+		"basis": choice(domain.SourceLabel, domain.SourceEstimate), "confidence": number,
 	}, "found", "name", "barcode", "category", "default_unit",
-		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece"), &answer, photo...)
+		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece", "basis", "confidence"), &answer, photo...)
 	if err != nil {
 		return domain.ScanResult{}, err
 	}
@@ -163,7 +178,15 @@ func (s *Scanner) ask(ctx context.Context, rules, question string, photo ...gemi
 		return domain.ScanResult{}, fmt.Errorf("%w: no product recognised", domain.ErrInvalid)
 	}
 	answer.StockStatus = domain.StockHave
-	return domain.ScanResult{Draft: plausible(answer.ProductDraft), Source: domain.SourceGemini}, nil
+	return domain.ScanResult{Draft: plausible(answer.ProductDraft), Origin: seenBy(answer.Basis, answer.Confidence)}, nil
+}
+
+// seenBy is the origin of values from Gemini.
+func seenBy(basis string, confidence float64) domain.Origin {
+	if basis != domain.SourceLabel { // also when it says something else: a guess is the careful answer
+		basis = domain.SourceEstimate
+	}
+	return domain.From(basis, int(math.Round(confidence)))
 }
 
 // plausible makes a draft from the outside world fit our own rules. People check it before it is saved.

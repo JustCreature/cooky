@@ -238,6 +238,12 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        confidence:
+          description: How reliable the nutrition is, in percent. Missing when nobody knows
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         date:
           format: date
           type: string
@@ -261,6 +267,15 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        source:
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - label
+            - estimate
+            - mixed
+          type: string
       required:
         - date
         - person
@@ -268,6 +283,7 @@ components:
         - protein
         - fat
         - carbs
+        - source
       type: object
     ErrorDetail:
       additionalProperties: false
@@ -470,6 +486,12 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        confidence:
+          description: How reliable the nutrition is, in percent. Missing when nobody knows
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         date:
           format: date
           type: string
@@ -505,6 +527,15 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        source:
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - label
+            - estimate
+            - mixed
+          type: string
       required:
         - id
         - date
@@ -515,6 +546,7 @@ components:
         - protein
         - fat
         - carbs
+        - source
       type: object
     Macros:
       additionalProperties: false
@@ -671,6 +703,12 @@ components:
           maximum: 10000
           minimum: 0
           type: number
+        confidence:
+          description: "With source estimate: how sure the estimate is, in percent"
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         date:
           format: date
           type: string
@@ -705,6 +743,13 @@ components:
         recipe_id:
           format: int64
           type: integer
+        source:
+          default: manual
+          description: "With macros: typed by a person or estimated by an AI"
+          enum:
+            - manual
+            - estimate
+          type: string
         unit:
           default: g
           enum:
@@ -725,6 +770,12 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        confidence:
+          description: How reliable the nutrition is, in percent. Missing when nobody knows
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         fat:
           format: double
           maximum: 2000
@@ -745,12 +796,22 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        source:
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - label
+            - estimate
+            - mixed
+          type: string
       required:
         - missing
         - kcal
         - protein
         - fat
         - carbs
+        - source
       type: object
     PhotoInputBody:
       additionalProperties: false
@@ -784,6 +845,12 @@ components:
             - frozen
             - other
           type: string
+        confidence:
+          description: How reliable the nutrition is, in percent. Missing when nobody knows
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         default_unit:
           enum:
             - g
@@ -827,7 +894,9 @@ components:
             - manual
             - shopping
             - "off"
-            - gemini
+            - label
+            - estimate
+            - mixed
           type: string
         stock_status:
           enum:
@@ -840,7 +909,6 @@ components:
           type: string
       required:
         - id
-        - source
         - updated_at
         - name
         - category
@@ -850,6 +918,7 @@ components:
         - protein_100g
         - fat_100g
         - carbs_100g
+        - source
       type: object
     ProductBody:
       additionalProperties: false
@@ -872,6 +941,12 @@ components:
             - frozen
             - other
           type: string
+        confidence:
+          description: How reliable the nutrition is, in percent; always 100 for manual
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         default_unit:
           enum:
             - g
@@ -909,12 +984,13 @@ components:
           type: number
         source:
           default: manual
-          description: Where the nutrition comes from; shopping means that it is not known yet
+          description: "Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate"
           enum:
             - manual
             - shopping
             - "off"
-            - gemini
+            - label
+            - estimate
           type: string
         stock_status:
           enum:
@@ -1201,6 +1277,12 @@ components:
     ScanResult:
       additionalProperties: false
       properties:
+        confidence:
+          description: How reliable the nutrition is, in percent. Missing when nobody knows
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         draft:
           $ref: "#/components/schemas/ProductDraft"
         product_id:
@@ -1212,7 +1294,9 @@ components:
             - manual
             - shopping
             - "off"
-            - gemini
+            - label
+            - estimate
+            - mixed
           type: string
       required:
         - draft
@@ -1542,6 +1626,12 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        confidence:
+          description: How reliable the nutrition is, in percent. Missing when nobody knows
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
         fat:
           format: double
           maximum: 2000
@@ -1568,6 +1658,15 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        source:
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - label
+            - estimate
+            - mixed
+          type: string
       required:
         - id
         - name
@@ -1576,6 +1675,7 @@ components:
         - protein
         - fat
         - carbs
+        - source
       type: object
     VoiceInputBody:
       additionalProperties: false

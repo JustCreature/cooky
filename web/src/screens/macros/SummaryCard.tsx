@@ -4,6 +4,7 @@ import Svg, { Circle } from "react-native-svg";
 import type { Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Card } from "../../ui/controls";
+import { blend, describeOrigin } from "../../ui/origin";
 import { type Profile, ratio, status, sum } from "./stats";
 
 // Checked for colour blindness on the card background.
@@ -18,6 +19,7 @@ export function SummaryCard({ person, entries }: { person: Profile; entries: Sch
   const { goals } = person;
   const left = Math.round(goals.kcal - eaten.kcal);
   const share = ratio(eaten);
+  const origin = blend(entries);
   return (
     <Card style={styles.card}>
       <View role="group" aria-label={`Summary of ${person.display_name}`} style={styles.top}>
@@ -26,6 +28,7 @@ export function SummaryCard({ person, entries }: { person: Profile; entries: Sch
           <Text style={styles.name}>{person.display_name}</Text>
           <Text style={styles.big}>{`${Math.abs(left)} kcal ${left < 0 ? "over" : "left"}`}</Text>
           <Text style={styles.muted}>{`${Math.round(eaten.kcal)} of ${goals.kcal} kcal`}</Text>
+          {origin && <Text style={styles.muted}>{describeOrigin(origin)}</Text>}
         </View>
       </View>
       <View aria-hidden style={styles.bar}>

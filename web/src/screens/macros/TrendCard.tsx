@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color } from "../../theme";
 import { Card } from "../../ui/controls";
+import { describeOrigin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { type DayTotal, formatDate, type Profile, trend } from "./stats";
 
@@ -23,7 +24,7 @@ interface TrendCardProps {
 export function TrendCard({ person, totals, date, onDate }: TrendCardProps) {
   const [period, setPeriod] = useState<"7" | "30">("7");
   const goal = person.goals.kcal;
-  const { days, averageKcal, averageProtein, streak } = trend(totals, person.person, goal, date, Number(period));
+  const { days, averageKcal, averageProtein, origin, streak } = trend(totals, person.person, goal, date, Number(period));
   const top = Math.max(goal * 1.2, ...days.map(({ kcal }) => kcal));
   return (
     <Card>
@@ -64,6 +65,7 @@ export function TrendCard({ person, totals, date, onDate }: TrendCardProps) {
         <Stat value={`${Math.round(averageProtein)} g`} label="avg protein" />
         <Stat value={`${streak}`} label={streak === 1 ? "day on target" : "days on target"} />
       </View>
+      {origin && <Text style={styles.origin}>{describeOrigin(origin)}</Text>}
     </Card>
   );
 }
@@ -89,6 +91,7 @@ const styles = StyleSheet.create({
   axis: { flexDirection: "row", justifyContent: "space-between" },
   tick: { flex: 1, color: color.muted, fontSize: 12, textAlign: "center" },
   edge: { color: color.muted, fontSize: 12 },
+  origin: { color: color.muted, fontSize: 12, textAlign: "center" },
   numbers: { flexDirection: "row", paddingTop: 6 },
   numberBox: { flex: 1, alignItems: "center" },
   number: { color: color.text, fontSize: 18, fontWeight: "700" },

@@ -19,6 +19,7 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   await expect(summary).toContainText("1640 kcal left");
   const lunch = page.getByRole("group", { name: "Lunch" });
   await expect(lunch).toContainText("250 g · C 5 F 20 P 38");
+  await expect(lunch).toContainText("Typed in · 100% sure");
 
   await page.getByRole("button", { name: "Add food to Snacks" }).click();
   await page.getByRole("radio", { name: "By hand" }).click();

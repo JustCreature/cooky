@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { addDays, addMonths, type DayTotal, monthPeriod, monthWeeks, ratio, status, trend, trendPeriod } from "./stats";
 
-const day = (date: string, kcal: number, person: "me" | "wife" = "me"): DayTotal => ({ date, person, kcal, protein: 100, fat: 0, carbs: 0 });
+const day = (date: string, kcal: number, person: "me" | "wife" = "me"): DayTotal => ({ date, person, kcal, protein: 100, fat: 0, carbs: 0, source: "manual", confidence: 100 });
 
 test("dates move over month ends and daylight saving", () => {
   expect(addDays("2026-03-28", 2)).toBe("2026-03-30");

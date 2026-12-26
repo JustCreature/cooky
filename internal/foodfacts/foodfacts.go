@@ -43,26 +43,33 @@ type product struct {
 	} `json:"nutriments"`
 }
 
-// Find returns the product with this barcode and the address of its picture.
-// All nutrition values are 0 when the database does not know them.
-func (c *Client) Find(ctx context.Context, barcode string) (domain.ProductDraft, string, error) {
+// Found is a product of the database.
+type Found struct {
+	Draft     domain.ProductDraft
+	Picture   string // address, empty when there is none
+	Nutrition bool   // false when volunteers have only entered the name; all values are then 0
+}
+
+// Find returns the product with this barcode.
+func (c *Client) Find(ctx context.Context, barcode string) (Found, error) {
 	data, err := c.get(ctx, c.BaseURL+"/api/v2/product/"+url.PathEscape(barcode)+".json?fields="+fields)
 	if err != nil {
-		return domain.ProductDraft{}, "", err
+		return Found{}, err
 	}
 	var answer struct {
 		Status  int     `json:"status"`
 		Product product `json:"product"`
 	}
 	if err := json.Unmarshal(data, &answer); err != nil {
-		return domain.ProductDraft{}, "", fmt.Errorf("open food facts: %w", err)
+		return Found{}, fmt.Errorf("open food facts: %w", err)
 	}
 	draft := answer.Product.draft()
 	if answer.Status != 1 || draft.Name == "" {
-		return domain.ProductDraft{}, "", domain.ErrNotFound
+		return Found{}, domain.ErrNotFound
 	}
 	draft.Barcode = barcode
-	return draft, answer.Product.Image, nil
+	energy := answer.Product.Nutriments
+	return Found{Draft: draft, Picture: answer.Product.Image, Nutrition: energy.Kcal != nil || energy.KJ != nil}, nil
 }
 
 func (p product) draft() domain.ProductDraft {

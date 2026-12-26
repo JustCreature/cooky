@@ -1,4 +1,5 @@
 import type { Schemas } from "../../api/client";
+import { blend, type Origin } from "../../ui/origin";
 
 export type Macros = Schemas["Macros"];
 export type DayTotal = Schemas["DayTotal"];
@@ -75,6 +76,8 @@ export interface Trend {
   /** Averages count only days with entries, because an empty day usually means that nobody logged. */
   averageKcal: number;
   averageProtein: number;
+  /** Of all logged days together. */
+  origin?: Origin;
   /** Days on target in a row up to the last day. A last day that is not finished yet does not break it. */
   streak: number;
 }
@@ -93,6 +96,7 @@ export function trend(totals: DayTotal[], person: Person, goal: number, last: st
     days: dates.map((date) => ({ date, kcal: byDate.get(date)?.kcal ?? 0 })),
     averageKcal: logged.length > 0 ? total.kcal / logged.length : 0,
     averageProtein: logged.length > 0 ? total.protein / logged.length : 0,
+    origin: blend(logged),
     streak,
   };
 }

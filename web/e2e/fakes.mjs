@@ -23,6 +23,8 @@ const estimate = {
   fat_100g: 0.3,
   carbs_100g: 9.3,
   grams_per_piece: 85,
+  basis: "estimate",
+  confidence: 80,
 };
 
 /** Picks the answer that fits the requested JSON schema. */

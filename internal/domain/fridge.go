@@ -9,14 +9,6 @@ const (
 	StockOut  = "out"
 )
 
-// Product sources.
-const (
-	SourceManual   = "manual"
-	SourceShopping = "shopping" // bought from the shopping list, nutrition not known yet
-	SourceFacts    = "off"      // Open Food Facts
-	SourceGemini   = "gemini"
-)
-
 // ProductDraft is what people can enter about a product. Nutrition is per 100 g or 100 ml.
 type ProductDraft struct {
 	Barcode       string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$"`
@@ -32,26 +24,22 @@ type ProductDraft struct {
 	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`
 }
 
-// HasNutrition reports whether anything is known about the nutrition.
-func (d ProductDraft) HasNutrition() bool { return d.Kcal+d.Protein+d.Fat+d.Carbs > 0 }
-
 // ScanResult is a suggestion for a product. Nothing is saved until someone confirms it.
 type ScanResult struct {
 	ProductID int64        `json:"product_id,omitempty" doc:"Set when the fridge already knows this product"`
 	Draft     ProductDraft `json:"draft"`
-	Source    string       `json:"source" enum:"manual,shopping,off,gemini"`
+	Origin
 }
 
 // Product is something the kitchen has, had or needs.
 type Product struct {
 	ID int64 `json:"id"`
 	ProductDraft
-	Source    string    `json:"source" enum:"manual,shopping,off,gemini"`
+	Origin
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// HasNutrition reports whether the nutrition is known. Unlike in a draft, 0 kcal is then a fact, as for water:
-// someone has checked every product except those that came from the shopping list.
+// HasNutrition reports whether the nutrition is known. 0 kcal is then a fact, as for water.
 func (p Product) HasNutrition() bool { return p.Source != "" && p.Source != SourceShopping }
 
 // ShoppingItem is something to buy.

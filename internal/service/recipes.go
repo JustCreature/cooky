@@ -58,6 +58,7 @@ func nutrition(ingredients []domain.Ingredient, products []domain.Product) domai
 		known[p.ID] = p
 	}
 	total := domain.Nutrition{Missing: []string{}}
+	var blend domain.Blend
 	for _, i := range ingredients {
 		if i.Amount == 0 { // "to taste"
 			continue
@@ -71,8 +72,11 @@ func nutrition(ingredients []domain.Ingredient, products []domain.Product) domai
 			total.Missing = append(total.Missing, i.Name)
 			continue
 		}
-		total.Macros = total.Plus(product.In(grams))
+		part := product.In(grams)
+		total.Macros = total.Plus(part)
+		blend.Add(part.Kcal, product.Origin)
 	}
+	total.Origin = blend.Origin()
 	return total
 }
 

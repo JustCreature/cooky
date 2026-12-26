@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Card, Note } from "../../ui/controls";
+import { describeOrigin } from "../../ui/origin";
 import { showError } from "../../ui/toast";
 import { type Meal, meals } from "./AddFoodSheet";
 import { formatDate, type Profile, sum } from "./stats";
@@ -50,6 +51,7 @@ function Line({ entry, who }: { entry: Entry; who?: string }) {
         <Text style={styles.detail}>
           {[who, entry.amount, `C ${grams(entry.carbs)} F ${grams(entry.fat)} P ${grams(entry.protein)}`].filter(Boolean).join(" · ")}
         </Text>
+        <Text style={styles.detail}>{describeOrigin(entry)}</Text>
       </View>
       <Text style={styles.kcal}>{Math.round(entry.kcal)}</Text>
       <Button

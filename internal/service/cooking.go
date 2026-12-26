@@ -59,7 +59,7 @@ func likelyUsed(recipe domain.Recipe, products []domain.Product) []domain.Used {
 				continue
 			}
 			if grams, ok := p.Grams(i.Amount, i.Unit); ok && grams > 0 {
-				used = append(used, domain.Used{ProductID: &p.ID, Name: p.Name, Grams: grams, Macros: p.In(grams)})
+				used = append(used, domain.Used{ProductID: &p.ID, Name: p.Name, Grams: grams, Macros: p.In(grams), Origin: p.Origin})
 			}
 		}
 	}
@@ -81,7 +81,7 @@ func (s *Cooking) Use(ctx context.Context, productID int64, amount float64, unit
 		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
 	return s.changed(s.repo.AddUsed(ctx, session.ID, domain.Used{
-		ProductID: &product.ID, Name: product.Name, Grams: grams, Macros: product.In(grams),
+		ProductID: &product.ID, Name: product.Name, Grams: grams, Macros: product.In(grams), Origin: product.Origin,
 	}))
 }
 
@@ -100,7 +100,7 @@ func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64) erro
 			if err != nil {
 				return err
 			}
-			u.Macros = product.In(grams)
+			u.Macros, u.Origin = product.In(grams), product.Origin
 		} else if u.Grams > 0 {
 			u.Macros = u.Times(grams / u.Grams)
 		}
@@ -183,7 +183,7 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 
 // split divides the dish between both people.
 func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, error) {
-	total := session.Total()
+	total, origin := session.Total()
 	if total.Kcal == 0 {
 		return nil, fmt.Errorf("%w: add the products you used before logging the meal", domain.ErrInvalid)
 	}
@@ -197,7 +197,7 @@ func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, er
 		}
 		eaten = append(eaten, domain.MacroEntry{
 			Date: meal.Date, Person: share.person, Meal: meal.Meal, Name: session.RecipeTitle, SessionID: &session.ID,
-			Amount: fmt.Sprintf("%d%%", share.percent), Macros: total.Times(float64(share.percent) / 100),
+			Amount: fmt.Sprintf("%d%%", share.percent), Macros: total.Times(float64(share.percent) / 100), Origin: origin,
 		})
 	}
 	return eaten, nil

@@ -52,7 +52,7 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 	defer func() { _ = tx.Rollback() }()
 	for _, p := range purchases {
 		if p.ProductID == nil {
-			id, err := insertProduct(ctx, tx, p.Product, domain.SourceShopping)
+			id, err := insertProduct(ctx, tx, p.Product, domain.Origin{Source: domain.SourceShopping})
 			if err != nil {
 				return err
 			}

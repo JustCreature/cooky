@@ -74,8 +74,19 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   const form = page.getByRole("dialog");
   await expect(form.getByLabel("Product name")).toHaveValue("Miso paste");
   await expect(form.getByLabel("Barcode", { exact: true })).toHaveValue("4012345678901");
+  await expect(form.getByText("Open Food Facts · 95% sure")).toBeVisible();
   await form.getByRole("button", { name: "Save product" }).click();
-  await expect(page.getByRole("group", { name: "Miso paste" })).toContainText("198 kcal");
+  const miso = page.getByRole("group", { name: "Miso paste" });
+  await expect(miso).toContainText("198 kcal");
+  await expect(miso).toContainText("Open Food Facts · 95% sure");
+
+  // The source belongs to the numbers: another name keeps it, other numbers are the person's own.
+  await page.getByRole("button", { name: "Edit Miso paste" }).click();
+  await form.getByLabel("Kcal").fill("200");
+  await expect(form.getByText("Typed in · 100% sure")).toBeVisible();
+  await form.getByLabel("Kcal").fill("198");
+  await expect(form.getByText("Open Food Facts · 95% sure")).toBeVisible();
+  await form.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: "Add product" }).click();
   await form.getByLabel("Product name").fill("Lemon");
@@ -87,4 +98,5 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   await expect(form.getByLabel("Product picture")).toBeVisible();
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByRole("group", { name: "Lemon" })).toContainText("29 kcal");
+  await expect(page.getByRole("group", { name: "Lemon" })).toContainText("Estimated by Gemini · 80% sure");
 });

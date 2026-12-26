@@ -116,7 +116,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		if !buy(draft.Name) {
 			continue
 		}
-		if _, err := s.fridge.AddProduct(ctx, draft, domain.SourceShopping); err != nil {
+		if _, err := s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping}); err != nil {
 			return done, err
 		}
 	}

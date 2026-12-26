@@ -24,7 +24,12 @@ type createProductInput struct {
 
 type productBody struct {
 	domain.ProductDraft
-	Source string `json:"source,omitempty" enum:"manual,shopping,off,gemini" default:"manual" doc:"Where the nutrition comes from; shopping means that it is not known yet"`
+	Source     string `json:"source,omitempty" enum:"manual,shopping,off,label,estimate" default:"manual" doc:"Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate"`
+	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How reliable the nutrition is, in percent; always 100 for manual"`
+}
+
+func (b productBody) origin() domain.Origin {
+	return domain.Origin{Source: b.Source, Confidence: b.Confidence}
 }
 
 type updateProductInput struct {
@@ -73,7 +78,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		OperationID: "create-product", Method: http.MethodPost, Path: "/api/fridge/products", Tags: tags,
 		Summary: "Add a product", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
 	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
-		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.Source)
+		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.origin())
 		return &productOutput{Body: product}, err
 	})
 
@@ -82,7 +87,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		Summary: "Change the details of a product", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
-		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.Source)
+		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.origin())
 	})
 
 	register(api, huma.Operation{
