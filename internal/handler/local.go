@@ -16,7 +16,7 @@ import (
 // notForTheAssistant lists endpoints that need a file or a browser, or that would let the assistant talk to itself.
 var notForTheAssistant = []string{
 	"/api/events", "/api/health", "/api/voice", "/api/home/background", "/api/uploads", "/api/uploads/{name}", "/api/fridge/scan",
-	"/api/admin/backup", "/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
+	"/api/admin/backup", "/api/feedback/transcript", "/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
 }
 
 // easyToUndo lists what the assistant may delete without asking.

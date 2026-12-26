@@ -376,6 +376,24 @@ components:
       required:
         - name
       type: object
+    FeedbackInputBody:
+      additionalProperties: false
+      properties:
+        page:
+          description: "Address of the screen where somebody typed this. Only the screens know it: leave it out in a chat"
+          examples:
+            - "#cook/12"
+          maxLength: 100
+          type: string
+        text:
+          examples:
+            - The timer is too small to read from the stove
+          maxLength: 5000
+          minLength: 1
+          type: string
+      required:
+        - text
+      type: object
     FinishInputBody:
       additionalProperties: false
       properties:
@@ -1337,6 +1355,16 @@ components:
         - has_nutrition
         - from_fridge
       type: object
+    RecordingInputBody:
+      additionalProperties: false
+      properties:
+        audio:
+          contentEncoding: base64
+          description: WAV recording, base64 encoded
+          type: string
+      required:
+        - audio
+      type: object
     Route:
       additionalProperties: false
       properties:
@@ -1672,6 +1700,14 @@ components:
         memory:
           $ref: "#/components/schemas/DailyMemory"
           description: Missing when there are no memories yet
+      type: object
+    TranscriptOutputBody:
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+      required:
+        - text
       type: object
     UpdateItemInputBody:
       additionalProperties: false
@@ -2253,6 +2289,64 @@ paths:
       summary: Live updates (Server-Sent Events)
       tags:
         - System
+  /api/feedback:
+    post:
+      operationId: store-feedback
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: "Store feedback about this app itself, word for word, when somebody asks for that. It is only collected: nothing gets fixed or answered"
+      tags:
+        - Feedback
+  /api/feedback/transcript:
+    post:
+      operationId: transcribe-feedback
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordingInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptOutputBody"
+          description: OK
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Write down what a recording says, without storing it
+      tags:
+        - Feedback
   /api/fridge/barcode:
     post:
       operationId: scan-barcode

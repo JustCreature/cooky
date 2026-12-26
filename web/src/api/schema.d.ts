@@ -144,6 +144,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store feedback about this app itself, word for word, when somebody asks for that. It is only collected: nothing gets fixed or answered */
+        post: operations["store-feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/feedback/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write down what a recording says, without storing it */
+        post: operations["transcribe-feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fridge/barcode": {
         parameters: {
             query?: never;
@@ -1245,6 +1279,15 @@ export interface components {
         EstimateInputBody: {
             name: string;
         };
+        FeedbackInputBody: {
+            /**
+             * @description Address of the screen where somebody typed this. Only the screens know it: leave it out in a chat
+             * @example #cook/12
+             */
+            page?: string;
+            /** @example The timer is too small to read from the stove */
+            text: string;
+        };
         FinishInputBody: {
             /** @description Also log the dish in the food diary */
             meal?: components["schemas"]["MealLog"];
@@ -1673,6 +1716,10 @@ export interface components {
             servings: number;
             title: string;
         };
+        RecordingInputBody: {
+            /** @description WAV recording, base64 encoded */
+            audio: string;
+        };
         Route: {
             /** @description Gemini could not place new items just now */
             busy: boolean;
@@ -1829,6 +1876,9 @@ export interface components {
         TodaysMemoryOutputBody: {
             /** @description Missing when there are no memories yet */
             memory?: components["schemas"]["DailyMemory"];
+        };
+        TranscriptOutputBody: {
+            text: string;
         };
         UpdateItemInputBody: {
             is_completed: boolean;
@@ -2359,6 +2409,88 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "store-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "transcribe-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptOutputBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

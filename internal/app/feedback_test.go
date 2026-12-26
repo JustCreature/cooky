@@ -1,0 +1,116 @@
+package app_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+const transcriptOf = "Write down what is said in a recording"
+
+// collected lists the stored feedback as "source sender page: text".
+func (k kitchen) collected(t *testing.T) string {
+	t.Helper()
+	var list string
+	if err := k.conn.QueryRowContext(t.Context(),
+		"SELECT coalesce(group_concat(source || ' ' || sender || ' ' || page || ': ' || text, char(10) ORDER BY id), '') FROM feedback").Scan(&list); err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+func TestFeedbackFromTheScreen(t *testing.T) {
+	k := start(t)
+	call[any](t, k, http.MethodPost, "/api/feedback", map[string]any{"text": " The timer is too small \n", "page": "#cook/12"})
+	call[any](t, k, http.MethodPost, "/api/feedback", map[string]any{"text": "Таймер слишком маленький"})
+	for name, text := range map[string]string{"nothing": "", "blank": "  \n", "a novel": strings.Repeat("ä", 5001)} {
+		if code, _ := k.send(t, http.MethodPost, "/api/feedback", map[string]any{"text": text}); code != 422 {
+			t.Errorf("%s = %d, want 422", name, code)
+		}
+	}
+	if got := k.collected(t); got != "app  #cook/12: The timer is too small\napp  : Таймер слишком маленький" {
+		t.Errorf("feedback = %q", got)
+	}
+	var at time.Time
+	if err := k.conn.QueryRowContext(t.Context(), "SELECT created_at FROM feedback").Scan(&at); err != nil || !at.Equal(k.clock.Now()) {
+		t.Errorf("time = %s, %v", at, err)
+	}
+}
+
+func TestSpokenFeedbackIsWrittenDownFirst(t *testing.T) {
+	k := start(t)
+	sound := map[string]any{"audio": []byte("RIFF....WAVE")}
+	k.remote.gemini.when(transcriptOf, `{"text":" The list jumps around. "}`)
+	if got := call[map[string]string](t, k, http.MethodPost, "/api/feedback/transcript", sound)["text"]; got != "The list jumps around." {
+		t.Errorf("transcript = %q", got)
+	}
+	k.remote.gemini.when(transcriptOf, `{"text":""}`)
+	for name, body := range map[string]map[string]any{"silence": sound, "no recording": {"audio": []byte("hello")}} {
+		if code, _ := k.send(t, http.MethodPost, "/api/feedback/transcript", body); code != 422 {
+			t.Errorf("%s = %d, want 422", name, code)
+		}
+	}
+	if got := k.collected(t); got != "" {
+		t.Errorf("feedback = %q, want nothing before somebody saves it", got)
+	}
+}
+
+func TestFeedbackFromTelegram(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "/feedback the bot is slow, see https://youtu.be/dQw4w9WgXcQ")
+	k.waitForMessage(t, "to 101: 📝 Stored, thank you.")
+
+	// Alone, the command makes the next message feedback, whatever it says. The other person is not affected.
+	k.remote.telegram.receive(partnerB, "/feedback")
+	k.remote.telegram.receive(partnerB, "https://youtu.be/dQw4w9WgXcQ does not play")
+	k.waitForMessage(t, "to 102: What does not work well")
+	k.waitForMessage(t, "to 102: 📝 Stored, thank you.")
+	want := "telegram Alex : the bot is slow, see https://youtu.be/dQw4w9WgXcQ\ntelegram Alex : https://youtu.be/dQw4w9WgXcQ does not play"
+	if got := k.collected(t); got != want {
+		t.Errorf("feedback = %q, want %q", got, want)
+	}
+	if n := len(k.media(t)); n != 0 {
+		t.Errorf("%d videos, want none", n)
+	}
+
+	for name, meanwhile := range map[string]func(){
+		"too late":                 func() { k.clock.Advance(11 * time.Minute) },
+		"after another command":    func() { k.remote.telegram.receive(partnerA, "/list") },
+		"only the next one counts": func() { k.remote.telegram.receive(partnerA, "It is too dark") },
+	} {
+		k.remote.telegram.receive(partnerA, "/feedback")
+		eventually(t, name, func() bool {
+			return strings.HasSuffix(strings.TrimSpace(k.remote.telegram.messages()), "or as a voice message.")
+		})
+		meanwhile()
+		k.operate(plan(t, "Hello there, "+name, 0))
+		k.remote.telegram.receive(partnerA, "hello")
+		k.waitForMessage(t, "to 101: Hello there, "+name)
+	}
+	if got := k.collected(t); got != want+"\ntelegram Alex : It is too dark" {
+		t.Errorf("feedback = %q", got)
+	}
+}
+
+func TestVoiceMessagesAsFeedback(t *testing.T) {
+	k := start(t)
+	voice := map[string]any{"voice": map[string]any{"file_id": k.remote.addPhoto([]byte("OggS")), "mime_type": "audio/ogg"}}
+	k.remote.gemini.set("", map[string]int{"fast": 500})
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "/feedback")
+	k.remote.telegram.send(partnerA, voice)
+	k.waitForMessage(t, "Please send /feedback and your message again")
+	k.remote.gemini.set("", nil)
+	k.remote.gemini.when(transcriptOf, `{"text":"Кнопки слишком мелкие."}`)
+	k.remote.telegram.receive(partnerA, "/feedback")
+	k.remote.telegram.send(partnerA, voice)
+	k.waitForMessage(t, "to 101: 📝 Stored, thank you.\n“Кнопки слишком мелкие.”")
+	if got := k.collected(t); got != "telegram Alex : Кнопки слишком мелкие." {
+		t.Errorf("feedback = %q", got)
+	}
+	if !strings.Contains(k.remote.gemini.askedAbout(transcriptOf), `"mimeType":"audio/ogg"`) {
+		t.Error("Gemini did not get the recording")
+	}
+}
