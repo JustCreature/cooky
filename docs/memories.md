@@ -13,11 +13,17 @@ On a Raspberry Pi the folder is `/var/lib/cooky/memories`. Copy files there with
 ## Photos
 
 1. In the Photos app on the Mac, select the pictures, then **File → Export → Export Photos…**
-2. Choose **Photo Kind: JPEG**. HEIC pictures are not read. The export keeps the date, and the app takes it from there.
+2. Choose **Photo Kind: JPEG**. HEIC pictures are not read, only mentioned in the log. The export keeps the date, and the app takes it from there.
 3. Save them into `data/memories`, for example into `data/memories/Italy`.
 
-A name such as `2024-07-31 beach.jpg` sets the date for a picture without one. Pictures that are already in a folder as HEIC can be
-converted there: `for f in *.HEIC; do sips -s format jpeg "$f" --out "${f%.*}.jpg"; done`
+A name such as `2024-07-31 beach.jpg` sets the date for a picture without one.
+
+Pictures that are already there as HEIC can be converted on the Mac, also inside an export from Instagram, where they keep their
+captions. This makes a JPEG next to each of them:
+
+```bash
+find data/memories -iname '*.heic' -exec sh -c 'for f; do sips -s format jpeg "$f" --out "${f%.*}.jpg"; done' _ {} +
+```
 
 ## Instagram
 
@@ -28,6 +34,7 @@ Instagram gives you a copy of your posts and stories. This is the official way, 
 3. Choose **Download to device**, the date range **All time**, the media quality **High**, and, most important, the format **JSON**, not HTML.
 4. Instagram sends a mail when the file is ready, after some hours or a few days. Download it soon, because the link expires.
 5. Unzip it with a double click and move the folder into `data/memories`. If there are several ZIP files, unzip and move all of them.
+   Exports of two people can lie next to each other.
 
 What becomes a memory:
 
@@ -36,7 +43,7 @@ What becomes a memory:
 | Post with a photo | The first photo, the caption and the date |
 | Post or story without a text, or with hardly any | The same, and Gemini describes the photo |
 | Video or reel with a caption | The caption and the date; without a caption, nothing |
-| Messages, profile pictures, everything else | Nothing. The app does not read these files |
+| Messages, profile pictures, archived and deleted posts, everything else | Nothing. The app does not read these files |
 
 ## Did it work?
 

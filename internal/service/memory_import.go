@@ -23,29 +23,40 @@ const (
 // memoryImport is one look at the folder with the memories.
 type memoryImport struct {
 	*Memories
-	known     map[string]bool // files that were read before
+	*exports
+	known   map[string]bool // files that were read before
+	busy    bool            // Gemini does not answer, so photos without a text have to wait for the next round
+	asked   bool            // Gemini has described the current photo
+	added   int
+	waiting int
+}
+
+// exports is what the lists of posts say. It is kept between two looks at the folder, because reading the lists of a
+// large export takes a lot of memory.
+type exports struct {
 	instagram *instagram
-	busy      bool // Gemini does not answer, so photos without a text have to wait for the next round
-	asked     bool // Gemini has described the current photo
-	added     int
-	waiting   int
+	files     string // the lists with their sizes and dates
+}
+
+type postListFile struct {
+	name string
+	size int64
 }
 
 // importFiles reads every text and picture once, also in subdirectories. A name like "2024-07-31 beach.txt" sets the date.
 // Exports from Instagram bring their own captions and dates.
-func (s *Memories) importFiles(ctx context.Context) error {
+func (s *Memories) importFiles(ctx context.Context, before *exports) error {
 	names, err := s.repo.Imported(ctx)
 	if err != nil {
 		return err
 	}
 	round := memoryImport{
-		Memories: s, known: make(map[string]bool, len(names)),
-		instagram: &instagram{posts: map[string]post{}, parts: map[string]bool{}, zone: s.zone},
+		Memories: s, exports: before, known: make(map[string]bool, len(names)),
 	}
 	for _, name := range names {
 		round.known[name] = true
 	}
-	if err := s.walk(ctx, round.readPostList); err != nil {
+	if err := round.readPostLists(ctx); err != nil {
 		return err
 	}
 	err = s.walk(ctx, round.importFile)
@@ -88,20 +99,37 @@ func (s *Memories) walk(ctx context.Context, visit func(ctx context.Context, nam
 	})
 }
 
-func (r *memoryImport) readPostList(ctx context.Context, name string, info fs.FileInfo) error {
-	if !isPostList(name) {
+// readPostLists reads the lists of posts, unless they are the same as the last time.
+func (r *memoryImport) readPostLists(ctx context.Context) error {
+	var lists []postListFile
+	var files strings.Builder
+	if err := r.walk(ctx, func(_ context.Context, name string, info fs.FileInfo) error {
+		if isPostList(name) {
+			lists = append(lists, postListFile{name, info.Size()})
+			fmt.Fprintln(&files, name, info.Size(), info.ModTime().UnixNano())
+		}
 		return nil
-	}
-	if info.Size() > maxPostList {
-		slog.WarnContext(ctx, "instagram file skipped, it is too large", "file", name, "bytes", info.Size())
-		return nil
-	}
-	data, err := os.ReadFile(filepath.Join(r.dir, name)) //nolint:gosec // our own directory listing
-	if err != nil {
+	}); err != nil {
 		return err
 	}
-	if err := r.instagram.add(name, data); err != nil {
-		slog.WarnContext(ctx, "instagram file skipped", "file", name, "err", err)
+	if r.instagram != nil && files.String() == r.files {
+		return nil
+	}
+	r.instagram = &instagram{posts: map[string]post{}, parts: map[string]bool{}, zone: r.zone}
+	r.files = files.String()
+	for _, list := range lists {
+		if list.size > maxPostList {
+			slog.WarnContext(ctx, "instagram file skipped, it is too large", "file", list.name, "bytes", list.size)
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(r.dir, list.name)) //nolint:gosec // our own directory listing
+		if err != nil {
+			r.files = "" // the next round looks again
+			return err
+		}
+		if err := r.instagram.add(list.name, data); err != nil {
+			slog.WarnContext(ctx, "instagram file skipped", "file", list.name, "err", err)
+		}
 	}
 	return nil
 }
@@ -157,6 +185,9 @@ func (r *memoryImport) read(ctx context.Context, name string, size int64) (domai
 			return validMemory(m)
 		}
 	}
+	if isHEIC(name) {
+		return domain.Memory{}, fmt.Errorf("%w: HEIC photos cannot be read, docs/memories.md says how to convert them", domain.ErrInvalid)
+	}
 	picture, limit := isPicture(name), int64(maxPhotoFile)
 	if !picture {
 		if ext := strings.ToLower(filepath.Ext(name)); ext != ".txt" && ext != ".md" {
@@ -179,16 +210,8 @@ func (r *memoryImport) read(ctx context.Context, name string, size int64) (domai
 		m.Text = string(data)
 		return validMemory(m)
 	}
-	if !describe {
-		return r.look(ctx, m, data)
-	}
-	caption := m.Text
-	m.Text, r.asked = "", true
-	m, err = r.look(ctx, m, data)
-	if err == nil && caption != "" {
-		m.Text = caption + "\n" + m.Text
-	}
-	return m, err
+	r.asked = describe
+	return r.look(ctx, m, data, describe)
 }
 
 func letters(text string) int {
