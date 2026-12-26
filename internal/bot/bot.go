@@ -195,10 +195,8 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	command, text := splitCommand(m.Text)
 	waiting := b.purchaseOf(m.Chat.ID).waiting
 	switch {
-	case command == "/feedback" && text != "", t.feedback && command == "" && (text != "" || m.Voice != nil):
-		return b.storeFeedback(ctx, m, text)
-	case command == "/feedback":
-		return askForFeedback, nil
+	case t.feedback:
+		return b.storeFeedback(ctx, m)
 	case m.Video != nil || len(m.Photo) > 0:
 		return b.receive(ctx, m)
 	case command == "/fridge" && len(waiting) > 0:

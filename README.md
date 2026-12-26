@@ -84,7 +84,7 @@ A product can also have a quantity, in grams, millilitres or pieces. Enter it in
 
 The speech bubble in the bottom bar takes notes about everything that does not work well or is missing. Type it, or tap and talk:
 Gemini writes down what you say, and you can correct it before you save. In Telegram, send `/feedback the timer is too small`, or `/feedback`
-alone and then a text or voice message.
+alone and then a text or voice message. Below a screenshot it works as well, but only the words are stored.
 
 It is only stored in the database, to plan work from it later. To read all of it:
 

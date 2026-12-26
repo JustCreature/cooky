@@ -18,12 +18,13 @@ type queue struct {
 	lanes  map[int64]<-chan struct{} // closed when the newest message in it is done
 	newest map[int64]telegram.Message
 	photos map[int64]*photos   // the newest ones of each chat; more may join
-	asked  map[int64]time.Time // for feedback: the last message of a chat was /feedback alone
+	asked  map[int64]time.Time // for feedback: a chat has sent /feedback, but no words yet
+	albums map[int64]string    // the last one of each chat that came with feedback
 	now    func() time.Time
 }
 
 func newQueue(now func() time.Time) *queue {
-	return &queue{now: now, asked: map[int64]time.Time{}, lanes: map[int64]<-chan struct{}{}, newest: map[int64]telegram.Message{}, photos: map[int64]*photos{}}
+	return &queue{now: now, asked: map[int64]time.Time{}, albums: map[int64]string{}, lanes: map[int64]<-chan struct{}{}, newest: map[int64]telegram.Message{}, photos: map[int64]*photos{}}
 }
 
 // Lanes. A conversation has the number of its chat: "I bought everything" must count before the photos that follow it.
@@ -39,7 +40,7 @@ type turn struct {
 	ready   <-chan struct{}
 	done    func() // lets the next message start; may be called more than once
 
-	feedback bool // it follows /feedback
+	feedback bool // it is about the app, whatever else it looks like
 }
 
 // String is how the turn appears in the history of the chat.
@@ -64,6 +65,9 @@ func (t *turn) String() string {
 // enter gives a message its turn. It returns nil when a photo joins the ones before it.
 func (q *queue) enter(m telegram.Message) *turn {
 	chat, lane := m.Chat.ID, m.Chat.ID
+	if m.Caption == "" && m.Album != "" && m.Album == q.albums[chat] {
+		return nil // one more screenshot for the same words
+	}
 	before := q.newest[chat]
 	if m.Caption == "" && m.Album != "" && m.Album == before.Album && isCommand(before.Caption) {
 		m.Caption = before.Caption // only the first photo of an album has it
@@ -72,14 +76,17 @@ func (q *queue) enter(m telegram.Message) *turn {
 	t := &turn{message: m}
 	command, text := splitCommand(m.Caption + m.Text) // a message has only one of them
 	// Decided here, where messages are still in order. Commands run next to each other, and could be too late to end the wait.
-	if asked, ok := q.asked[chat]; ok {
-		t.feedback = q.now().Sub(asked) <= feedbackTime
-		delete(q.asked, chat)
-	}
-	if command == "/feedback" && text == "" {
-		q.asked[chat] = q.now()
+	asked, waiting := q.asked[chat]
+	delete(q.asked, chat)
+	t.feedback = command == "/feedback" || waiting && command == "" && q.now().Sub(asked) <= feedbackTime
+	if t.feedback {
+		q.albums[chat] = m.Album
+		if text == "" && m.Voice == nil {
+			q.asked[chat] = q.now()
+		}
 	}
 	switch {
+	case t.feedback: // a screenshot of the app is neither a purchase nor something for the Media tab
 	case command == "/aisle":
 		lane = aisleLane
 	case len(m.Photo) > 0 && (command == "" || command == "/fridge" || command == "/media"):
@@ -87,7 +94,7 @@ func (q *queue) enter(m telegram.Message) *turn {
 			return nil
 		}
 		t.photos = &photos{messages: []telegram.Message{m}}
-	case command != "" && command != "/fridge" && command != "/media" && command != "/feedback":
+	case command != "" && command != "/fridge" && command != "/media":
 		lane = noLane
 	}
 	if lane == chat {

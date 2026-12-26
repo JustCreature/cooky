@@ -25,13 +25,19 @@ export function FeedbackButton() {
 
 function FeedbackSheet({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
-  const [unheard, setUnheard] = useState<string>(); // a recording is kept until it is written down, because Gemini can be busy
-  const [busy, run] = useBusy();
+  const [unheard, setUnheard] = useState<string>(); // a recording that could not be written down, because Gemini can be busy
+  const [talking, setTalking] = useState(false);
+  const [working, run] = useBusy();
+  const busy = working || talking; // saving now would lose what is being said
   const hear = async (audio: string) => {
-    setUnheard(audio);
-    const { text: heard } = await unwrap(api.POST("/api/feedback/transcript", { body: { audio } }));
-    setUnheard(undefined);
-    setText((before) => [before.trim(), heard].filter(Boolean).join(" "));
+    try {
+      const { text: heard } = await unwrap(api.POST("/api/feedback/transcript", { body: { audio } }));
+      setUnheard(undefined);
+      setText((before) => [before.trim(), heard].filter(Boolean).join(" "));
+    } catch (error) {
+      setUnheard(audio);
+      throw error;
+    }
   };
   const save = async () => {
     await unwrap(api.POST("/api/feedback", { body: { text, page: window.location.hash || undefined } }));
@@ -51,7 +57,7 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
         style={styles.text}
       />
       <View style={styles.row}>
-        <Talk kind="plain" onRecorded={hear} longest={60_000} />
+        <Talk kind="plain" onRecorded={hear} longest={60_000} disabled={working} onActive={setTalking} />
         {unheard && <Button label="Try the recording again" disabled={busy} onPress={() => run(() => hear(unheard))} />}
         <View style={styles.fill} />
         <Button label="Save" name="Save feedback" kind="primary" disabled={busy || text.trim() === ""} onPress={() => run(save)} />
