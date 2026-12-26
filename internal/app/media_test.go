@@ -119,7 +119,7 @@ func TestTwoPeopleWantTheSameRecipe(t *testing.T) {
 	k.remote.telegram.receive(partnerB, "/cook https://youtu.be/dQw4w9WgXcQ")
 	eventually(t, "the first question", func() bool { return k.remote.gemini.waiting.Load() == 1 })
 	k.waitForMessage(t, "to 102: Writing the recipe")
-	time.Sleep(200 * time.Millisecond) // the second person waits for the same recipe
+	time.Sleep(time.Second) // nothing shows when the second person waits for the same recipe
 	close(k.remote.gemini.gate)
 	k.waitForMessage(t, "to 101: Spicy Miso Ramen")
 	k.waitForMessage(t, "to 102: Spicy Miso Ramen")
