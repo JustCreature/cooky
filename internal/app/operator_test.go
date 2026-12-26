@@ -1,0 +1,190 @@
+package app_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const operatorQuestion = "You are the assistant of Kitchen Hub"
+
+// plan is an answer of Gemini to the assistant: calls like "GET /api/shopping" with an optional body after a space, and a reply.
+// With both, the reply is final.
+func plan(t *testing.T, reply string, readMessages int, calls ...string) string {
+	t.Helper()
+	list := []map[string]string{}
+	for _, c := range calls {
+		method, rest, _ := strings.Cut(c, " ")
+		path, body, _ := strings.Cut(rest, " ")
+		list = append(list, map[string]string{"method": method, "path": path, "body": body})
+	}
+	out, err := json.Marshal(map[string]any{"calls": list, "final": reply != "", "read_messages": readMessages, "reply": reply})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// operate makes Gemini classify every message as "other" and then answer the assistant with these plans, one after another.
+func (k kitchen) operate(plans ...string) {
+	k.remote.gemini.mu.Lock()
+	defer k.remote.gemini.mu.Unlock()
+	k.remote.gemini.reply = func(question string) string {
+		switch {
+		case strings.Contains(question, "Classify a message"):
+			return `{"kind":"other","text":""}`
+		case !strings.Contains(question, operatorQuestion):
+			return ""
+		case len(plans) == 0:
+			return `{"calls":[],"read_messages":0,"reply":"too many questions"}`
+		}
+		next := plans[0]
+		plans = plans[1:]
+		return next
+	}
+}
+
+func TestTheAssistantUsesTheApp(t *testing.T) {
+	k := start(t)
+	k.need(t, "Milk")
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerB, "/list")
+	k.waitForMessage(t, "to 102: Shopping list:\n• Milk")
+
+	k.operate(
+		plan(t, "", 0, "GET /api/fridge/products", "GET /api/secret", "POST /api/macros/diary {}"),
+		plan(t, "", 0, `POST /api/macros/diary {"date":"`+today+`","person":"wife","meal":"lunch","name":"Döner","macros":{"kcal":650,"protein":35,"fat":28,"carbs":60},"source":"estimate","confidence":55}`),
+		plan(t, "Logged: Döner, about 650 kcal.", 0),
+	)
+	k.remote.telegram.receive(partnerB, "I had a döner for lunch")
+	k.waitForMessage(t, "to 102: Logged: Döner, about 650 kcal.")
+	if got := k.diary(t); got != "wife lunch Döner  650" {
+		t.Errorf("diary = %q", got)
+	}
+	asked := strings.ReplaceAll(k.remote.gemini.askedAbout(operatorQuestion), `\`, "") // JSON inside JSON
+	for _, want := range []string{
+		"POST /api/macros/diary: Log a product",               // it knows the endpoints
+		"PATCH /api/macros/diary/{id}: Correct a diary entry", // also new ones
+		`You talk with "wife", whose first name is Alex`,
+		"It is Friday, 2026-12-25",
+		`"from":"you","text":"Shopping list:n• Milk`, // the message before
+		"GET /api/fridge/productsnStatus 200: []",
+		`GET /api/shopping: [{"id":1,"name":"Milk"`, // what the app shows
+		"GET /api/secretnStatus 404: there is no such endpoint",
+		"POST /api/macros/diarynStatus 422",
+	} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("Gemini was not told %s", want)
+		}
+	}
+	if strings.Contains(asked, "/api/voice") || strings.Contains(asked, "/api/events") {
+		t.Error("Gemini got endpoints that it cannot use")
+	}
+}
+
+func TestTheAssistantReadsMoreMessagesWhenAsked(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	for i := range 12 {
+		k.remote.telegram.receive(partnerA, fmt.Sprintf("/task Errand%02d", i))
+		k.waitForMessage(t, fmt.Sprintf("Added to the kitchen tasks: Errand%02d", i))
+	}
+	k.operate(plan(t, "", 30), plan(t, "You had twelve errands.", 0))
+	k.remote.telegram.receive(partnerA, "read the last 30 messages and sum them up")
+	k.waitForMessage(t, "to 101: You had twelve errands.")
+
+	var questions []string
+	for _, q := range k.remote.gemini.all {
+		if strings.Contains(q, operatorQuestion) {
+			questions = append(questions, q)
+		}
+	}
+	if len(questions) != 2 {
+		t.Fatalf("%d questions, want 2", len(questions))
+	}
+	// Ten messages are five tasks with their replies.
+	if first := questions[0]; strings.Contains(first, "/task Errand06") || !strings.Contains(first, "/task Errand07") {
+		t.Error("the first question does not have exactly the last ten messages")
+	}
+	if !strings.Contains(questions[1], "/task Errand00") {
+		t.Error("the second question does not have all messages")
+	}
+	if strings.Contains(k.remote.gemini.askedAbout("Classify a message"), "Errand06") {
+		t.Error("the classification has more than ten messages")
+	}
+}
+
+func TestTheAssistantAsksBeforeItDeletes(t *testing.T) {
+	k := start(t)
+	tofu := k.addProduct(t, product("Tofu", "have"))
+	item := k.need(t, "Milk")["Milk"]
+	remove := fmt.Sprintf("DELETE /api/fridge/products/%d", tofu.ID)
+	k.runJobs(t)
+	k.operate(plan(t, "", 0, remove, fmt.Sprintf("DELETE /api/shopping/%d", item)), plan(t, "", 0, remove), plan(t, "Really delete the tofu?", 0))
+	k.remote.telegram.receive(partnerA, "throw the tofu and the milk off all lists")
+	k.waitForMessage(t, "Really delete the tofu?")
+	if got := k.stock(t); got != "Tofu have" {
+		t.Errorf("fridge = %q before the answer", got)
+	}
+	if list := k.shopping(t); len(list) != 0 { // easy to add again
+		t.Errorf("list = %+v", list)
+	}
+	k.operate(plan(t, "All gone.", 0, remove, "DELETE /api/recipes/1"), plan(t, "The tofu is gone.", 0)) // not everything succeeds
+	k.remote.telegram.receive(partnerA, "yes")
+	k.waitForMessage(t, "The tofu is gone.")
+	if got := k.stock(t); got != "" {
+		t.Errorf("fridge = %q after the answer", got)
+	}
+	if !strings.Contains(k.remote.gemini.askedAbout(operatorQuestion), "DELETE /api/recipes/1\\nNot done yet.") {
+		t.Error("the yes also counted for something else")
+	}
+
+	endless := make([]string, 20)
+	for i := range endless {
+		endless[i] = plan(t, "", 0, "GET /api/recipes")
+	}
+	k.operate(endless...)
+	k.remote.telegram.receive(partnerA, "do something endless")
+	k.waitForMessage(t, "this needs too many steps")
+}
+
+func TestCorrectionsByVoice(t *testing.T) {
+	k := start(t)
+	tofu := k.addProduct(t, product("Tofu", "have"))
+	body, err := json.Marshal(tofu.ProductDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const app = `{"heard":"The tofu has 150 calories","kind":"app","text":"","minutes":0,"language":"en"}`
+	k.remote.gemini.when("You are the voice assistant", app)
+	k.operate(plan(t, "Done. The tofu has 150 calories now.", 0, // no further question, because the call succeeds
+		fmt.Sprintf("PUT /api/fridge/products/%d %s", tofu.ID, strings.Replace(string(body), `"kcal_100g":144`, `"kcal_100g":150`, 1))))
+	reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "The tofu has 150 calories"})
+	if reply.Text != "Done. The tofu has 150 calories now." || reply.Language != "en" {
+		t.Errorf("reply = %+v", reply)
+	}
+	if p := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[0]; p.Kcal != 150 || p.Source != "manual" {
+		t.Errorf("tofu = %+v", p)
+	}
+	if !strings.Contains(k.remote.gemini.askedAbout(operatorQuestion), "The reply is read aloud") {
+		t.Error("Gemini does not know that the reply is spoken")
+	}
+	call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "yes please"})
+	if !strings.Contains(k.remote.gemini.askedAbout("You are the voice assistant"), "a moment ago: Done. The tofu") {
+		t.Error("Gemini does not know what the yes belongs to")
+	}
+}
+
+func TestABusyModelGetsASecondChance(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.runJobs(t)
+	k.remote.telegram.receive(partnerA, "remind me to water the basil")
+	eventually(t, "the first question", func() bool { return k.remote.gemini.questions() == 1 })
+	k.remote.gemini.set(`{"kind":"task","text":"Water the basil"}`, nil)
+	k.waitForMessage(t, "Added to the kitchen tasks: Water the basil")
+}

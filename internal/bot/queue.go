@@ -2,6 +2,8 @@ package bot
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +36,23 @@ type turn struct {
 	photos  *photos // instead of a message
 	ready   <-chan struct{}
 	done    func() // lets the next message start; may be called more than once
+}
+
+// String is how the turn appears in the history of the chat.
+func (t *turn) String() string {
+	if t.photos == nil {
+		if m := t.message; m.Video != nil {
+			return strings.TrimSpace("[a video] " + m.Caption)
+		} else if len(m.Photo) > 0 {
+			return strings.TrimSpace("[a photo] " + m.Caption)
+		}
+		return t.message.Text
+	}
+	text := fmt.Sprintf("[%d photos]", len(t.photos.messages))
+	for _, m := range t.photos.messages {
+		text = strings.TrimSpace(text + " " + m.Caption)
+	}
+	return text
 }
 
 // enter gives a message its turn. It returns nil when a photo joins the ones before it.

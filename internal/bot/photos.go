@@ -81,7 +81,11 @@ func (b *Bot) sortPhotos(ctx context.Context, messages []telegram.Message) (stri
 		b.keep(chatID, messages)
 		return askAboutPhotos, nil
 	}
-	intent, err := b.assistant.Understand(ctx, caption, len(messages))
+	history, err := b.operator.History(ctx, chatID)
+	if err != nil {
+		return "", err
+	}
+	intent, err := b.assistant.Understand(ctx, caption, history, len(messages))
 	if err != nil {
 		b.keep(chatID, messages)
 		return "", fmt.Errorf("%w. Send /fridge for groceries, or /media for the Media tab, and I use these photos", err)

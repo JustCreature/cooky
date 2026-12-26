@@ -32,8 +32,8 @@ Rules:
 - "list": they ask what is on the shopping list. "text" is empty.
 - "ideas": they ask which dish they could cook, without naming one, for example "what can we cook in under 20 min?".
   "max_minutes" is the time limit or 0, and "from_fridge" is true when they want to use what is at home.
-- "other": anything else. "text" is empty.
-Keep the language of the message.`
+- "other": anything else, for example what somebody ate, corrections, questions, music, or calories. "text" is empty.
+Keep the language of the message. When it refers to earlier messages, "text" must make sense without them.`
 
 	photoRules = `
 The person has sent %d photos with this message or right before it, and we do not know yet what they show. One more kind is possible:
@@ -155,14 +155,23 @@ func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, te
 	return s.recipes.CreateWithShopping(ctx, draft)
 }
 
-// Understand finds out what a chat message asks for. photos says how many photos wait for an explanation.
-func (s *Assistant) Understand(ctx context.Context, message string, photos int) (domain.Intent, error) {
+// Understand finds out what a chat message asks for. The history helps with messages such as "that one, too", and
+// photos says how many photos wait for an explanation.
+func (s *Assistant) Understand(ctx context.Context, message string, history []domain.SaidMessage, photos int) (domain.Intent, error) {
 	var intent domain.Intent
 	rules, kinds := intentRules, []string{
 		domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentIdeas, domain.IntentOther,
 	}
 	if photos > 0 {
 		rules, kinds = rules+fmt.Sprintf(photoRules, photos), append(kinds, domain.IntentGroceries)
+	}
+	if len(history) > 0 {
+		var earlier strings.Builder
+		earlier.WriteString("Earlier messages, only to understand the last one:\n")
+		for _, m := range history {
+			fmt.Fprintf(&earlier, "- %s: %s\n", m.Role, shorten(m.Text, longMessage))
+		}
+		message = earlier.String() + "\nThe message to classify:\n" + message
 	}
 	err := s.quick.JSON(ctx, rules, message, object(map[string]any{
 		"kind": choice(kinds...),

@@ -20,8 +20,16 @@ make run                # http://127.0.0.1:8080
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and put the token into `TELEGRAM_BOT_TOKEN`.
 2. Start the app and write anything to the bot. The log shows `ignored a telegram message` with your `user_id`.
-3. Put both of your ids into `ALLOWED_TELEGRAM_USER_IDS`, separated by a comma, and restart.
+3. Put both of your ids into `ALLOWED_TELEGRAM_USER_IDS`, separated by a comma, and restart. The first one is *You* in the food diary,
+   the second one is the other person.
 4. Each of you sends `/start` once. Telegram does not let bots write first, so timer alerts need this.
+
+Just write what you want: "I had two eggs and a döner", "The tofu has 150 kcal, not 178", "How much protein is left for today?",
+"Pause the music". The assistant knows every endpoint of the app, chooses the right ones and calls them. It asks before it deletes
+something, and answers ordinary questions, too. It sees the last 10 messages of the chat; "read the last 30" gives it more.
+
+**Privacy:** for this, the last 500 messages of each chat are stored in the database, which is part of the backups. With every message, Gemini
+gets the last ones, the fridge, the shopping list, today's calendar and today's food diary.
 
 After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
 messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up
@@ -51,6 +59,8 @@ Spotify ends the sign-in after six months; then press the button again. The sign
 Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",
 "we need milk", or a question about the dish. Simple timer commands in English and German also work without Gemini.
 "Next step" never ends a timer that is still running: the broth simmers on while you hear what to do next.
+
+For everything else the voice control uses the same assistant as Telegram: "The tofu has 150 calories", "I had an apple", "What is on today?".
 
 *Always listen* waits for a wake word that you can choose, "Hey kitchen" at first. It is off by default, because it uses the
 speech recognition of the browser, which may send everything it hears to Apple or Google. It needs HTTPS, and Safari may

@@ -73,6 +73,9 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) error {
 		err = s.fromRecipe(ctx, &entry, n)
 	default:
 		entry.Name = strings.TrimSpace(n.Name)
+		if n.Source == domain.SourceEstimate && n.Confidence == nil {
+			return fmt.Errorf("%w: an estimate needs a confidence from 0 to 100", domain.ErrInvalid)
+		}
 		if entry.Name == "" || n.Macros == nil {
 			return fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories", domain.ErrInvalid)
 		}

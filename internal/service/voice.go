@@ -24,6 +24,7 @@ const (
 	voiceShopping = "shopping"
 	voiceTask     = "task"
 	voiceAnswer   = "answer"
+	voiceApp      = "app"
 	voiceNothing  = "nothing"
 )
 
@@ -32,10 +33,15 @@ const voiceRules = `You are the voice assistant in a kitchen. Someone with messy
 - "next": the current step is finished. "repeat": read the current step again. "left": how much time is left.
 - "adjust": change the timer; "minutes" says by how much, negative for less time.
 - "shopping": something is needed, was bought or ran out. "task": something to remember that is not shopping; "text" is the task.
-- "answer": anything else. Answer in "text" in the language of the speaker, in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
+- "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
+  "the tofu has 150 kcal", recipes, the calendar, memories, music, or a yes or no to your last question.
+- "answer": anything else, mostly questions about cooking. Answer in "text" in the language of the speaker, in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
 - "nothing": noise, or talk that is not meant for you.
 "heard" is exactly what was said, in the original language. "language" is the language of the speaker, like "en" or "de".
 "minutes" is 0 and "text" is empty when they do not apply.`
+
+// voicePause is how long a yes still belongs to the last question.
+const voicePause = 3 * time.Minute
 
 // phrases work without Gemini, because a timer has to stop at once and also without internet.
 var phrases = map[language]map[string]string{
@@ -66,13 +72,14 @@ type Voice struct {
 	assistant *Assistant
 	cooking   *Cooking
 	home      *Home
+	operator  *Operator
 
 	lastRead atomic.Int64 // timer of the step that was read aloud last
 }
 
 // NewVoice returns a Voice service.
-func NewVoice(assistant *Assistant, cooking *Cooking, home *Home) *Voice {
-	return &Voice{assistant: assistant, cooking: cooking, home: home}
+func NewVoice(assistant *Assistant, cooking *Cooking, home *Home, operator *Operator) *Voice {
+	return &Voice{assistant: assistant, cooking: cooking, home: home, operator: operator}
 }
 
 // Say acts on a sentence, or on a WAV recording of one.
@@ -98,6 +105,9 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 	switch wish.Kind {
 	case voiceAnswer:
 		reply.Text, reply.Language = strings.TrimSpace(wish.Text), wish.Language
+	case voiceApp:
+		reply.Text, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Spoken: true})
+		reply.Language = wish.Language
 	case voiceNothing:
 		reply.Text = l.say("Sorry, I did not understand that.")
 	case voiceShopping:
@@ -117,6 +127,9 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 		instructions, err = s.read(ctx, session.RecipeID, step, l)
 		// The recipe is in the language of the household, which can be one without fixed replies.
 		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), cmp.Or(wish.Language, reply.Language)
+	}
+	if err == nil && !known && wish.Kind != voiceNothing {
+		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)
 	}
 	return reply, err
 }
@@ -151,16 +164,23 @@ func (s *Voice) understand(ctx context.Context, session *domain.Session, sentenc
 			return voiceWish{}, err
 		}
 	}
+	before, err := s.operator.chats.Last(ctx, kitchenChat, 1)
+	if err != nil {
+		return voiceWish{}, err
+	}
+	if len(before) > 0 && s.operator.now().Sub(before[0].At) < voicePause {
+		situation += "\nThe last thing you said, a moment ago: " + before[0].Text
+	}
 	question, sound := "They said: "+sentence, []gemini.Attachment(nil)
 	if len(recording) > 0 {
 		question, sound = "They said what is on the recording.", []gemini.Attachment{{MIME: "audio/wav", Data: recording}}
 	}
 	schema := object(map[string]any{
 		"heard": text(), "text": text(), "language": text(), "minutes": map[string]any{"type": "integer"},
-		"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceShopping, voiceTask, voiceAnswer, voiceNothing),
+		"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceShopping, voiceTask, voiceApp, voiceAnswer, voiceNothing),
 	}, "heard", "kind", "text", "minutes", "language")
 	var wish voiceWish
-	err := s.assistant.quick.JSON(ctx, voiceRules+"\n\n"+situation, question, schema, &wish, sound...)
+	err = s.assistant.quick.JSON(ctx, voiceRules+"\n\n"+situation, question, schema, &wish, sound...)
 	return wish, err
 }
 

@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // Chat roles.
 const (
 	ChatUser      = "user"
@@ -10,6 +12,12 @@ const (
 type ChatMessage struct {
 	Role string `json:"role" enum:"user,assistant"`
 	Text string `json:"text" minLength:"1" maxLength:"8000"`
+}
+
+// SaidMessage is a stored message.
+type SaidMessage struct {
+	ChatMessage
+	At time.Time
 }
 
 // Intent kinds.
