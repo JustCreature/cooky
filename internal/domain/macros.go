@@ -65,8 +65,9 @@ type MacroEntry struct {
 	Amount string `json:"amount,omitempty" example:"150 g"`
 	Macros
 	Origin
-	SessionID *int64 `json:"-"`
-	ProductID *int64 `json:"-"`
+	SessionID *int64  `json:"-"`
+	ProductID *int64  `json:"-"`
+	Taken     float64 `json:"-"` // grams of the product that went out of the fridge with it
 }
 
 // NewEntry is a request to log food: a product with an amount, a part of a recipe, or a name with macros.
@@ -74,13 +75,13 @@ type NewEntry struct {
 	Date      string  `json:"date" format:"date"`
 	Person    string  `json:"person" enum:"me,wife"`
 	Meal      string  `json:"meal" enum:"breakfast,lunch,dinner,snack"`
-	ProductID int64   `json:"product_id,omitempty"`
+	ProductID int64   `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
 	Amount    float64 `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id"`
 	Unit      string  `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
 	RecipeID  int64   `json:"recipe_id,omitempty"`
-	Percent   float64 `json:"percent,omitempty" minimum:"0" maximum:"100" doc:"With recipe_id: the eaten part of the whole dish"`
-	Name      string  `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe"`
-	Macros    *Macros `json:"macros,omitempty" doc:"With name"`
+	Percent   float64 `json:"percent,omitempty" minimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with macros"`
+	Name      string  `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
+	Macros    *Macros `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate" default:"manual" doc:"With macros: typed by a person or estimated by an AI"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"With source estimate: how sure the estimate is, in percent"`
@@ -88,12 +89,13 @@ type NewEntry struct {
 
 // EntryChange corrects a diary entry. What is missing stays as it was.
 type EntryChange struct {
-	Date   string  `json:"date,omitempty" format:"date"`
-	Person string  `json:"person,omitempty" enum:"me,wife"`
-	Meal   string  `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
-	Name   string  `json:"name,omitempty" maxLength:"120"`
-	Amount *string `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
-	Macros *Macros `json:"macros,omitempty" doc:"What was eaten, not per 100 g. The source becomes manual"`
+	Date   string   `json:"date,omitempty" format:"date"`
+	Person string   `json:"person,omitempty" enum:"me,wife"`
+	Meal   string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
+	Name   string   `json:"name,omitempty" maxLength:"120"`
+	Amount *string  `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
+	Times  *float64 `json:"times,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and what the fridge has lost, and keeps the source. Not together with macros"`
+	Macros *Macros  `json:"macros,omitempty" doc:"Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual"`
 }
 
 // DayTotal sums up what one person ate on one day.

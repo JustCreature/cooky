@@ -118,16 +118,41 @@ func (d *ProductDraft) Bought(amount *float64) {
 	d.Measure(sum)
 }
 
-// Use takes away what went into a dish. Without a quantity there is nothing to calculate, and people decide about the level.
-func (d *ProductDraft) Use(grams float64) {
+// Use takes away what went into a dish or was eaten, and returns how many grams of that were there. Without a quantity there
+// is nothing to calculate, and people decide about the level.
+func (d *ProductDraft) Use(grams float64) (taken float64) {
+	amount, ok := d.InUnit(grams, "g")
+	if d.Quantity == nil || !ok || amount <= 0 {
+		return 0
+	}
+	before := *d.Quantity
+	d.TakeBack(amount)
+	if d.StockStatus == StockHave && d.scarce() {
+		d.StockStatus = StockLow
+	}
+	taken, _ = d.Grams(before-*d.Quantity, d.DefaultUnit)
+	return taken
+}
+
+// GiveBack undoes Use, also the level that follows from the quantity.
+func (d *ProductDraft) GiveBack(grams float64) {
 	amount, ok := d.InUnit(grams, "g")
 	if d.Quantity == nil || !ok || amount <= 0 {
 		return
 	}
-	d.TakeBack(amount)
-	if d.StockStatus == StockHave && d.Package != nil && *d.Quantity <= *d.Package*lowShare {
+	was := d.scarce()
+	d.Measure(*d.Quantity + amount)
+	switch {
+	case d.scarce():
 		d.StockStatus = StockLow
+	case was:
+		d.StockStatus = StockHave
 	}
+}
+
+// scarce reports whether only a small part of a package is left.
+func (d *ProductDraft) scarce() bool {
+	return d.Quantity != nil && d.Package != nil && *d.Quantity <= *d.Package*lowShare
 }
 
 // TakeBack takes away an amount in the default unit, but never more than there is.

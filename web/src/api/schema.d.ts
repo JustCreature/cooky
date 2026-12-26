@@ -204,7 +204,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Typical nutrition values for food without a label */
+        /** Typical nutrition values per 100 g of a single product without a label, such as carrots. Not for a meal */
         post: operations["estimate-nutrition"];
         delete?: never;
         options?: never;
@@ -432,7 +432,7 @@ export interface paths {
         /** Everything the household ate on a day */
         get: operations["get-diary"];
         put?: never;
-        /** Log a product, a part of a recipe, or anything else by hand */
+        /** Log a product, which also takes it out of the fridge, a part of a recipe, or anything else by hand. Returns the entry with its calories */
         post: operations["log-food"];
         delete?: never;
         options?: never;
@@ -450,11 +450,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a diary entry */
+        /** Remove a diary entry, and put back what it took out of the fridge */
         delete: operations["delete-diary-entry"];
         options?: never;
         head?: never;
-        /** Correct a diary entry: its calories and nutrients, name, portion, meal, person or day */
+        /** Correct a diary entry: its portion, calories and nutrients, name, meal, person or day */
         patch: operations["correct-diary-entry"];
         trace?: never;
     };
@@ -1227,13 +1227,18 @@ export interface components {
             amount?: string;
             /** Format: date */
             date?: string;
-            /** @description What was eaten, not per 100 g. The source becomes manual */
+            /** @description Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual */
             macros?: components["schemas"]["Macros"];
             /** @enum {string} */
             meal?: "breakfast" | "lunch" | "dinner" | "snack";
             name?: string;
             /** @enum {string} */
             person?: "me" | "wife";
+            /**
+             * Format: double
+             * @description For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and what the fridge has lost, and keeps the source. Not together with macros
+             */
+            times?: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1463,20 +1468,23 @@ export interface components {
             confidence?: number;
             /** Format: date */
             date: string;
-            /** @description With name */
+            /** @description With name. Together with percent, these are the values of the whole dish, and the app calculates the part */
             macros?: components["schemas"]["Macros"];
             /** @enum {string} */
             meal: "breakfast" | "lunch" | "dinner" | "snack";
-            /** @description For food that is neither a product nor a recipe */
+            /** @description For food that is neither a product nor a recipe. Short and without its parts, such as Döner */
             name?: string;
             /**
              * Format: double
-             * @description With recipe_id: the eaten part of the whole dish
+             * @description The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with macros
              */
             percent?: number;
             /** @enum {string} */
             person: "me" | "wife";
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Something from the fridge. The amount goes out of the fridge, too
+             */
             product_id?: number;
             /** Format: int64 */
             recipe_id?: number;
@@ -3266,12 +3274,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MacroEntry"];
+                };
             };
             /** @description Not Found */
             404: {

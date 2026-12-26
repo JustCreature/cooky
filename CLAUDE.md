@@ -25,6 +25,10 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - The fridge has `have / low / out` for every product, and a quantity (`default_unit`: g, ml or pcs) when it is known. The owner added that
   later; the PRD has only the levels. A known quantity decides, `NULL` means that nobody knows, and it is better to say so than to guess.
   Level and quantity change only through the methods in `domain/quantity.go`, which keep them in agreement.
+- Food leaves the fridge in two places: `Cooking.Finish` and logging a product in the diary. A diary entry remembers how much it took
+  (`taken_grams`), so removing it or changing its portion (`times`) puts that back. Parts of a dish take nothing, cooking already did.
+- Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
+  Dividing them itself, Gemini gave both people the calories of a whole döner.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the household and goods of its country.

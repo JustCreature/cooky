@@ -197,8 +197,10 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 			return err
 		}
 	}
-	if err := insertEntries(ctx, tx, eaten); err != nil {
-		return err
+	for _, e := range eaten {
+		if _, err := insertEntry(ctx, tx, e); err != nil {
+			return err
+		}
 	}
 	if s.Status == domain.SessionCompleted {
 		if _, err := tx.ExecContext(ctx, "UPDATE recipes SET is_cooked = 1, last_actual_sec = ? WHERE id = ?",
