@@ -134,7 +134,7 @@ func (s *Assistant) recipeRules(ctx context.Context) (string, error) {
 	}
 	var known strings.Builder
 	for _, p := range products {
-		fmt.Fprintf(&known, "%d: %s (%s)\n", p.ID, p.Name, p.StockStatus)
+		fmt.Fprintf(&known, "%d: %s (%s)\n", p.ID, p.Name, p.Level())
 	}
 	return s.settings.household() + fmt.Sprintf(recipeRules, language, naming, known.String()), nil
 }

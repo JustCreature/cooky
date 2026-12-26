@@ -169,7 +169,7 @@ func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer, now time.Time) e
 
 // Finish closes the active session. The callback sets its final status and timers and returns who ate what.
 // Reading and writing happen in one transaction, so a timer or product changed on another screen is not lost.
-// A completed session also marks its recipe as cooked.
+// A completed session also marks its recipe as cooked, and takes what was used out of the fridge.
 func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) ([]domain.MacroEntry, error)) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -207,6 +207,14 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		}
 		if err := unplan(ctx, tx, s.RecipeID); err != nil {
 			return err
+		}
+		for _, u := range s.Used {
+			if u.ProductID == nil { // deleted since then
+				continue
+			}
+			if err := changeStock(ctx, tx, *u.ProductID, func(d *domain.ProductDraft) { d.Use(u.Grams) }); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

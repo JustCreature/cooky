@@ -125,7 +125,7 @@ func TestBoughtAgainEveryWeek(t *testing.T) {
 	milk := k.addProduct(t, product("Frische Vollmilch (Weihenstephan)", "low"))
 	k.remote.gemini.when("Classify a message", shoppingIntent)
 	// Gemini gets carried away and also wants to buy it.
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[%d],"bought_extra":[],"stock":[],"add":[
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":""}],"bought_extra":[],"stock":[],"add":[
 		{"name":"Frische Vollmilch (Weihenstephan)","quantity":"","category":"dairy"}]}`, milk.ID))
 	k.runJobs(t)
 	for week := 1; week <= 3; week++ {

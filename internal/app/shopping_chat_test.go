@@ -49,7 +49,7 @@ func TestRunningOutAndUnplannedShopping(t *testing.T) {
 	milk := k.addProduct(t, product("Milk", "have"))
 	rice := k.addProduct(t, product("Rice", "low"))
 	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[%d],
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":""}],
 		"bought_extra":[{"name":"Basil","quantity":"","category":"produce"}],
 		"add":[{"name":"Milk","quantity":"2 l","category":"dairy"}],"stock":[{"id":%d,"level":"out"}]}`, rice.ID, milk.ID))
 	k.runJobs(t)
@@ -74,7 +74,7 @@ func TestGeminiRepeatsItself(t *testing.T) {
 	basil := k.addProduct(t, product("Basil", "out"))
 	list := k.need(t, "Eggs", "Miso", "Lemon")
 	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[%d,%d],
+	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[{"id":%d,"quantity":""},{"id":%d,"quantity":""}],
 		"bought_extra":[{"name":"basil","quantity":"","category":"produce"},{"name":"Miso","quantity":"","category":"pantry"},
 			{"name":"Foil","quantity":"","category":"other"},{"name":"foil","quantity":"","category":"other"}],
 		"add":[],"stock":[{"id":%d,"level":"out"},{"id":%d,"level":"out"},{"id":%d,"level":"low"}]}`,

@@ -79,7 +79,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
-	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, service.NewMatcher(quick), hub)
+	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, service.NewMatcher(quick), hub, now)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
@@ -93,7 +93,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, settings, ctx.Done())
 	mediaRecipes := service.NewMediaRecipes(assistant, media, video)
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
-	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads, settings)
+	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads, settings, fridge)
 
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
 	operator := service.NewOperator(quick, local, macros, repo.NewChats(db), settings, cfg.Zone, now)

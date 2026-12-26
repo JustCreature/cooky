@@ -70,6 +70,16 @@ Buying, scanning or typing something again restocks the product that is already 
 entry. The fridge recognises a product by its barcode, its name, or with the help of Gemini, so "eggs" are the "Bio-Eier (Alnatura)" that
 you have. It remembers that name for the next time. A package with another barcode and another name, such as milk of another brand, is a product of its own.
 
+A product can also have a quantity, in grams, millilitres or pieces. Enter it in the product form ("500 g", "1.5 l", "6"), or tell the bot
+"300 g rice left". Without one, *Have / Low / Out* works as before.
+
+- **Cooking** takes away what you used when you finish the dish. Correct the amounts under *Used products* before that. At a quarter of
+  a package the product becomes *Low*, at zero *Out*. Abandoned dishes take nothing.
+- **Buying** adds what the shopping list or your message says ("2 l"), otherwise one package. The size of a package comes from the
+  barcode, from the photo, or from you. When it is not known, the quantity becomes unknown instead of wrong.
+- **Planning** a recipe puts only what is missing on the list: with 100 g at home, a recipe for 250 g asks for 150 g.
+- A photo or a scan within half an hour after checking something off belongs to the same purchase and does not count twice.
+
 ## Voice control
 
 Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",

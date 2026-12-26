@@ -44,7 +44,8 @@ type updateProductInput struct {
 type stockInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		StockStatus string `json:"stock_status" enum:"have,low,out"`
+		StockStatus string   `json:"stock_status,omitempty" enum:"have,low,out"`
+		Quantity    *float64 `json:"quantity,omitempty" minimum:"0" maximum:"1000000" doc:"How much is left, in the default_unit of the product"`
 	}
 }
 
@@ -87,7 +88,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 
 	register(api, huma.Operation{
 		OperationID: "create-product", Method: http.MethodPost, Path: "/api/fridge/products", Tags: tags,
-		Summary: "Add a product, or restock the one that already has this name", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
+		Summary: "Add a product, or restock the one that already has this name: the quantity, or one package, is added to it", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
 	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
 		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.origin())
 		return &productOutput{Body: product}, err
@@ -95,7 +96,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 
 	register(api, huma.Operation{
 		OperationID: "update-product", Method: http.MethodPut, Path: "/api/fridge/products/{id}", Tags: tags,
-		Summary: "Change the details of a product", DefaultStatus: http.StatusNoContent,
+		Summary: "Change the details of a product, also its quantity at home and the size of its package", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
 		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.origin(), in.Body.PackageName)
@@ -103,10 +104,10 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 
 	register(api, huma.Operation{
 		OperationID: "set-product-stock", Method: http.MethodPatch, Path: "/api/fridge/products/{id}/stock", Tags: tags,
-		Summary: "Set how much is left: have, low or out", DefaultStatus: http.StatusNoContent,
+		Summary: "Set how much is left: have, low or out, or the exact quantity in the default_unit of the product, or both", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *stockInput) (*struct{}, error) {
-		return nil, svc.SetStock(ctx, in.ID, in.Body.StockStatus)
+		return nil, svc.SetStock(ctx, in.ID, in.Body.StockStatus, in.Body.Quantity)
 	})
 
 	register(api, huma.Operation{

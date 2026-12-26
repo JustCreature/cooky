@@ -28,6 +28,8 @@ const (
   Otherwise estimate typical values for what you see, and "basis" is "estimate".
 - "default_unit" is "ml" for liquids, "pcs" for food that people count, such as eggs, and "g" otherwise.
 - "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".
+` + packageRule + `- "quantity" is how much of it was bought, in default_unit: what one package holds, times the packages on the photos. Two photos of
+  the same package count once. For loose food, count the pieces or estimate the weight. It is 0 when you cannot tell.
 ` + confidenceRule
 )
 
@@ -56,18 +58,20 @@ type grocery struct {
 // and in Open Food Facts. For the rest Gemini reads the nutrition table, or estimates when it sees none.
 func (s *Groceries) PutAway(ctx context.Context, photos [][]byte) (domain.Groceries, error) {
 	var done domain.Groceries
+	var found []grocery
 	for chunk := range slices.Chunk(photos, photosAtOnce) {
-		found, err := s.recognise(ctx, chunk)
-		if err != nil {
+		seen, err := s.recognise(ctx, chunk)
+		if err != nil { // nothing is stored yet, so sending the photos again does not count them twice
 			return done, err
 		}
-		if err := s.match(ctx, found); err != nil {
-			slog.WarnContext(ctx, "groceries were not compared with the fridge", "err", err) // names that are equal still match
-		}
-		for _, g := range found {
-			if err := s.store(ctx, g, &done); err != nil {
-				return done, err
-			}
+		found = append(found, seen...)
+	}
+	if err := s.match(ctx, found); err != nil {
+		slog.WarnContext(ctx, "groceries were not compared with the fridge", "err", err) // names that are equal still match
+	}
+	for _, g := range found {
+		if err := s.store(ctx, g, &done); err != nil {
+			return done, err
 		}
 	}
 	return done, nil
@@ -146,7 +150,8 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 	}
 	properties, required := productSchema()
 	properties["photo"], properties["alone"] = map[string]any{"type": "integer"}, map[string]any{"type": "boolean"}
-	schema := object(map[string]any{"products": list(object(properties, append(required, "photo", "alone")...))}, "products")
+	properties["quantity"] = map[string]any{"type": "number"}
+	schema := object(map[string]any{"products": list(object(properties, append(required, "photo", "alone", "quantity")...))}, "products")
 	language, err := s.scanner.settings.language(ctx)
 	if err != nil {
 		return nil, err
@@ -217,9 +222,18 @@ func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries
 		g.Draft.Image = s.picture(ctx, g)
 	}
 	g.Draft.StockStatus = domain.StockHave
+	if g.known != nil && slices.ContainsFunc(done.Products, func(p domain.Product) bool { return p.ID == g.known.ID }) {
+		g.Draft.Quantity = new(float64) // two photos of the same package, rather than two packages
+	}
+	if g.known == nil && g.Draft.Quantity == nil {
+		g.Draft.Quantity = g.Draft.Package
+	}
 	var product domain.Product
 	if g.known != nil {
-		product, err = s.fridge.restock(ctx, *g.known, g.Draft, g.Origin)
+		if product, err = s.fridge.beforePurchase(ctx, g.known.ID); err != nil {
+			return err
+		}
+		product, err = s.fridge.restock(ctx, product, g.Draft, g.Origin)
 	} else {
 		product, err = s.add(ctx, g)
 	}
@@ -239,7 +253,7 @@ func (s *Groceries) add(ctx context.Context, g grocery) (domain.Product, error) 
 	product, err := s.fridge.AddProduct(ctx, draft, g.Origin)
 	if errors.Is(err, domain.ErrInvalid) { // impossible values: keep the product, and somebody can enter the nutrition
 		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = 0, 0, 0, 0
-		draft.DefaultUnit, draft.GramsPerPiece = "g", nil
+		draft.DefaultUnit, draft.GramsPerPiece, draft.Quantity, draft.Package = "g", nil, nil, nil
 		return s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping})
 	}
 	return product, err

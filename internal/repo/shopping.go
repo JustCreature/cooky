@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -45,7 +46,7 @@ func insertShopping(ctx context.Context, q rowQuerier, i domain.ShoppingItem) (i
 }
 
 // Buy checks items off and restocks their products, all or nothing.
-func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
+func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -57,13 +58,19 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 			if err != nil {
 				return err
 			}
-			p.ProductID = &id
-		} else if _, err := tx.ExecContext(ctx, setStock, domain.StockHave, *p.ProductID); err != nil {
-			return fmt.Errorf("restock product: %w", err)
+			p.ProductID, p.Amount = &id, p.Product.Quantity
+		} else if !p.Counted {
+			if err := changeStock(ctx, tx, *p.ProductID, func(d *domain.ProductDraft) { d.Bought(p.Amount) }); err != nil {
+				return fmt.Errorf("restock product: %w", err)
+			}
 		}
-		for _, item := range p.ItemIDs {
+		for i, item := range p.ItemIDs {
+			if i > 0 {
+				p.Amount = nil // the first item stands for the whole purchase
+			}
 			var name string
-			err := tx.QueryRowContext(ctx, "UPDATE shopping_items SET is_bought = 1, product_id = ? WHERE id = ? RETURNING name", *p.ProductID, item).Scan(&name)
+			err := tx.QueryRowContext(ctx, "UPDATE shopping_items SET is_bought = 1, product_id = ?, added_quantity = ?, bought_at = ? WHERE id = ? RETURNING name",
+				*p.ProductID, p.Amount, now.UTC(), item).Scan(&name)
 			if errors.Is(err, sql.ErrNoRows) {
 				return domain.ErrNotFound
 			}
@@ -79,7 +86,26 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 	return tx.Commit()
 }
 
-// PutBack marks bought items as still needed, all or nothing.
+// Counted returns how much of a product the check marks since then have added, and only once: whoever asks replaces it by a
+// better number, for example the one on a photo of the same purchase.
+func (r *Shopping) Counted(ctx context.Context, productID int64, since time.Time) (float64, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const recent = " WHERE product_id = ? AND is_bought = 1 AND added_quantity IS NOT NULL AND bought_at >= ?"
+	var sum float64
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(added_quantity), 0) FROM shopping_items"+recent, productID, since.UTC()).Scan(&sum); err != nil {
+		return 0, fmt.Errorf("read what was counted: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE shopping_items SET added_quantity = NULL"+recent, productID, since.UTC()); err != nil {
+		return 0, fmt.Errorf("mark as counted: %w", err)
+	}
+	return sum, tx.Commit()
+}
+
+// PutBack marks bought items as still needed, all or nothing. What the check mark has added goes out of the fridge again.
 func (r *Shopping) PutBack(ctx context.Context, ids ...int64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -87,7 +113,21 @@ func (r *Shopping) PutBack(ctx context.Context, ids ...int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, id := range ids {
-		if err := mustAffect(tx.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 0 WHERE id = ?", id)); err != nil {
+		var product *int64
+		var added *float64
+		err := tx.QueryRowContext(ctx, "SELECT product_id, added_quantity FROM shopping_items WHERE id = ?", id).Scan(&product, &added)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read shopping item: %w", err)
+		}
+		if product != nil && added != nil {
+			if err := changeStock(ctx, tx, *product, func(d *domain.ProductDraft) { d.TakeBack(*added) }); err != nil {
+				return err
+			}
+		}
+		if err := mustAffect(tx.ExecContext(ctx, "UPDATE shopping_items SET is_bought = 0, added_quantity = NULL, bought_at = NULL WHERE id = ?", id)); err != nil {
 			return err
 		}
 	}
