@@ -73,8 +73,8 @@ secrets: ## Check tracked and staged files for keys
 
 check: lint test secrets ## Everything to run before a push (faster with: make -j4 check)
 
-backup: build ## Snapshot the database into data/backups
-	@$(LOAD_ENV); ./bin/cooky backup
+backup: build ## Snapshot the database and upload it to RCLONE_REMOTE
+	@./scripts/backup.sh
 
 serve-https: ## Publish the local server to your tailnet over HTTPS
 	@$(LOAD_ENV); port=$${ADDR##*:}; tailscale serve --bg "http://127.0.0.1:$${port:-8080}"

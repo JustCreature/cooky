@@ -83,8 +83,11 @@ Treat the address like a password; Google can reset it on the same page.
 
 ## Backups
 
-`make backup` writes a snapshot to `data/backups`. For daily copies to Google Drive, install and configure
-[rclone](https://rclone.org/drive/), set `RCLONE_REMOTE`, and schedule `scripts/backup.sh` (example inside).
+Kitchen Hub backs itself up every night at 03:30, on the Mac and on the Raspberry Pi. `make backup` does it now.
+It writes a snapshot of the database to `data/backups`, which keeps the newest 14.
+
+To copy the backups, photos and memories to Google Drive as well, install and configure [rclone](https://rclone.org/drive/)
+and set `RCLONE_REMOTE`. Nothing is ever deleted there.
 
 ## Development
 

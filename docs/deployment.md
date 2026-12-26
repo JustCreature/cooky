@@ -3,9 +3,9 @@
 ## On a Mac (now)
 
 ```bash
-make laptop-start    # installs a background service; run it again after an update
+make laptop-start    # installs a background service; run it again after an update or a change of .env
 make serve-https     # once: publishes it to your tailnet
-make laptop-stop     # stops and removes the service, keeps the data
+make laptop-stop     # stops and removes the service and the nightly backup, keeps the data
 ```
 
 launchd starts the app when you log in and restarts it after a crash. The log is in `data/service.log`.
@@ -14,7 +14,14 @@ The Mac stays awake while it is plugged in and **the lid is open**. With a close
 The service uses `ADDR` from `.env` (port 8080 by default) and `./data`. For development next to it, run
 `ADDR=127.0.0.1:8081 DATA_DIR=./data-dev ./bin/cooky`.
 
-Reels need `yt-dlp`: `brew install yt-dlp`. Instagram changes often, so upgrade it when downloads start to fail.
+Every night at 03:30 a second job makes a [backup](../README.md#backups); its log is `data/backup.log`. A Mac that sleeps at that time
+makes it after waking up. If a backup fails, the Mac shows a notification. To try it now, run `make backup`, or the job itself:
+`launchctl kickstart gui/$(id -u)/com.justcreature.cooky.backup`.
+
+Reels need `yt-dlp`. With Apple silicon: `brew install yt-dlp`. Homebrew has nothing ready-made for Intel Macs and would build for
+hours; there, use the official file:
+`curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp`.
+Instagram changes often, so upgrade it when downloads start to fail (`brew upgrade yt-dlp` or `yt-dlp -U`).
 
 ## On a Raspberry Pi (later)
 
