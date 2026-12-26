@@ -491,7 +491,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let Gemini watch a video and write its recipe */
+        /**
+         * Let Gemini watch a video and write its recipe, in the background
+         * @description Returns at once. In the list of videos, recipe says whether it is still being written, and recipe_id where it is.
+         */
         post: operations["turn-media-into-recipe"];
         delete?: never;
         options?: never;
@@ -1339,6 +1342,18 @@ export interface components {
             id: number;
             /** @enum {string} */
             platform: "youtube" | "instagram";
+            /**
+             * @description Queued while Gemini watches the video
+             * @enum {string}
+             */
+            recipe: "none" | "queued" | "failed";
+            /** @description Why the last recipe failed */
+            recipe_error?: string;
+            /**
+             * Format: int64
+             * @description The recipe that was written from this video
+             */
+            recipe_id?: number;
             sender: string;
             /** @description Name of an uploaded picture */
             thumbnail?: string;
@@ -3282,14 +3297,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Created */
-            201: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["Recipe"];
-                };
+                content?: never;
             };
             /** @description Not Found */
             404: {
@@ -3320,15 +3333,6 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -25,7 +25,7 @@ type addMediaInput struct {
 	}
 }
 
-func registerMedia(api huma.API, svc *service.Media, assistant *service.Assistant) {
+func registerMedia(api huma.API, svc *service.Media, recipes *service.MediaRecipes) {
 	tags := []string{"Media"}
 
 	register(api, huma.Operation{
@@ -62,11 +62,11 @@ func registerMedia(api huma.API, svc *service.Media, assistant *service.Assistan
 
 	register(api, huma.Operation{
 		OperationID: "turn-media-into-recipe", Method: http.MethodPost, Path: "/api/media/{id}/recipe", Tags: tags,
-		Summary: "Let Gemini watch a video and write its recipe", DefaultStatus: http.StatusCreated,
-		Errors: []int{http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable},
-	}, func(ctx context.Context, in *idInput) (*recipeOutput, error) {
-		recipe, err := assistant.RecipeFromMedia(ctx, in.ID)
-		return &recipeOutput{Body: recipe}, err
+		Summary: "Let Gemini watch a video and write its recipe, in the background", DefaultStatus: http.StatusAccepted,
+		Description: "Returns at once. In the list of videos, recipe says whether it is still being written, and recipe_id where it is.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
+		return nil, recipes.Start(ctx, in.ID)
 	})
 
 	register(api, huma.Operation{

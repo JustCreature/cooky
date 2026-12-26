@@ -48,7 +48,7 @@ test("plays a downloaded reel with the big buttons", async ({ page }) => {
 
 const reel = {
   id: 1, platform: "instagram", url: "https://www.instagram.com/reel/Cx1/", title: "Instagram reel", caption: "Tonight?",
-  has_video: false, download: "queued", sender: "Alex", created_at: "2026-12-25T17:42:00Z",
+  has_video: false, download: "queued", recipe: "none", sender: "Alex", created_at: "2026-12-25T17:42:00Z",
 };
 
 test("offers the recipe only after the download", async ({ page }) => {
@@ -56,6 +56,28 @@ test("offers the recipe only after the download", async ({ page }) => {
   await page.goto("/#media/1");
   await expect(page.getByText("Downloading the reel…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Turn into recipe" })).toBeDisabled();
+});
+
+test("shows a recipe in progress after a reload, and why one failed", async ({ page }) => {
+  let state: object = { recipe: "queued" };
+  await page.route("**/api/media", (route) => route.fulfill({ json: [{ ...reel, has_video: true, download: "none", ...state }] }));
+  await page.goto("/#media/1");
+  const button = page.getByRole("button", { name: "Turn into recipe" });
+  await expect(page.getByLabel("Recipe progress")).toContainText("You can leave or reload this page");
+  await expect(button).toBeDisabled();
+  await page.reload();
+  await expect(button).toBeDisabled();
+  await expect(button).toContainText("Writing the recipe…");
+
+  state = { recipe: "failed", recipe_error: "Gemini is overloaded" };
+  await page.reload();
+  await expect(page.getByLabel("Recipe problem")).toContainText("No recipe: Gemini is overloaded");
+  await expect(button).toBeEnabled();
+
+  state = { recipe: "none", recipe_id: 7 };
+  await page.reload();
+  await page.getByRole("button", { name: "Open recipe" }).click();
+  await expect(page).toHaveURL(/#cook\/7$/);
 });
 
 test("skips forward before the video has loaded", async ({ page }) => {

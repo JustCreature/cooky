@@ -62,6 +62,7 @@ type Bot struct {
 	stores    *service.Stores
 	groceries *service.Groceries
 	operator  *service.Operator
+	videos    *service.MediaRecipes
 	now       func() time.Time
 
 	mu        sync.Mutex
@@ -69,10 +70,10 @@ type Bot struct {
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, now func() time.Time) *Bot {
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, videos *service.MediaRecipes, now func() time.Time) *Bot {
 	return &Bot{
 		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
-		memories: memories, stores: stores, groceries: groceries, operator: operator, now: now, purchases: map[int64]purchase{},
+		memories: memories, stores: stores, groceries: groceries, operator: operator, videos: videos, now: now, purchases: map[int64]purchase{},
 	}
 }
 
@@ -283,7 +284,7 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
 		if drop.Download != domain.DownloadNone {
 			return drop.Title + " is on the Media tab. Turn it into a recipe there when it has been downloaded.", nil
 		}
-		write = func() (domain.Recipe, error) { return b.assistant.RecipeFromMedia(ctx, drop.ID) }
+		write = func() (domain.Recipe, error) { return b.videos.Write(ctx, drop.ID) }
 	}
 	b.send(ctx, m.Chat.ID, "Writing the recipe, this can take a minute…")
 	t.done() // nobody has to wait for it

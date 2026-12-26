@@ -655,6 +655,20 @@ components:
             - youtube
             - instagram
           type: string
+        recipe:
+          description: Queued while Gemini watches the video
+          enum:
+            - none
+            - queued
+            - failed
+          type: string
+        recipe_error:
+          description: Why the last recipe failed
+          type: string
+        recipe_id:
+          description: The recipe that was written from this video
+          format: int64
+          type: integer
         sender:
           type: string
         thumbnail:
@@ -674,6 +688,7 @@ components:
         - title
         - has_video
         - download
+        - recipe
         - sender
         - created_at
       type: object
@@ -2837,6 +2852,7 @@ paths:
         - Media
   /api/media/{id}/recipe:
     post:
+      description: Returns at once. In the list of videos, recipe says whether it is still being written, and recipe_id where it is.
       operationId: turn-media-into-recipe
       parameters:
         - in: path
@@ -2846,12 +2862,8 @@ paths:
             format: int64
             type: integer
       responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Recipe"
-          description: Created
+        "202":
+          description: Accepted
         "404":
           content:
             application/problem+json:
@@ -2876,13 +2888,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-        "503":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Service Unavailable
-      summary: Let Gemini watch a video and write its recipe
+      summary: Let Gemini watch a video and write its recipe, in the background
       tags:
         - Media
   /api/media/{id}/retry:

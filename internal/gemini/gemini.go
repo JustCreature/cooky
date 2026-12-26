@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"google.golang.org/genai"
@@ -22,6 +23,9 @@ type Client struct {
 	api     *genai.Client
 	models  []string
 	timeout time.Duration
+
+	mu      sync.Mutex
+	resting map[string]time.Time // models that did not answer in time, and until when they are asked last
 }
 
 // New returns a client that tries the models in order and gives each one the timeout.
@@ -36,7 +40,7 @@ func New(ctx context.Context, key, baseURL string, models []string, timeout time
 	if err != nil {
 		return nil, fmt.Errorf("create gemini client: %w", err)
 	}
-	return &Client{api: api, models: models, timeout: timeout}, nil
+	return &Client{api: api, models: models, timeout: timeout, resting: map[string]time.Time{}}, nil
 }
 
 // MaxAttachment is the size in bytes that fits into a request: 20 MB, minus the growth from base64.
@@ -119,7 +123,7 @@ func (c *Client) generate(ctx context.Context, contents []*genai.Content, cfg *g
 		ready time.Time
 	}
 	var busy []later // models that are worth a second try
-	for _, model := range c.models {
+	for _, model := range c.awake() {
 		text, delay, err := c.ask(ctx, model, contents, cfg)
 		if err == nil || !worthRetrying(err) || ctx.Err() != nil {
 			return text, cmp.Or(ctx.Err(), err)
@@ -151,6 +155,9 @@ func (c *Client) ask(ctx context.Context, model string, contents []*genai.Conten
 		return text, 0, err
 	}
 	slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
+	if tooSlow(err) {
+		c.rest(model)
+	}
 	return "", retryDelay(err), err
 }
 
@@ -172,6 +179,38 @@ func (c *Client) try(ctx context.Context, model string, contents []*genai.Conten
 }
 
 var errEmpty = errors.New("empty answer")
+
+// restTime is how long a model that did not answer in time is asked last. Some models hang for hours.
+const restTime = 10 * time.Minute
+
+// awake returns the models in their order, but those that did not answer lately at the end.
+func (c *Client) awake() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	models := slices.Clone(c.models)
+	slices.SortStableFunc(models, func(a, b string) int {
+		return cmp.Compare(c.restsNow(a), c.restsNow(b))
+	})
+	return models
+}
+
+func (c *Client) restsNow(model string) int {
+	if time.Now().Before(c.resting[model]) {
+		return 1
+	}
+	return 0
+}
+
+func (c *Client) rest(model string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.resting[model] = time.Now().Add(restTime)
+}
+
+func tooSlow(err error) bool {
+	var api genai.APIError
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &api) && api.Code == 504
+}
 
 // longestWait is how long it is better to wait than to give up.
 const longestWait = 25 * time.Second

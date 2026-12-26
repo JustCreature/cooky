@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
@@ -8,6 +8,7 @@ import { color } from "../../theme";
 import { Button, Card, Field, Note } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
 import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import { DropList } from "./DropList";
 import { ReelPlayer } from "./ReelPlayer";
 
@@ -108,34 +109,47 @@ function Player({ drop }: { drop: Drop }) {
 }
 
 function Actions({ drop }: { drop: Drop }) {
-  const [busy, setBusy] = useState(false);
   const params = { path: { id: drop.id } };
-  const { url } = drop;
-  const cook = () => {
-    setBusy(true);
-    change("recipes", api.POST("/api/media/{id}/recipe", { params }))
-      .then((recipe) => open("cook", recipe.id))
-      .catch(showError)
-      .finally(() => setBusy(false));
-  };
+  const { url, recipe_id: recipeId } = drop;
+  const writing = drop.recipe === "queued"; // the server knows it, so it is still true after a reload
+  const [started, start] = useBusy();
+  const [before, setBefore] = useState<{ recipeId?: number }>(); // set after a tap: open the next recipe that appears
+  useEffect(() => {
+    if (before && recipeId !== undefined && recipeId !== before.recipeId) open("cook", recipeId);
+  }, [before, recipeId]);
+  const cook = () =>
+    start(async () => {
+      setBefore({ recipeId });
+      await change("media", api.POST("/api/media/{id}/recipe", { params }));
+    });
   const remove = () => {
     if (!window.confirm(`Delete ${drop.title}?`)) return;
     change("media", api.DELETE("/api/media/{id}", { params }))
       .then(() => open("media"))
       .catch(showError);
   };
+  const again = recipeId !== undefined || drop.recipe === "failed";
   return (
     <>
       <View style={styles.actions}>
-        <Button label={busy ? "Watching…" : "Turn into recipe"} name="Turn into recipe" icon="sparkles" kind="primary" disabled={busy || drop.download === "queued"} onPress={cook} />
+        {recipeId !== undefined && !writing && <Button label="Open recipe" icon="cook" kind="primary" onPress={() => open("cook", recipeId)} />}
+        <Button
+          label={writing ? "Writing the recipe…" : again ? "Write recipe again" : "Turn into recipe"}
+          name="Turn into recipe"
+          icon="sparkles"
+          kind={recipeId !== undefined && !writing ? "plain" : "primary"}
+          disabled={started || writing || drop.download === "queued"}
+          onPress={cook}
+        />
         {url && <Button label="Open original" onPress={() => window.open(url, "_blank", "noopener")} />}
         <Button label="Delete" name="Delete video" kind="danger" onPress={remove} />
       </View>
-      {busy && (
+      {writing && (
         <Text role="status" aria-label="Recipe progress" style={styles.caption}>
-          Gemini is watching the video. This can take a few minutes; the recipe will appear in the list even if you leave.
+          Gemini is watching the video. This can take a few minutes. You can leave or reload this page; the recipe will appear here and in the list.
         </Text>
       )}
+      {drop.recipe === "failed" && <Text role="status" aria-label="Recipe problem" style={styles.problem}>{`No recipe: ${drop.recipe_error}`}</Text>}
     </>
   );
 }
@@ -151,5 +165,6 @@ const styles = StyleSheet.create({
   side: { width: 340 },
   video: { color: color.text, fontSize: 18, fontWeight: "700" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  problem: { color: color.red, fontSize: 15, lineHeight: 22 },
   caption: { color: color.muted, fontSize: 15, lineHeight: 22 },
 });

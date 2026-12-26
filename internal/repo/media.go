@@ -10,7 +10,7 @@ import (
 )
 
 const mediaColumns = `id, platform, url, coalesce(title, ''), coalesce(caption, ''), coalesce(local_video_path, ''),
-	coalesce(thumbnail_path, ''), download, sender, created_at`
+	coalesce(thumbnail_path, ''), download, sender, created_at, recipe, recipe_error, recipe_id`
 
 // Media stores the videos that were sent to the kitchen.
 type Media struct{ db *sql.DB }
@@ -19,7 +19,10 @@ type Media struct{ db *sql.DB }
 func NewMedia(db *sql.DB) *Media { return &Media{db: db} }
 
 func mediaFields(m *domain.MediaDrop) []any {
-	return []any{&m.ID, &m.Platform, &m.URL, &m.Title, &m.Caption, &m.Video, &m.Thumbnail, &m.Download, &m.Sender, &m.CreatedAt}
+	return []any{
+		&m.ID, &m.Platform, &m.URL, &m.Title, &m.Caption, &m.Video, &m.Thumbnail, &m.Download, &m.Sender, &m.CreatedAt,
+		&m.Recipe, &m.RecipeError, &m.RecipeID,
+	}
 }
 
 // List returns all drops, newest first.
@@ -30,6 +33,32 @@ func (r *Media) List(ctx context.Context) ([]domain.MediaDrop, error) {
 // Queued returns the reels that wait for their download, oldest first.
 func (r *Media) Queued(ctx context.Context) ([]domain.MediaDrop, error) {
 	return r.list(ctx, "WHERE download = 'queued' ORDER BY id")
+}
+
+// QueuedRecipes returns the ids of the videos that wait for their recipe, oldest first.
+func (r *Media) QueuedRecipes(ctx context.Context) ([]int64, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (int64, error) {
+		var id int64
+		return id, rows.Scan(&id)
+	}, "SELECT id FROM media_drops WHERE recipe = 'queued' ORDER BY id")
+}
+
+// ErrRecipeQueued means that the recipe of a video is already being written.
+var ErrRecipeQueued = fmt.Errorf("%w: the recipe is already being written", domain.ErrConflict)
+
+// QueueRecipe puts a video into the queue, unless it is already there.
+func (r *Media) QueueRecipe(ctx context.Context, id int64) error {
+	err := mustAffect(r.db.ExecContext(ctx, "UPDATE media_drops SET recipe = 'queued', recipe_error = '' WHERE id = ? AND recipe <> 'queued'", id))
+	if errors.Is(err, domain.ErrNotFound) {
+		return ErrRecipeQueued
+	}
+	return err
+}
+
+// FinishRecipe saves how writing the recipe went.
+func (r *Media) FinishRecipe(ctx context.Context, m domain.MediaDrop) error {
+	return mustAffect(r.db.ExecContext(ctx, "UPDATE media_drops SET recipe = ?, recipe_error = ?, recipe_id = ? WHERE id = ?",
+		m.Recipe, m.RecipeError, m.RecipeID, m.ID))
 }
 
 func (r *Media) list(ctx context.Context, rest string) ([]domain.MediaDrop, error) {
