@@ -174,8 +174,8 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 			}
 		}
 	}
+	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), cmp.Or(noted, reply)) // first, because the next message can follow at once
 	b.send(ctx, t.message.Chat.ID, reply)
-	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), cmp.Or(noted, reply))
 }
 
 func (b *Bot) send(ctx context.Context, chatID int64, text string) {
