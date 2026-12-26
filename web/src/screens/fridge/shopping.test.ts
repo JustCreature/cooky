@@ -23,6 +23,15 @@ test("joins what is the same thing to buy", () => {
   ]);
 });
 
+test("joins a name without a product with the product of the same name", () => {
+  const ids = (...items: Item[]) => join(items).map((need) => need.ids.join());
+  const [typed, linked, other] = [item(1, "eggs"), item(2, "Eggs", { ...ramen, product_id: 5 }), item(3, "Bio-Eier", { ...pasta, product_id: 5 })];
+  expect(ids(typed, linked, other)).toEqual(["1,2,3"]);
+  expect(ids(linked, other, typed)).toEqual(["2,3,1"]);
+  expect(ids(linked, item(4, "Eggs", { product_id: 6 }))).toEqual(["2", "4"]); // two products can have the same name
+  expect(ids(linked, item(4, "Eggs", { is_bought: true }))).toEqual(["2", "4"]);
+});
+
 test("offers the recipes that need something", () => {
   expect(recipesOf(list).map(({ title }) => title)).toEqual(["Carbonara", "Ramen", "Other"]);
   expect(recipesOf([item(1, "Foil")])).toEqual([]); // nothing to choose from

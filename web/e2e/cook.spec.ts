@@ -101,6 +101,23 @@ test("plans recipes, filters what they need, and takes them off again", async ({
   await expect(page.getByRole("checkbox", { name: "Ramen noodles" })).toBeVisible();
 });
 
+test("forgets the filter when a recipe needs nothing any more", async ({ page, request }) => {
+  const id = await addRecipe(request, "Miso Ramen", [["Ramen noodles", 200, "g"]]);
+  await request.patch(`/api/recipes/${id}`, { data: { is_planned: true } });
+  await request.post("/api/shopping", { data: { name: "Foil" } });
+  await page.goto("/#fridge");
+  await page.getByRole("group", { name: "Only for" }).getByRole("checkbox", { name: "Miso Ramen" }).click();
+  const foil = page.getByRole("checkbox", { name: "Foil" });
+  await expect(foil).toBeHidden();
+  const noodles = page.getByRole("checkbox", { name: "Ramen noodles" });
+  await noodles.click();
+  await expect(noodles).toBeChecked();
+  await expect(foil).toBeVisible();
+  await noodles.click(); // not in the store after all
+  await expect(noodles).not.toBeChecked();
+  await expect(foil).toBeVisible();
+});
+
 test("a second dish cannot replace the one on the stove", async ({ page, request }) => {
   const first = await addRecipe(request, "Miso Ramen");
   const second = await addRecipe(request, "Tofu Bowl");

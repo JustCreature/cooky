@@ -63,6 +63,13 @@ type updateShoppingInput struct {
 	}
 }
 
+type updateShoppingItemsInput struct {
+	Body struct {
+		IDs      []int64 `json:"ids" minItems:"1" maxItems:"200"`
+		IsBought bool    `json:"is_bought"`
+	}
+}
+
 func registerFridge(api huma.API, svc *service.Fridge) {
 	tags := []string{"Fridge"}
 
@@ -135,6 +142,17 @@ func registerShopping(api huma.API, svc *service.Fridge) {
 			return nil, svc.Buy(ctx, in.ID)
 		}
 		return nil, svc.PutBack(ctx, in.ID)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "update-shopping-items", Method: http.MethodPatch, Path: "/api/shopping", Tags: tags,
+		Summary: "Check several items off at once (this restocks the fridge) or put them back", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *updateShoppingItemsInput) (*struct{}, error) {
+		if in.Body.IsBought {
+			return nil, svc.Buy(ctx, in.Body.IDs...)
+		}
+		return nil, svc.PutBack(ctx, in.Body.IDs...)
 	})
 
 	register(api, huma.Operation{

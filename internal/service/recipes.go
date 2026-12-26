@@ -112,6 +112,22 @@ func (s *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (domain.Reci
 	return s.Get(ctx, id)
 }
 
+// Update changes what people decide about a recipe. What is nil stays as it is.
+func (s *Recipes) Update(ctx context.Context, id int64, favorite, planned *bool) error {
+	if _, err := s.repo.Get(ctx, id); err != nil {
+		return err
+	}
+	if planned != nil { // first, because only this can fail
+		if err := s.SetPlanned(ctx, id, *planned); err != nil {
+			return err
+		}
+	}
+	if favorite != nil {
+		return s.SetFavorite(ctx, id, *favorite)
+	}
+	return nil
+}
+
 // SetPlanned puts the ingredients that are not at home on the shopping list, or takes them off again.
 func (s *Recipes) SetPlanned(ctx context.Context, id int64, planned bool) error {
 	recipe, err := s.repo.Get(ctx, id)
@@ -142,11 +158,15 @@ func (s *Recipes) Missing(ctx context.Context, recipe domain.Recipe) ([]domain.S
 	}
 	var missing []domain.ShoppingItem
 	for _, i := range recipe.Ingredients {
-		if p := ingredientProduct(products, i); p == nil || p.StockStatus != domain.StockHave {
-			missing = append(missing, domain.ShoppingItem{
-				ProductID: i.ProductID, Name: i.Name, Quantity: i.Quantity(), StoreCategory: i.StoreCategory,
-			})
+		p := ingredientProduct(products, i)
+		if p != nil && p.StockStatus == domain.StockHave {
+			continue
 		}
+		need := domain.ShoppingItem{Name: i.Name, Quantity: i.Quantity(), StoreCategory: i.StoreCategory}
+		if p != nil { // the ingredient itself can still name a product that was deleted a moment ago
+			need.ProductID = &p.ID
+		}
+		missing = append(missing, need)
 	}
 	return missing, nil
 }

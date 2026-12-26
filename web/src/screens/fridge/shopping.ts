@@ -30,19 +30,28 @@ export function neededFor(items: Item[], chosen: number[]): Item[] {
   return chosen.length === 0 ? items : items.filter((item) => chosen.includes(item.recipe_id ?? noRecipe));
 }
 
-/** Joins items for the same thing, and keeps the order of the list. */
+/**
+ * Joins items for the same thing, and keeps the order of the list. The same thing is the same product, or the same name
+ * as long as one of them has no product yet: someone adds "Eggs" that a recipe already knows as "Bio-Eier (Alnatura)".
+ */
 export function join(items: Item[]): Need[] {
-  const needs = new Map<string, Need>();
+  const needs: (Need & { product?: number; names: Set<string> })[] = [];
   for (const item of items) {
-    const key = `${item.is_bought} ${item.product_id ?? item.name.trim().toLowerCase()}`;
+    const name = item.name.trim().toLowerCase();
+    const same = needs.find((need) =>
+      need.isBought !== item.is_bought ? false
+      : need.product !== undefined && item.product_id !== undefined ? need.product === item.product_id
+      : need.names.has(name),
+    );
     const detail = [item.quantity, item.recipe_title && `for ${item.recipe_title}`].filter(Boolean).join(" ");
-    const need = needs.get(key);
-    if (need) {
-      need.ids.push(item.id);
-      need.detail = [need.detail, detail].filter(Boolean).join(" · ");
+    if (same) {
+      same.ids.push(item.id);
+      same.names.add(name);
+      same.product ??= item.product_id;
+      same.detail = [same.detail, detail].filter(Boolean).join(" · ");
     } else {
-      needs.set(key, { key, name: item.name, detail, isBought: item.is_bought, ids: [item.id] });
+      needs.push({ key: `${item.is_bought} ${item.id}`, name: item.name, detail, isBought: item.is_bought, ids: [item.id], product: item.product_id, names: new Set([name]) });
     }
   }
-  return [...needs.values()];
+  return needs;
 }

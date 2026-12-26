@@ -150,3 +150,54 @@ func TestARecipeKnowsWhatWasBoughtForItUnderAnotherName(t *testing.T) {
 		t.Errorf("shopping list = %q, but the eggs are at home", got)
 	}
 }
+
+func TestSeveralItemsAreCheckedOffAtOnce(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, product("Eggs", "out"))
+	k.plan(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", carbonara), true) // its eggs know the product
+	renamed := product("Bio-Eier (Alnatura)", "out")
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", eggs.ID), renamed)
+	k.need(t, "Eggs") // typed by somebody, and nothing in the fridge has that name now
+	var ids []int64
+	for _, i := range k.shopping(t) {
+		if i.Name == "Eggs" {
+			ids = append(ids, i.ID)
+		}
+	}
+	change := func(bought bool, ids ...int64) int {
+		code, _ := k.send(t, http.MethodPatch, "/api/shopping", map[string]any{"ids": ids, "is_bought": bought})
+		return code
+	}
+	if code := change(true, append(ids, 99)...); code != 404 {
+		t.Errorf("with an unknown item = %d, want 404", code)
+	}
+	if got := k.needs(t); strings.Contains(got, "✓") {
+		t.Errorf("list = %q, want nothing bought after the error", got)
+	}
+	if code := change(true, ids...); code != 204 {
+		t.Errorf("code = %d", code)
+	}
+	if got := k.needs(t); got != "Eggs 3 pcs (Carbonara) ✓, Eggs ✓, Spaghetti 250 g (Carbonara)" {
+		t.Errorf("list = %q", got)
+	}
+	if got := k.stock(t); got != "Bio-Eier (Alnatura) have" {
+		t.Errorf("fridge = %q, want no second product", got)
+	}
+	if code := change(false, ids...); code != 204 || strings.Contains(k.needs(t), "✓") {
+		t.Errorf("put back = %d, %s", code, k.needs(t))
+	}
+}
+
+func TestChangesOfARecipe(t *testing.T) {
+	k := start(t)
+	if code, _ := k.send(t, http.MethodPatch, "/api/recipes/99", map[string]any{}); code != 404 {
+		t.Errorf("an unknown recipe = %d, want 404", code)
+	}
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", carbonara)
+	path := fmt.Sprintf("/api/recipes/%d", recipe.ID)
+	call[any](t, k, http.MethodPatch, path, map[string]any{"is_favorite": true, "is_planned": true})
+	call[any](t, k, http.MethodPatch, path, map[string]any{})
+	if got := k.saved(t, recipe.ID); !got.IsFavorite || !got.IsPlanned {
+		t.Errorf("recipe = %+v, want both", got.RecipeSummary)
+	}
+}

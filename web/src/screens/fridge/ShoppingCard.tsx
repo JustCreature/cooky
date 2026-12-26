@@ -7,6 +7,7 @@ import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { Pills, Toggles } from "../../ui/Pills";
 import { showError } from "../../ui/toast";
+import { useBusy } from "../../ui/useBusy";
 import { type Item, join, type Need, neededFor, recipesOf } from "./shopping";
 import { StoresSheet } from "./StoresSheet";
 
@@ -20,7 +21,8 @@ export function ShoppingCard() {
   const [name, setName] = useState("");
   const [picks, setPicks] = useState<number[]>([]);
   const recipes = recipesOf(all?.filter((item) => !item.is_bought) ?? []);
-  const chosen = picks.filter((id) => recipes.some((recipe) => recipe.id === id)); // the others need nothing any more
+  const chosen = picks.filter((id) => recipes.some((recipe) => recipe.id === id));
+  if (all && chosen.length < picks.length) setPicks(chosen); // the others need nothing any more. The filter must not come back later
   const items = all && neededFor(all, chosen);
   const mapped = stores?.filter(({ aisles }) => aisles.length > 0) ?? []; // without aisles there is no way through the store
   const store = mapped.find(({ id }) => String(id) === picked);
@@ -107,12 +109,11 @@ function Route({ store, open }: { store: number; open: Item[] }) {
 
 function Row({ need }: { need: Need }) {
   const { name, detail, isBought: bought, ids } = need;
-  // One after another: the first one creates a product in the fridge that the others then find.
-  const each = async (update: (params: { path: { id: number } }) => Promise<unknown>) => {
-    for (const id of ids) await update({ path: { id } });
+  const [, run] = useBusy();
+  const tick = () => change("fridge", api.PATCH("/api/shopping", { body: { ids, is_bought: !bought } })); // all at once, so the row stays one
+  const remove = async () => {
+    for (const id of ids) await change("fridge", api.DELETE("/api/shopping/{id}", { params: { path: { id } } }));
   };
-  const tick = (params: { path: { id: number } }) => change("fridge", api.PATCH("/api/shopping/{id}", { params, body: { is_bought: !bought } }));
-  const remove = (params: { path: { id: number } }) => change("fridge", api.DELETE("/api/shopping/{id}", { params }));
   return (
     <View style={styles.row}>
       <Pressable
@@ -120,9 +121,7 @@ function Row({ need }: { need: Need }) {
         aria-label={name}
         aria-checked={bought}
         style={styles.item}
-        onPress={() => {
-          each(tick).catch(showError);
-        }}
+        onPress={() => run(tick)}
       >
         <View style={[styles.box, bought && styles.checked]}>{bought && <Text style={styles.tick}>✓</Text>}</View>
         <View style={styles.fill}>
@@ -133,9 +132,7 @@ function Row({ need }: { need: Need }) {
       <Button
         label="✕"
         name={`Remove ${name} from the list`}
-        onPress={() => {
-          each(remove).catch(showError);
-        }}
+        onPress={() => run(remove)}
       />
     </View>
   );

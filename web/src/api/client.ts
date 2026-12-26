@@ -26,9 +26,9 @@ function errorText(error: unknown): string | undefined {
   return detail ?? title;
 }
 
-/** Runs a change and refreshes everything that shows the topic, even while the live connection is down. */
+/** Runs a change and refreshes everything that shows the topic, or topics, even while the live connection is down. */
 export async function change<T>(topic: string, request: Promise<Result<T>>): Promise<T> {
   const data = await unwrap(request);
-  live.notify(topic);
+  topic.split(" ").forEach(live.notify);
   return data;
 }
