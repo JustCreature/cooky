@@ -255,7 +255,11 @@ func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries
 		if err != nil {
 			return err
 		}
-		if p := findProduct(products, g.Draft.Name); p != nil {
+		// The barcode first: Gemini may read another name than the one that belongs to it here.
+		at := slices.IndexFunc(products, func(p domain.Product) bool { return p.Barcode != "" && p.Barcode == g.Draft.Barcode })
+		if at >= 0 {
+			g.ProductID = products[at].ID
+		} else if p := findProduct(products, g.Draft.Name); p != nil {
 			g.ProductID = p.ID
 		}
 	}
@@ -309,10 +313,13 @@ func (s *Groceries) refill(ctx context.Context, g grocery) (domain.Product, erro
 		draft.DefaultUnit, draft.GramsPerPiece = g.Draft.DefaultUnit, g.Draft.GramsPerPiece
 		origin = g.Origin
 	}
-	if draft.Image == "" {
-		if draft.Image = g.Draft.Image; draft.Image == "" {
-			draft.Image = s.picture(ctx, g)
-		}
+	switch {
+	case draft.Image != "":
+		s.scanner.uploads.Remove(ctx, g.Draft.Image) // the picture from Open Food Facts is not needed
+	case g.Draft.Image != "":
+		draft.Image = g.Draft.Image
+	default:
+		draft.Image = s.picture(ctx, g)
 	}
 	err = s.fridge.UpdateProduct(ctx, product.ID, draft, origin)
 	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) {

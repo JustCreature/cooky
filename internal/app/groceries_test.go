@@ -3,8 +3,11 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -142,4 +145,66 @@ func TestGroceriesWaitWhenGeminiIsBusy(t *testing.T) {
 	k.remote.gemini.when(groceriesOf, `{"products":[]}`)
 	k.photograph(t, "", "", "")
 	k.waitForMessage(t, "I do not recognise any groceries")
+}
+
+func TestPhotosAreNotLostWhenGeminiIsBusy(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.photograph(t, "", "", "", "") // two photos without a text
+	k.waitForMessage(t, "to 101: Are these groceries?")
+	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.photograph(t, "what is this?", "", "")
+	k.waitForMessage(t, "Send /fridge for groceries, or /media for the Media tab")
+	k.remote.gemini.set("", nil)
+	k.remote.telegram.receive(partnerA, "/media")
+	eventually(t, "all three pictures", func() bool { return len(k.media(t)) == 3 })
+}
+
+func TestPhotosThatNobodyExplainsAreForgotten(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.photograph(t, "", "", "")
+	k.waitForMessage(t, "to 101: Are these groceries?")
+	k.clock.Advance(31 * time.Minute)
+	k.remote.telegram.receive(partnerA, "/media")
+	k.waitForMessage(t, "to 101: Hi!") // there is nothing to put on the Media tab
+	k.photograph(t, "/media Our trip", "7", "", "")
+	eventually(t, "the album", func() bool { return len(k.media(t)) == 2 })
+	for _, drop := range k.media(t) {
+		if strings.Contains(drop.Title+drop.Caption, "/media") {
+			t.Errorf("the command is in the title: %+v", drop)
+		}
+	}
+	eventually(t, "the reply", func() bool { return strings.Count(k.remote.telegram.messages(), "is on the Media tab.") == 2 })
+}
+
+func TestAKnownBarcodeWithAnotherNameIsTheSameProduct(t *testing.T) {
+	k := start(t)
+	bought := product("Oat drink", "out")
+	bought["barcode"], bought["source"] = mysteryCode, "shopping" // Open Food Facts only knew the name
+	k.addProduct(t, bought)
+	k.remote.gemini.when(groceriesOf, fmt.Sprintf(`{"products":[%s,%s]}`,
+		strings.NewReplacer(`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Hafer Barista (Oatly)").Replace(milk), tomatoes))
+	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "", mysteryCode)
+	k.waitForMessage(t, "In the fridge now")
+	if got := k.stocked(t); got != "Oat drink 64 label 97 have\nTomaten 18 estimate 82 have" {
+		t.Errorf("fridge = %q", got)
+	}
+}
+
+func TestPicturesThatAreNotNeededAreRemoved(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.when(matchesOf, `{"matches":[{"bought":0,"fridge_id":1,"list_ids":[]}]}`)
+	name := call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": photo(t, "")})["name"]
+	miso := product("Miso", "out")
+	miso["image"] = name
+	k.addProduct(t, miso)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "", misoCode) // Open Food Facts has a picture, too
+	k.waitForMessage(t, "In the fridge now")
+	if files, _ := os.ReadDir(filepath.Join(k.dir, "uploads")); len(files) != 1 || files[0].Name() != name {
+		t.Errorf("%d pictures, want only the one of the product", len(files))
+	}
 }

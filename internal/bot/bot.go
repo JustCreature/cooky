@@ -57,16 +57,17 @@ type Bot struct {
 	memories  *service.Memories
 	stores    *service.Stores
 	groceries *service.Groceries
+	now       func() time.Time
 
 	mu        sync.Mutex
 	purchases map[int64]purchase // of each chat
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries) *Bot {
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, now func() time.Time) *Bot {
 	return &Bot{
 		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
-		memories: memories, stores: stores, groceries: groceries, purchases: map[int64]purchase{},
+		memories: memories, stores: stores, groceries: groceries, now: now, purchases: map[int64]purchase{},
 	}
 }
 

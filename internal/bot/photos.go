@@ -26,37 +26,36 @@ type purchase struct {
 }
 
 func (b *Bot) purchaseOf(chatID int64) purchase {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	p := b.purchases[chatID]
-	if time.Since(p.asked) > shoppingTime {
-		p.waiting = nil
-	}
-	return p
+	return b.changePurchase(chatID, func(*purchase) {})
 }
 
-func (b *Bot) changePurchase(chatID int64, change func(*purchase)) {
+// changePurchase changes what the bot remembers about a chat, without the photos that nobody has explained in time.
+func (b *Bot) changePurchase(chatID int64, change func(*purchase)) purchase {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.purchases[chatID]
+	if b.now().Sub(p.asked) > shoppingTime {
+		p.waiting = nil
+	}
 	change(&p)
 	b.purchases[chatID] = p
+	return p
 }
 
 // shopped makes the photos of the next half hour groceries.
 func (b *Bot) shopped(chatID int64) {
-	b.changePurchase(chatID, func(p *purchase) { p.until = time.Now().Add(shoppingTime) })
+	b.changePurchase(chatID, func(p *purchase) { p.until = b.now().Add(shoppingTime) })
 }
 
-// keep stores photos until the person says what they are.
+// keep stores photos until the person says what they are, together with others that already wait for that.
 func (b *Bot) keep(chatID int64, messages []telegram.Message) {
-	b.changePurchase(chatID, func(p *purchase) { p.waiting, p.asked = messages, time.Now() })
+	b.changePurchase(chatID, func(p *purchase) { p.waiting, p.asked = append(p.waiting, messages...), b.now() })
 }
 
 // takeWaiting returns the photos that the bot has asked about, once.
 func (b *Bot) takeWaiting(chatID int64) []telegram.Message {
-	waiting := b.purchaseOf(chatID).waiting
-	b.keep(chatID, nil)
+	var waiting []telegram.Message
+	b.changePurchase(chatID, func(p *purchase) { waiting, p.waiting = p.waiting, nil })
 	return waiting
 }
 
@@ -74,12 +73,12 @@ func (b *Bot) sortPhotos(ctx context.Context, messages []telegram.Message) (stri
 	switch {
 	case command == "/fridge":
 		return b.putAway(ctx, chatID, messages)
-	case link != "":
+	case link != "" || command == "/media":
 		return b.addPictures(ctx, messages)
-	case caption == "" && time.Now().Before(b.purchaseOf(chatID).until):
+	case caption == "" && b.now().Before(b.purchaseOf(chatID).until):
 		return b.putAway(ctx, chatID, messages)
 	case caption == "":
-		b.keep(chatID, append(b.purchaseOf(chatID).waiting, messages...))
+		b.keep(chatID, messages)
 		return askAboutPhotos, nil
 	}
 	intent, err := b.assistant.Understand(ctx, caption, len(messages))
@@ -126,6 +125,7 @@ func (b *Bot) putAway(ctx context.Context, chatID int64, messages []telegram.Mes
 	for _, m := range messages {
 		picture, err := b.picture(ctx, m.Photo[len(m.Photo)-1])
 		if err != nil {
+			b.keep(chatID, messages)
 			return "", err
 		}
 		pictures = append(pictures, picture)
