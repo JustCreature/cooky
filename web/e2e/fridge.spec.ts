@@ -115,6 +115,10 @@ test("adding or scanning something again makes no second entry", async ({ page, 
   await expect(lemon).toContainText("20 kcal"); // only the name was typed
   await expect(lemon.getByRole("radio", { name: "Have" })).toBeChecked();
 
+  const changes: unknown[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "PUT") changes.push(sent.postDataJSON().scanned);
+  });
   for (const seen of ["Miso paste", "Already in the fridge: Miso paste"]) {
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Scan product" }).click();
@@ -125,6 +129,11 @@ test("adding or scanning something again makes no second entry", async ({ page, 
     await expect(form).toBeHidden();
   }
   await expect(page.getByRole("group", { name: "Miso paste" })).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Edit Miso paste" }).click();
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  expect(changes).toEqual([true, false]); // only what was scanned replaces what the shopping list has just counted
 });
 
 test("scans a barcode photo and estimates loose food", async ({ page }) => {

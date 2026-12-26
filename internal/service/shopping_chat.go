@@ -104,13 +104,14 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	}
 	var unknown []domain.ProductDraft
 	for _, extra := range plan.Extra {
-		draft := plausible(domain.ProductDraft{Name: extra.Name, Category: extra.Category, StockStatus: domain.StockHave})
+		draft := domain.ProductDraft{Name: extra.Name, Category: extra.Category, StockStatus: domain.StockHave}
+		if amount, unit, ok := domain.ParseAmount(extra.Quantity); ok && (unit == "g" || unit == "ml") {
+			draft.DefaultUnit, draft.Quantity = unit, &amount
+		}
+		draft = plausible(draft)
 		if p := findProduct(products, draft.Name); p != nil {
 			restock[p.ID] = cmp.Or(restock[p.ID], extra.Quantity)
 		} else if draft.Name != "" {
-			if amount, unit, ok := domain.ParseAmount(extra.Quantity); ok && (unit == "g" || unit == "ml") {
-				draft.DefaultUnit, draft.Quantity = unit, &amount
-			}
 			unknown = append(unknown, draft)
 		}
 	}
@@ -120,6 +121,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 				return done, err
 			}
 		}
+		changed := false
 		for _, change := range plan.Stock {
 			// "We were out of milk, so I got some": what was just bought is not empty.
 			if change.ID != p.ID || bought[nameKey(p.Name)] || !slices.Contains([]string{domain.StockHave, domain.StockLow, domain.StockOut}, change.Level) {
@@ -132,7 +134,10 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 			if err := s.fridge.SetStock(ctx, p.ID, change.Level, left); err != nil {
 				return done, err
 			}
-			p.StockStatus, p.Quantity = change.Level, left
+			p.Report(change.Level, left)
+			changed = true
+		}
+		if changed {
 			done.Stock = append(done.Stock, p.Name+": "+p.Level())
 		}
 	}

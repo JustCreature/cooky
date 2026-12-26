@@ -51,7 +51,7 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 	register(api, huma.Operation{
 		OperationID: "scan-photo", Method: http.MethodPost, Path: "/api/fridge/scan", Tags: tags,
 		Summary:     "Recognise a product on a photo of its barcode or nutrition table",
-		Description: "Returns a suggestion and saves no product. Uses Open Food Facts first and Gemini when that is not enough.",
+		Description: "Returns a suggestion with one package more and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.",
 		Errors:      []int{http.StatusServiceUnavailable}, MaxBodyBytes: maxPhoto,
 	}, func(ctx context.Context, in *photoInput) (*scanOutput, error) {
 		return scan(scanner.Photo(ctx, in.Body.Photo))
@@ -59,7 +59,7 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 
 	register(api, huma.Operation{
 		OperationID: "scan-barcode", Method: http.MethodPost, Path: "/api/fridge/barcode", Tags: tags,
-		Summary: "Look up a product by the digits of its barcode", Errors: []int{http.StatusNotFound},
+		Summary: "Look up a product by the digits of its barcode, without changing anything", Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *barcodeInput) (*scanOutput, error) {
 		return scan(scanner.Barcode(ctx, in.Body.Barcode))
 	})

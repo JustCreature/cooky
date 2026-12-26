@@ -66,19 +66,23 @@ func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Clie
 	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings, matcher: NewMatcher(g), fridge: fridge}
 }
 
-// Barcode looks up a product by the digits of its barcode.
+// Barcode looks up a product by the digits of its barcode. Nothing was bought: a product of the fridge is returned as it is.
 func (s *Scanner) Barcode(ctx context.Context, barcode string) (domain.ScanResult, error) {
-	found, err := s.byBarcode(ctx, barcode)
+	product, err := s.products.ByBarcode(ctx, barcode)
+	if err == nil {
+		return domain.ScanResult{ProductID: product.ID, Draft: product.ProductDraft, Origin: product.Origin}, nil
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return domain.ScanResult{}, err
+	}
+	found, err := s.lookUp(ctx, barcode)
 	if errors.Is(err, domain.ErrNotFound) {
 		return found, fmt.Errorf("%w: Open Food Facts does not know this barcode, take a photo of the nutrition table", domain.ErrNotFound)
 	}
-	if err != nil {
-		return found, err
-	}
-	return s.bought(ctx, found)
+	return found, err
 }
 
-// bought turns what was recognised into what the fridge has with it: one package more.
+// bought turns what was recognised into what the fridge has with it: one package more. It is a suggestion and stores nothing.
 func (s *Scanner) bought(ctx context.Context, seen domain.ScanResult) (domain.ScanResult, error) {
 	if seen.ProductID == 0 {
 		seen.Draft.Quantity = seen.Draft.Package
@@ -172,11 +176,24 @@ func (s *Scanner) look(ctx context.Context, photo []byte) (domain.ScanResult, er
 		return seen, nil
 	}
 	if seen.Draft.Barcode != "" { // too blurry for the decoder, but Gemini could read the digits
-		if known, err := s.known(ctx, seen.Draft.Barcode); err != nil || known != nil {
-			return deref(known), err
+		known, err := s.known(ctx, seen.Draft.Barcode)
+		if err != nil {
+			return domain.ScanResult{}, err
+		}
+		if known != nil {
+			return withAmounts(*known, seen), nil
 		}
 	}
 	return seen, nil
+}
+
+// withAmounts adds how much a photo shows to what the barcode on it says.
+func withAmounts(known, seen domain.ScanResult) domain.ScanResult {
+	known.Draft.Quantity = inUnitOf(known.Draft, seen.Draft, seen.Draft.Quantity)
+	if known.Draft.Package == nil {
+		known.Draft.Package = inUnitOf(known.Draft, seen.Draft, seen.Draft.Package)
+	}
+	return known
 }
 
 // Estimate suggests nutrition values for food without a label, such as vegetables.
@@ -293,7 +310,7 @@ func plausible(d domain.ProductDraft) domain.ProductDraft {
 		d.GramsPerPiece = nil
 	}
 	for _, amount := range []**float64{&d.Quantity, &d.Package} { // 0 means that nobody has seen it
-		if *amount != nil && (**amount <= 0 || **amount > 100_000) {
+		if *amount != nil && (**amount <= 0 || **amount > domain.MaxAmount) {
 			*amount = nil
 		}
 	}

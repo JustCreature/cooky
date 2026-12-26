@@ -63,12 +63,14 @@ const amounts = (draft: Draft) => {
 
 interface ProductFormProps {
   start: Scan;
+  /** The start comes from a scan, and not from the fridge. */
+  scanned: boolean;
   /** What is in the fridge now. */
   products?: Product[];
   onClose: () => void;
 }
 
-export function ProductForm({ start, products, onClose }: ProductFormProps) {
+export function ProductForm({ start, scanned, products, onClose }: ProductFormProps) {
   const id = start.product_id;
   const [draft, setDraft] = useState(start.draft);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
@@ -134,7 +136,7 @@ export function ProductForm({ start, products, onClose }: ProductFormProps) {
       package_quantity: readQuantity(amount.pack, draft.default_unit, "One package") || undefined, // an empty package is no size
     };
     if (id) {
-      await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body: { ...body, package_name: start.package_name } }));
+      await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body: { ...body, package_name: start.package_name, scanned } }));
     } else {
       const saved = await change("fridge", api.POST("/api/fridge/products", { body }));
       if (products?.some((product) => product.id === saved.id)) showToast(`${saved.name} was already there and is up to date now`);

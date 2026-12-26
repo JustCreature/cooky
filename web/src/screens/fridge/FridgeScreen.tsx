@@ -21,7 +21,7 @@ export function FridgeScreen() {
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<Stock | "all">("all");
   const [category, setCategory] = useState<Category | "all">("all");
-  const [editing, setEditing] = useState<Schemas["ScanResult"]>();
+  const [editing, setEditing] = useState<{ start: Schemas["ScanResult"]; scanned: boolean }>();
   const [scanning, setScanning] = useState(false);
   const scan = async () => {
     const file = await choosePhoto();
@@ -29,7 +29,7 @@ export function FridgeScreen() {
     setScanning(true);
     try {
       const found = await unwrap(api.POST("/api/fridge/scan", { body: { photo: await toBase64(file) } }));
-      setEditing(found);
+      setEditing({ start: found, scanned: true });
       if (found.product_id) showToast(`Already in the fridge: ${found.draft.name}`);
     } catch (error) {
       showError(error);
@@ -53,7 +53,7 @@ export function FridgeScreen() {
         <View style={styles.header}>
           <Text role="heading" style={styles.title}>Virtual Fridge</Text>
           <Field aria-label="Search products" placeholder="Search" value={search} onChangeText={setSearch} style={styles.search} />
-          <Button label="Add product" onPress={() => setEditing(toScan())} />
+          <Button label="Add product" onPress={() => setEditing({ start: toScan(), scanned: false })} />
           <Button
             label={scanning ? "Reading…" : "Scan"}
             name="Scan product"
@@ -75,14 +75,14 @@ export function FridgeScreen() {
         )}
         <View style={styles.grid}>
           {products?.map((product) => (
-            <ProductCard key={product.id} product={product} onEdit={() => setEditing(toScan(product))} />
+            <ProductCard key={product.id} product={product} onEdit={() => setEditing({ start: toScan(product), scanned: false })} />
           ))}
         </View>
       </View>
       <View style={roomy ? styles.side : undefined}>
         <ShoppingCard />
       </View>
-      {editing && <ProductForm start={editing} products={data} onClose={() => setEditing(undefined)} />}
+      {editing && <ProductForm {...editing} products={data} onClose={() => setEditing(undefined)} />}
     </View>
   );
 }

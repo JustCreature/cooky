@@ -89,11 +89,11 @@ func rated(d domain.ProductDraft, o domain.Origin) domain.Origin {
 // restock updates a product that was bought or entered again, and learns the name on the package.
 func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.Product, error) {
 	better, origin := refreshed(product, d, o)
-	err := s.UpdateProduct(ctx, product.ID, better, origin)
+	err := s.UpdateProduct(ctx, product.ID, better, origin, "")
 	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) { // the stock is right in any case
 		stock := domain.ProductDraft{StockStatus: d.StockStatus, Quantity: d.Quantity, Package: d.Package, DefaultUnit: d.DefaultUnit, GramsPerPiece: d.GramsPerPiece}
 		better, origin = refreshed(product, stock, domain.Origin{Source: domain.SourceShopping})
-		err = s.UpdateProduct(ctx, product.ID, better, origin)
+		err = s.UpdateProduct(ctx, product.ID, better, origin, "")
 	}
 	if err == nil && !sameName(product.Name, d.Name) {
 		err = s.products.LearnName(ctx, product.ID, d.Name)
@@ -108,7 +108,7 @@ func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.P
 }
 
 // beforePurchase returns a product without what check marks have just added, because a photo or a scan knows better how much
-// it was.
+// it was. It changes nothing: after the better number is stored, replacedChecks has to follow.
 func (s *Fridge) beforePurchase(ctx context.Context, id int64) (domain.Product, error) {
 	counted, err := s.shopping.Counted(ctx, id, s.now().Add(-samePurchase))
 	if err != nil {
@@ -120,6 +120,11 @@ func (s *Fridge) beforePurchase(ctx context.Context, id int64) (domain.Product, 
 		product.Quantity = &left
 	}
 	return product, err
+}
+
+// replacedChecks makes sure that nobody subtracts again what the last purchase has replaced.
+func (s *Fridge) replacedChecks(ctx context.Context, id int64) error {
+	return s.shopping.ForgetCounted(ctx, id, s.now().Add(-samePurchase))
 }
 
 // refreshed is a product with what is newly known about it, and with the bought quantity of the draft, or one package.
@@ -141,8 +146,8 @@ func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (
 	if size := inUnitOf(draft, d, d.Package); size != nil {
 		draft.Package = size
 	}
-	if d.StockStatus != domain.StockHave {
-		draft.Mark(d.StockStatus)
+	if d.StockStatus != domain.StockHave { // not a purchase: somebody says what is left
+		draft.Report(d.StockStatus, inUnitOf(draft, d, d.Quantity))
 		return draft, origin
 	}
 	bought := inUnitOf(draft, d, d.Quantity)
@@ -155,10 +160,7 @@ func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (
 
 // inUnitOf converts an amount from one draft to the unit of another. It is nil when that is not possible.
 func inUnitOf(to, from domain.ProductDraft, amount *float64) *float64 {
-	if amount == nil {
-		return nil
-	}
-	if to.DefaultUnit == from.DefaultUnit {
+	if amount == nil || *amount == 0 || to.DefaultUnit == from.DefaultUnit {
 		return amount
 	}
 	grams, ok := from.Grams(*amount, from.DefaultUnit)
@@ -185,8 +187,8 @@ func better(d domain.ProductDraft, o domain.Origin, than domain.Product) bool {
 	return o.Confidence != nil && *o.Confidence > *than.Confidence
 }
 
-// UpdateProduct replaces the details of a product, and learns other names of it.
-func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin, otherNames ...string) error {
+// UpdateProduct replaces the details of a product, and learns another name of it unless that is empty.
+func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin, otherName string) error {
 	d, err := s.checked(ctx, d, id)
 	if err != nil {
 		return err
@@ -199,8 +201,8 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err := s.changed(s.products.Update(ctx, id, d, rated(d, o))); err != nil {
 		return err
 	}
-	s.hub.Publish(TopicCooking)                            // the dish on the stove may contain it
-	for _, name := range append(otherNames, before.Name) { // people may still use the old one
+	s.hub.Publish(TopicCooking)                             // the dish on the stove may contain it
+	for _, name := range []string{otherName, before.Name} { // people may still use the old one
 		if nameKey(name) != "" && !sameName(name, d.Name) {
 			if err := s.products.LearnName(ctx, id, name); err != nil {
 				return err
@@ -211,6 +213,14 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 		s.uploads.Remove(ctx, before.Image)
 	}
 	return nil
+}
+
+// SaveScan updates a product with what a scan has suggested and somebody has confirmed, and learns the name on the package.
+func (s *Fridge) SaveScan(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin, packageName string) error {
+	if err := s.UpdateProduct(ctx, id, d, o, packageName); err != nil {
+		return err
+	}
+	return s.replacedChecks(ctx, id)
 }
 
 // checked cleans up a draft and makes sure that it makes sense. The id is 0 for a new product.
@@ -243,14 +253,7 @@ func (s *Fridge) SetStock(ctx context.Context, id int64, level string, quantity 
 	if level == "" && quantity == nil {
 		return fmt.Errorf("%w: enter have, low or out, or a quantity", domain.ErrInvalid)
 	}
-	return s.changed(s.products.ChangeStock(ctx, id, func(d *domain.ProductDraft) {
-		if level != "" {
-			d.Mark(level)
-		}
-		if quantity != nil {
-			d.Measure(*quantity)
-		}
-	}))
+	return s.changed(s.products.ChangeStock(ctx, id, func(d *domain.ProductDraft) { d.Report(level, quantity) }))
 }
 
 // Restock adds what somebody says they have bought, such as "2 l", or one package when they do not say how much.
