@@ -138,3 +138,15 @@ func TestBoughtAgainEveryWeek(t *testing.T) {
 		t.Errorf("shopping list = %q, but it was just bought", got)
 	}
 }
+
+func TestFactsReplaceAnEstimateOfTheSameProduct(t *testing.T) {
+	k := start(t)
+	guess := product("Tofu", "out")
+	guess["source"], guess["confidence"], guess["kcal_100g"] = "estimate", 70, 120
+	k.addProduct(t, guess)
+	facts := product("tofu", "have")
+	facts["source"] = "off" // without a rating, which the server adds
+	if got := k.addProduct(t, facts); got.Kcal != 144 || got.Source != "off" || sure(got.Origin) != 95 {
+		t.Errorf("tofu = %+v, want the facts", got)
+	}
+}
