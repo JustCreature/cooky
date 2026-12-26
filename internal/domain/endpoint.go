@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Endpoint describes something the app can do, for its assistant.
 type Endpoint struct {
@@ -8,7 +11,25 @@ type Endpoint struct {
 	Path    string // with placeholders, such as /api/recipes/{id}
 	Summary string
 	Input   string // query and body, in short
-	Confirm bool   // ask the person before
+	Confirm string // when to ask the person before: Always, or when a field of the body has this value
+}
+
+// Always is for endpoints that destroy something with every call.
+const Always = "always"
+
+// NeedsYes reports whether a person has to agree to a call first.
+func (e Endpoint) NeedsYes(body string) bool {
+	if e.Confirm == "" || e.Confirm == Always {
+		return e.Confirm == Always
+	}
+	var fields map[string]any
+	_ = json.Unmarshal([]byte(body), &fields) // the endpoint refuses what is no JSON
+	for _, value := range fields {
+		if value == e.Confirm {
+			return true
+		}
+	}
+	return false
 }
 
 // String is one line of the list that the assistant gets.

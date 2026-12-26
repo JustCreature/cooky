@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -14,10 +15,21 @@ const (
 )
 
 func replyLanguage(speaker string) language {
-	if strings.HasPrefix(strings.ToLower(speaker), string(german)) { // also "de-AT"
+	speaker = strings.ToLower(speaker)
+	if strings.HasPrefix(speaker, string(german)) || speaker == "german" { // also "de-AT" and "Deutsch"
 		return german
 	}
 	return english
+}
+
+var languageCode = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$`)
+
+// spokenIn returns a code that browsers understand. Gemini sometimes says "German" instead of "de".
+func spokenIn(speaker string) string {
+	if languageCode.MatchString(speaker) {
+		return speaker
+	}
+	return string(replyLanguage(speaker))
 }
 
 var inGerman = map[string]string{

@@ -154,7 +154,7 @@ func (b *Bot) accepts(ctx context.Context, m telegram.Message) bool {
 }
 
 func (b *Bot) answer(ctx context.Context, t *turn) {
-	var reply string
+	var reply, noted string
 	var err error
 	if t.photos != nil {
 		reply, err = b.sortPhotos(ctx, t.photos.messages)
@@ -163,13 +163,17 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "telegram message failed", "err", err)
-		reply = "Sorry, that did not work. Please try again."
+		// The context keeps the message for "try again", but no apology that Gemini could imitate.
+		reply, noted = "Sorry, that did not work. Please try again.", "(This message failed.)"
 		if errors.Is(err, domain.ErrUnavailable) || errors.Is(err, domain.ErrInvalid) {
 			reply = "Sorry, that did not work: " + err.Error()
+			if errors.Is(err, domain.ErrInvalid) { // the person may answer to this
+				noted = reply
+			}
 		}
 	}
 	b.send(ctx, t.message.Chat.ID, reply)
-	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), reply)
+	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), cmp.Or(noted, reply))
 }
 
 func (b *Bot) send(ctx context.Context, chatID int64, text string) {

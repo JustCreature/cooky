@@ -16,11 +16,22 @@ import (
 // notForTheAssistant lists endpoints that need a file or a browser, or that would let the assistant talk to itself.
 var notForTheAssistant = []string{
 	"/api/events", "/api/health", "/api/voice", "/api/home/background", "/api/uploads", "/api/uploads/{name}", "/api/fridge/scan",
-	"/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
+	"/api/admin/backup", "/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
 }
 
 // easyToUndo lists what the assistant may delete without asking.
 var easyToUndo = []string{"/api/shopping/{id}", "/api/cooking/used/{id}"}
+
+// confirm says when the assistant has to ask first.
+func confirm(method, path string) string {
+	switch {
+	case path == "/api/cooking/finish": // the timers and the products used so far are lost
+		return domain.SessionAbandoned
+	case method == http.MethodDelete && !slices.Contains(easyToUndo, path):
+		return domain.Always
+	}
+	return ""
+}
 
 // Local lets the assistant use the endpoints without a network. Every call goes through the same validation as one from a screen.
 type Local struct{ Handler http.Handler }
@@ -41,7 +52,7 @@ var endpoints = sync.OnceValue(func() []domain.Endpoint {
 			if op != nil {
 				list = append(list, domain.Endpoint{
 					Method: method, Path: path, Summary: op.Summary, Input: describeInput(op, spec.Components.Schemas),
-					Confirm: method == http.MethodDelete && !slices.Contains(easyToUndo, path),
+					Confirm: confirm(method, path),
 				})
 			}
 		}

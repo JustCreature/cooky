@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	contextSize = 10       // messages that the assistant sees without asking for more
-	mostContext = 200      // messages
-	mostRounds  = 8        // questions to Gemini for one message
-	mostResult  = 40_000   // characters of one result; a full fridge has about 20,000
-	longMessage = 2_000    // characters of one message in the context
-	kitchenChat = int64(0) // what is said to the voice control
+	contextSize = 10              // messages that the assistant sees without asking for more
+	mostContext = 200             // messages
+	mostRounds  = 8               // questions to Gemini for one message
+	mostResult  = 40_000          // characters of one result; a full fridge has about 20,000
+	longMessage = 2_000           // characters of one message in the context
+	kitchenChat = int64(0)        // what is said to the voice control
+	yesTime     = 5 * time.Minute // after that, a yes may belong to something else
 
 	operatorRules = `You are the assistant of Kitchen Hub, the kitchen app of a household of two people. One of them writes or talks to you.
 You can do whatever the app can: you call its endpoints yourself and see the results. The app has these tabs:
@@ -69,12 +70,19 @@ type Operator struct {
 	now    func() time.Time
 
 	mu        sync.Mutex
-	unclaimed map[int64][]string // deletions that wait for a yes, of each chat
+	unclaimed map[int64]pending // of each chat
+}
+
+// pending are the calls that wait for a yes.
+type pending struct {
+	calls []string
+	asked time.Time
+	fresh bool // asked in the message that is being answered
 }
 
 // NewOperator returns an Operator service. Someone is waiting for the answer, so g should use fast models.
 func NewOperator(g *gemini.Client, api API, macros *Macros, chats *repo.Chats, zone *time.Location, now func() time.Time) *Operator {
-	return &Operator{gemini: g, api: api, macros: macros, chats: chats, zone: zone, now: now, unclaimed: map[int64][]string{}}
+	return &Operator{gemini: g, api: api, macros: macros, chats: chats, zone: zone, now: now, unclaimed: map[int64]pending{}}
 }
 
 // Request is a message to the assistant.
@@ -87,8 +95,17 @@ type Request struct {
 	Manual string // what else the person can do in this chat
 }
 
-// Remember stores a message and its reply, so that they are context for the next ones.
+// Remember stores a message and its reply, so that they are context for the next ones. A question from the message
+// before this one is no longer open.
 func (s *Operator) Remember(ctx context.Context, chatID int64, message, reply string) {
+	s.mu.Lock()
+	if open := s.unclaimed[chatID]; open.fresh {
+		open.fresh = false
+		s.unclaimed[chatID] = open
+	} else {
+		delete(s.unclaimed, chatID)
+	}
+	s.mu.Unlock()
 	now := s.now()
 	if err := s.chats.Add(ctx, chatID,
 		domain.SaidMessage{ChatMessage: domain.ChatMessage{Role: domain.ChatUser, Text: message}, At: now},
@@ -120,7 +137,10 @@ func (s *Operator) Reply(ctx context.Context, r Request) (string, error) {
 		return "", err
 	}
 	s.mu.Lock()
-	allowed := s.unclaimed[r.ChatID] // the person has answered since then
+	var allowed []string
+	if open := s.unclaimed[r.ChatID]; s.now().Sub(open.asked) <= yesTime {
+		allowed = open.calls // the person has answered since then
+	}
 	delete(s.unclaimed, r.ChatID)
 	s.mu.Unlock()
 
@@ -181,11 +201,11 @@ func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, all
 	if at < 0 {
 		return name + "\nStatus 404: there is no such endpoint in the list.", false
 	}
-	if s.api.Endpoints()[at].Confirm && !slices.Contains(allowed, name) {
+	if s.api.Endpoints()[at].NeedsYes(call.Body) && !slices.Contains(allowed, name) {
 		s.mu.Lock()
-		s.unclaimed[chatID] = append(s.unclaimed[chatID], name)
+		s.unclaimed[chatID] = pending{append(s.unclaimed[chatID].calls, name), s.now(), true}
 		s.mu.Unlock()
-		return name + "\nNot done yet. Tell the person what exactly will be deleted and ask for a yes. Call it again after their answer.", false
+		return name + "\nNot done yet. Tell the person what exactly will be lost and ask for a yes. Call it again after their answer.", false
 	}
 	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(call.Body))
 	slog.InfoContext(ctx, "the assistant used the app", "call", call.Method+" "+s.api.Endpoints()[at].Path, "status", status)

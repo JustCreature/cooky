@@ -20,7 +20,8 @@ import (
 type geminiFake struct {
 	mu     sync.Mutex
 	answer string
-	broken map[string]int // model name to HTTP status
+	broken map[string]int    // model name to HTTP status
+	delays map[string]string // model name to how long it asks to wait
 	asked  string
 	all    []string // every question
 	models []string
@@ -82,7 +83,7 @@ func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if status := g.broken[model]; status != 0 {
 		w.WriteHeader(status)
-		_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":"no"}}`, status)
+		_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":"no","details":[{"retryDelay":%q}]}}`, status, g.delays[model])
 		return
 	}
 	answer := g.answer
@@ -151,6 +152,22 @@ func TestGeminiFallsBackToTheNextModel(t *testing.T) {
 	}
 	if code, body := k.send(t, http.MethodPost, "/api/recipes/generate", wish); code != 503 || !strings.Contains(string(body), "overloaded") {
 		t.Errorf("all models down = %d %s, want 503", code, body)
+	}
+}
+
+func TestModelsAreAskedAgainWhenTheyAreReady(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", map[string]int{"first": 429, "second": 429})
+	k.remote.gemini.delays = map[string]string{"first": "0.8s", "second": "0.1s"}
+	began := time.Now()
+	if code, _ := k.send(t, http.MethodPost, "/api/recipes/generate", wish); code != 503 {
+		t.Errorf("code = %d, want 503", code)
+	}
+	if got := strings.Join(k.remote.gemini.models, " "); got != "first second second first" {
+		t.Errorf("asked %s", got)
+	}
+	if took := time.Since(began); took < 800*time.Millisecond {
+		t.Errorf("the first model was asked again after %s, it wanted 800 ms", took)
 	}
 }
 
