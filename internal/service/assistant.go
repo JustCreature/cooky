@@ -12,17 +12,21 @@ import (
 )
 
 const (
-	household = "You help a household of two people who cook at home in Berlin, Germany. " +
-		"Use metric units and degrees Celsius, and ingredients that REWE, Edeka, Lidl or Aldi sell. " +
-		"Answer in the language of the request."
-
-	recipeRules = household + ` Write one complete recipe for the request, for 2 servings unless it says otherwise.
+	recipeRules = ` Write one complete recipe for the request, for 2 servings unless it says otherwise.
 Rules:
-- 3 to 10 steps in cooking order. "title" is a short name such as "Simmer broth"; "text" has the full instructions with amounts.
+- The whole recipe is in %s, also when the request or the video is in another language.
+- The "title" of the recipe is the name of the dish as a good cookbook would print it: 2 to 7 words, for example "Creamy Mushroom Pasta with Thyme".
+  Never use the title of a video for it, and no names of people or channels, emojis, hashtags, slogans, or praise such as "the best" or "easy".
+- 3 to 10 steps in cooking order. The "title" of a step is short, such as "Simmer broth"; "text" has the full instructions with amounts.
 - "est_timer_sec" is the waiting or cooking time that deserves a kitchen timer, and 0 for steps such as chopping.
 - "est_total_sec" is the realistic total time including preparation.
 - Use g or ml where possible, pcs for countable items, and tbsp or tsp only for small amounts.
-- When an ingredient is one of the products listed below, also one that is running low or out of stock, use exactly that product name.`
+- "product_id" is the product of the household that the ingredient is, also one that is low or out, and 0 when there is none. "Whole milk" is
+  "Frische Vollmilch 3,5 %% (Weihenstephan)", but not oat milk. The name of the ingredient still follows the rules for goods.
+%s
+
+The products of the household:
+%s`
 
 	intentRules = `Classify a message that someone sent to their kitchen assistant.
 - "recipe": they want to cook or eat something. "text" is the wish, with every detail they mentioned.
@@ -39,8 +43,8 @@ The person has sent %d photos with this message or right before it, and we do no
 - "groceries": they say or confirm that the photos show food or other products for the fridge, for example "yes" or "add these". "text" is empty.
 When they also report what they bought or did not get, the kind is "shopping".`
 
-	chatRules = household + " You are the sous-chef during cooking. Hands are messy and time is short: " +
-		"answer in at most four short sentences of plain text without Markdown."
+	chatRules = " You are the sous-chef during cooking. Hands are messy and time is short: " +
+		"answer in at most four short sentences of plain text without Markdown, in the language of the question."
 )
 
 var (
@@ -55,14 +59,15 @@ type Assistant struct {
 	recipes  *Recipes
 	cooking  *Cooking
 	fridge   *Fridge
+	settings *Settings
 	stopping <-chan struct{}
 }
 
 // NewAssistant returns an Assistant service. The quick client uses small models for
 // decisions that someone is waiting for. Closing the stopping channel ends recipes in progress.
-func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, stopping <-chan struct{}) *Assistant {
+func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, settings *Settings, stopping <-chan struct{}) *Assistant {
 	return &Assistant{
-		gemini: g, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, stopping: stopping,
+		gemini: g, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, settings: settings, stopping: stopping,
 	}
 }
 
@@ -77,12 +82,12 @@ func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (doma
 func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, template domain.RecipeDraft, video ...gemini.Attachment) (domain.Recipe, error) {
 	ctx, cancel := detach(ctx, s.stopping)
 	defer cancel()
-	kitchen, err := s.kitchen(ctx)
+	rules, err := s.recipeRules(ctx)
 	if err != nil {
 		return domain.Recipe{}, err
 	}
 	var draft domain.RecipeDraft
-	if err := g.JSON(ctx, recipeRules+"\n\n"+kitchen, wish, recipeSchema(), &draft, video...); err != nil {
+	if err := g.JSON(ctx, rules, wish, recipeSchema(), &draft, video...); err != nil {
 		return domain.Recipe{}, err
 	}
 	draft.SourceType, draft.SourceURL = template.SourceType, template.SourceURL
@@ -109,6 +114,27 @@ func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, te
 		}
 	}
 	return s.recipes.CreateWithShopping(ctx, draft)
+}
+
+// recipeRules has the language, the goods and the products of the household.
+func (s *Assistant) recipeRules(ctx context.Context) (string, error) {
+	language, err := s.settings.language(ctx)
+	if err != nil {
+		return "", err
+	}
+	naming, err := s.settings.goodsRules(ctx)
+	if err != nil {
+		return "", err
+	}
+	products, err := s.fridge.Products(ctx)
+	if err != nil {
+		return "", err
+	}
+	var known strings.Builder
+	for _, p := range products {
+		fmt.Fprintf(&known, "%d: %s (%s)\n", p.ID, p.Name, p.StockStatus)
+	}
+	return s.settings.household() + fmt.Sprintf(recipeRules, language, naming, known.String()), nil
 }
 
 // Understand finds out what a chat message asks for. The history helps with messages such as "that one, too", and
@@ -145,7 +171,7 @@ func (s *Assistant) Ask(ctx context.Context, recipeID int64, messages []domain.C
 	if err != nil {
 		return "", err
 	}
-	return s.gemini.Chat(ctx, chatRules+"\n\n"+situation, messages)
+	return s.gemini.Chat(ctx, s.settings.household()+chatRules+"\n\n"+situation, messages)
 }
 
 // Prompt returns text to paste into the Gemini app.
@@ -154,7 +180,7 @@ func (s *Assistant) Prompt(ctx context.Context, recipeID int64) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	return chatRules + "\n\n" + situation + "\n\nMy question: ", nil
+	return s.settings.household() + chatRules + "\n\n" + situation + "\n\nMy question: ", nil
 }
 
 // situation describes the recipe and how far the cooking has got.
@@ -203,7 +229,8 @@ func recipeSchema() map[string]any {
 		"title": text(), "servings": integer, "est_total_sec": integer,
 		"ingredients": list(object(map[string]any{
 			"name": text(), "amount": map[string]any{"type": "number"}, "unit": choice(units...), "store_category": choice(categories...),
-		}, "name", "amount", "unit", "store_category")),
+			"product_id": integer,
+		}, "name", "amount", "unit", "store_category", "product_id")),
 		"steps": list(object(map[string]any{
 			"title": text(), "text": text(), "est_timer_sec": integer,
 		}, "title", "text", "est_timer_sec")),

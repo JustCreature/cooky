@@ -26,13 +26,13 @@ const TopicStores = "stores"
 const (
 	maxPlaceName = 60 // characters of a store or an aisle, like in the API
 
-	aisleRequest = `This photo shows one aisle or section of a supermarket, probably in Germany.
+	aisleRequest = `This photo shows one aisle or section of a supermarket in %s.
 - "name": a short name for it, at most 40 characters. Use the sign with its number if there is one, for example "4 Pasta & Reis". Otherwise name what is sold there.
 - "goods": the kinds of goods that you can see or that the sign mentions, separated by commas, in English and in the language of the signs.
 - "found": false if the photo does not show a part of a shop.`
 
 	placeRules = `Tell where to find shopping items in a supermarket. You get the aisles and the items as JSON.
-Return for every item the id of the aisle where it most likely is. Judge by the goods of each aisle and by how German supermarkets are arranged.
+Return for every item the id of the aisle where it most likely is. Judge by the goods of each aisle and by how supermarkets in %s are arranged.
 Items and goods can be in different languages. Use aisle 0 when none of the aisles fits.`
 )
 
@@ -42,6 +42,7 @@ type Stores struct {
 	fridge   *Fridge
 	gemini   *gemini.Client
 	uploads  *Uploads
+	settings *Settings
 	hub      *events.Hub
 	stopping <-chan struct{}
 
@@ -49,8 +50,8 @@ type Stores struct {
 }
 
 // NewStores returns a Stores service. Closing the stopping channel ends questions in progress.
-func NewStores(r *repo.Stores, fridge *Fridge, g *gemini.Client, uploads *Uploads, hub *events.Hub, stopping <-chan struct{}) *Stores {
-	return &Stores{repo: r, fridge: fridge, gemini: g, uploads: uploads, hub: hub, stopping: stopping}
+func NewStores(r *repo.Stores, fridge *Fridge, g *gemini.Client, uploads *Uploads, settings *Settings, hub *events.Hub, stopping <-chan struct{}) *Stores {
+	return &Stores{repo: r, fridge: fridge, gemini: g, uploads: uploads, settings: settings, hub: hub, stopping: stopping}
 }
 
 // List returns all stores.
@@ -175,7 +176,7 @@ func (s *Stores) look(ctx context.Context, data []byte, aisle *domain.Aisle) err
 		Found       bool
 	}
 	schema := object(map[string]any{"name": text(), "goods": text(), "found": map[string]any{"type": "boolean"}}, "name", "goods", "found")
-	if err := s.gemini.JSON(ctx, "You draw maps of supermarkets.", aisleRequest, schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large}); err != nil {
+	if err := s.gemini.JSON(ctx, "You draw maps of supermarkets.", fmt.Sprintf(aisleRequest, s.settings.country), schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large}); err != nil {
 		return err
 	}
 	if aisle.Name == "" {
@@ -361,7 +362,7 @@ func (s *Stores) askForPlaces(ctx context.Context, t trip) (map[string]int64, er
 	}
 	number := map[string]any{"type": "integer"}
 	schema := object(map[string]any{"places": list(object(map[string]any{"item": number, "aisle": number}, "item", "aisle"))}, "places")
-	if err := s.gemini.JSON(ctx, placeRules, string(raw), schema, &answer); err != nil {
+	if err := s.gemini.JSON(ctx, fmt.Sprintf(placeRules, s.settings.country), string(raw), schema, &answer); err != nil {
 		return nil, err
 	}
 	places := map[string]int64{}

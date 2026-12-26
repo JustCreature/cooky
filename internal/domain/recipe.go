@@ -41,7 +41,7 @@ type Step struct {
 
 // Ingredient is one line of the ingredient list.
 type Ingredient struct {
-	ProductID     *int64  `json:"product_id,omitempty" readOnly:"true" doc:"The matching fridge product"`
+	ProductID     *int64  `json:"product_id,omitempty" doc:"The same thing in the fridge. Without it, the product with the same name"`
 	Name          string  `json:"name" minLength:"1" maxLength:"120"`
 	Amount        float64 `json:"amount" minimum:"0"`
 	Unit          string  `json:"unit" enum:"g,ml,pcs,tbsp,tsp"`

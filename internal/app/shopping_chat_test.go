@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/JustCreature/cooky/internal/domain"
 )
 
 const shoppingIntent = `{"kind":"shopping","text":""}`
@@ -86,15 +84,5 @@ func TestGeminiRepeatsItself(t *testing.T) {
 	k.waitForMessage(t, "to 101: ✅ Bought: Miso, Eggs, Basil, Milk, Foil\nStill needed: Lemon")
 	if got := k.stock(t); got != "Basil have, Eggs have, Foil have, Milk have, Miso have" {
 		t.Errorf("fridge = %q", got)
-	}
-}
-
-func TestRecipesUseTheNamesOfTheFridge(t *testing.T) {
-	k := start(t)
-	k.addProduct(t, product("Bio Eier", "have"))
-	k.remote.gemini.set(ramenJSON(t), nil)
-	call[domain.Recipe](t, k, http.MethodPost, "/api/recipes/generate", wish)
-	if !strings.Contains(k.remote.gemini.asked, "In the kitchen: Bio Eier.") {
-		t.Error("Gemini does not know what is in the kitchen")
 	}
 }

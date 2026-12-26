@@ -20,7 +20,7 @@ import (
 const (
 	labelRules = `Read a photo of food packaging, usually the German "Nährwerte" table.
 - Give nutrition per 100 g or 100 ml, never per portion. Convert kJ to kcal if kcal is missing.
-- "name" is the product name with the brand in brackets, in the language of the packaging.
+- "name" is the product name with the brand in brackets, as the packaging says it. Food without packaging has a simple name in %s.
 - "barcode" has the digits printed under the barcode, or is empty.
 - "found" is false when the photo shows neither a nutrition table nor a food that you recognise.
 - Without a readable nutrition table, for example for a lemon or the front of a package, use typical values for this food.
@@ -52,11 +52,12 @@ type Scanner struct {
 	facts    *foodfacts.Client
 	gemini   *gemini.Client
 	uploads  *Uploads
+	settings *Settings
 }
 
 // NewScanner returns a Scanner service. Someone is waiting with the product in hand, so g should use fast models.
-func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, uploads *Uploads) *Scanner {
-	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads}
+func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, uploads *Uploads, settings *Settings) *Scanner {
+	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings}
 }
 
 // Barcode looks up a product by the digits of its barcode.
@@ -93,7 +94,11 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 	if err != nil {
 		return domain.ScanResult{}, err
 	}
-	seen, err := s.ask(ctx, labelRules, "What is this product?", gemini.Attachment{MIME: "image/jpeg", Data: photo})
+	language, err := s.settings.language(ctx)
+	if err != nil {
+		return domain.ScanResult{}, err
+	}
+	seen, err := s.ask(ctx, fmt.Sprintf(labelRules, language), "What is this product?", gemini.Attachment{MIME: "image/jpeg", Data: photo})
 	if err != nil {
 		if facts.Draft.Name != "" { // the name alone is still useful
 			return facts, nil

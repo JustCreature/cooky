@@ -54,6 +54,12 @@ You need Spotify Premium.
 Spotify ends the sign-in after six months; then press the button again. The sign-in is stored in
 `data/spotify.json`, which is not part of the backups.
 
+## Recipes
+
+New recipes, their names and their ingredients are always in the language of the household, also when a video or a message is in another one.
+It is English until you choose another one with the button next to *Recipes* on the Cook tab. Buttons and menus stay in English.
+Recipes only use goods that supermarkets in `COUNTRY` (Germany by default) sell. Products that you scan keep the name on their package.
+
 ## Voice control
 
 Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",

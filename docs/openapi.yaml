@@ -475,9 +475,8 @@ components:
           minLength: 1
           type: string
         product_id:
-          description: The matching fridge product
+          description: The same thing in the fridge. Without it, the product with the same name
           format: int64
-          readOnly: true
           type: integer
         store_category:
           enum:
@@ -1384,6 +1383,25 @@ components:
         - started_at
         - timers
         - used
+      type: object
+    Settings:
+      additionalProperties: false
+      properties:
+        language:
+          description: Language of recipes and goods
+          enum:
+            - en
+            - de
+            - ru
+            - uk
+            - es
+            - fr
+            - it
+            - pl
+            - tr
+          type: string
+      required:
+        - language
       type: object
     ShoppingItem:
       additionalProperties: false
@@ -3644,6 +3662,45 @@ paths:
       summary: Prompt to paste into the Gemini app
       tags:
         - Assistant
+  /api/settings:
+    get:
+      operationId: get-settings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: The language of recipes and goods
+      tags:
+        - Settings
+    put:
+      operationId: update-settings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Settings"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Change the language of new recipes and goods
+      tags:
+        - Settings
   /api/shopping:
     get:
       operationId: list-shopping

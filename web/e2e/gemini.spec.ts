@@ -39,6 +39,19 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
   await expect(page.getByText("No recipes yet")).toBeVisible();
 });
 
+test("chooses the language of new recipes", async ({ page }) => {
+  await page.goto("/#cook");
+  const button = page.getByRole("button", { name: "Language of recipes" });
+  await expect(button).toHaveText("English");
+  await button.click();
+  await page.getByRole("radio", { name: "Deutsch" }).click();
+  await expect(page.getByRole("radio", { name: "Deutsch" })).toBeChecked();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(button).toHaveText("Deutsch");
+  await page.reload();
+  await expect(button).toHaveText("Deutsch");
+});
+
 test("shows errors on top of the chat", async ({ page, request }) => {
   const created = await request.post("/api/recipes/generate", { data: { wish: "ramen with tofu" } });
   const { id } = (await created.json()) as { id: number };

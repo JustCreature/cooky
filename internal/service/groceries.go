@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"log/slog"
 	"slices"
@@ -20,7 +21,7 @@ const (
 - Several photos can show the same product, for example its front and its nutrition table: list it once and use all of them.
 - "photo" is the number of the photo that shows it best, starting with 0. "alone" is true when that photo shows no other product.
 - Leave out the products under "recognised": other photos have already shown their barcode.
-- "name" is the product name with the brand in brackets, in the language of the packaging. Loose food has a simple name such as "Tomaten".
+- "name" is the product name with the brand in brackets, as the packaging says it. Loose food has a simple name in %s, such as the one for tomatoes.
 - "barcode" has the digits printed under the barcode, or the ones given for that photo. It is empty when you cannot read all of them.
 - Give nutrition per 100 g or 100 ml, never per portion. Convert kJ to kcal if kcal is missing.
 - When a photo shows the nutrition table (German "Nährwerte"), copy its values, and "basis" is "label".
@@ -151,7 +152,11 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 	properties, required := productSchema()
 	properties["photo"], properties["alone"] = map[string]any{"type": "integer"}, map[string]any{"type": "boolean"}
 	schema := object(map[string]any{"products": list(object(properties, append(required, "photo", "alone")...))}, "products")
-	if err := s.gemini.JSON(ctx, groceryRules, string(raw), schema, &answer, attachments...); err != nil {
+	language, err := s.scanner.settings.language(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.gemini.JSON(ctx, fmt.Sprintf(groceryRules, language), string(raw), schema, &answer, attachments...); err != nil {
 		return nil, err
 	}
 	var seen []grocery

@@ -46,6 +46,7 @@ func (a *App) Run(ctx context.Context) {
 // Tests pass their own clock and a config that points at fake services.
 func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, now func() time.Time) (*App, error) {
 	hub := events.NewHub()
+	settings := service.NewSettings(repo.NewSettings(db), hub, cfg.Country)
 	client := &http.Client{Timeout: 10 * time.Second}
 
 	systemRepo := repo.NewSystem(db)
@@ -89,18 +90,18 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		RedirectURL: spotify.CallbackURL(cfg.PublicURL), File: cfg.SpotifyFile(), Now: now,
 	}, hub)
 	memories := service.NewMemories(repo.NewMemories(db), quick, uploads, cfg.MemoryDir(), hub, cfg.Zone, now)
-	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, hub, ctx.Done())
-	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, ctx.Done())
+	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, settings, hub, ctx.Done())
+	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, settings, ctx.Done())
 	mediaRecipes := service.NewMediaRecipes(assistant, media, video)
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
-	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads)
+	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads, settings)
 
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
-	operator := service.NewOperator(quick, local, macros, repo.NewChats(db), cfg.Zone, now)
+	operator := service.NewOperator(quick, local, macros, repo.NewChats(db), settings, cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator), Hub: hub, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator), Settings: settings, Hub: hub, Web: web,
 	})
 
 	var notify func(context.Context, string) error
