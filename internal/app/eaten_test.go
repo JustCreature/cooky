@@ -61,6 +61,53 @@ func TestWhatSomebodyEatsLeavesTheFridge(t *testing.T) {
 	k.expectLevels(t, "an empty diary", "Bread have; Cheese have, 500 g")
 }
 
+func TestAnotherPortionOfWhatTheFridgeDidNotHave(t *testing.T) {
+	k := start(t)
+	cheese := k.addProduct(t, measured("Cheese", "g", 80, 400))
+	ham := k.addProduct(t, measured("Ham", "g", 100, 400))
+	bread := k.addProduct(t, product("Bread", "have")) // nobody knows how much
+	eat := func(product domain.Product, grams float64) int64 {
+		t.Helper()
+		k.log(t, map[string]any{"product_id": product.ID, "amount": grams})
+		list := k.entries(t)
+		return list[len(list)-1].ID
+	}
+
+	much := eat(cheese, 200) // 80 of them were there
+	k.correct(t, much, map[string]any{"times": 0.5})
+	k.expectLevels(t, "100 g are still more than there was", "Bread have; Cheese out; Ham have, 100 g")
+	k.correct(t, much, map[string]any{"times": 0.5})
+	k.expectLevels(t, "50 of the 80 g", "Bread have; Cheese low, 30 g; Ham have, 100 g")
+
+	slices := eat(ham, 80)
+	k.correct(t, slices, map[string]any{"times": 2})
+	k.expectLevels(t, "more than there was", "Bread have; Cheese low, 30 g; Ham out")
+	k.correct(t, slices, map[string]any{"times": 0.5})
+	k.expectLevels(t, "the first portion again", "Bread have; Cheese low, 30 g; Ham low, 20 g")
+
+	// "I ate 50 g of the bread, 300 g are left. No, it was 75 g." Then 300 g are still left.
+	slice := eat(bread, 50)
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", bread.ID), map[string]any{"quantity": 300})
+	k.correct(t, slice, map[string]any{"times": 1.5})
+	k.expectLevels(t, "counted after the meal", "Bread have, 300 g; Cheese low, 30 g; Ham low, 20 g")
+	k.correct(t, slice, map[string]any{"times": 0.5})
+	k.expectLevels(t, "none of it came from what was counted", "Bread have, 300 g; Cheese low, 30 g; Ham low, 20 g")
+}
+
+func TestTwoPeopleShareSomethingFromTheFridge(t *testing.T) {
+	k := start(t)
+	pizza := k.addProduct(t, measured("Pizza", "g", 400, 400))
+	for person, percent := range map[string]float64{"me": 62.5, "wife": 37.5} {
+		k.log(t, map[string]any{"product_id": pizza.ID, "amount": 400, "percent": percent, "person": person})
+	}
+	k.expectLevels(t, "eaten once", "Pizza out")
+	for _, e := range k.entries(t) {
+		if want := map[string]string{"me": "250 g 360", "wife": "150 g 216"}[e.Person]; fmt.Sprintf("%s %.0f", e.Amount, e.Kcal) != want {
+			t.Errorf("%s = %s %.0f, want %s", e.Person, e.Amount, e.Kcal, want)
+		}
+	}
+}
+
 func TestTheAppDividesASharedDish(t *testing.T) {
 	k := start(t)
 	doner := map[string]any{"name": "Döner", "macros": map[string]any{"kcal": 800, "protein": 45, "fat": 40, "carbs": 65}, "source": "estimate", "confidence": 70}

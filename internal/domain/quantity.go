@@ -125,27 +125,28 @@ func (d *ProductDraft) Use(grams float64) (taken float64) {
 	if d.Quantity == nil || !ok || amount <= 0 {
 		return 0
 	}
-	before := *d.Quantity
+	if taken = grams; amount > *d.Quantity {
+		taken, _ = d.Grams(*d.Quantity, d.DefaultUnit)
+	}
 	d.TakeBack(amount)
 	if d.StockStatus == StockHave && d.scarce() {
 		d.StockStatus = StockLow
 	}
-	taken, _ = d.Grams(before-*d.Quantity, d.DefaultUnit)
 	return taken
 }
 
-// GiveBack undoes Use, also the level that follows from the quantity.
+// GiveBack undoes Use, also the level that follows from the quantity. More food never lowers the level.
 func (d *ProductDraft) GiveBack(grams float64) {
 	amount, ok := d.InUnit(grams, "g")
 	if d.Quantity == nil || !ok || amount <= 0 {
 		return
 	}
-	was := d.scarce()
+	out, scarce := d.StockStatus == StockOut, d.scarce()
 	d.Measure(*d.Quantity + amount)
 	switch {
-	case d.scarce():
+	case out && d.scarce():
 		d.StockStatus = StockLow
-	case was:
+	case scarce && !d.scarce():
 		d.StockStatus = StockHave
 	}
 }

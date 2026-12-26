@@ -38,24 +38,23 @@ func entries(ctx context.Context, db querier, where string, arg any) ([]domain.M
 	return collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
 		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Source, &e.Confidence,
-			&e.ProductID, &e.Taken)
+			&e.ProductID, &e.Eaten, &e.Taken)
 	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs, source, confidence,
-		product_id, taken_grams
+		product_id, eaten_grams, taken_grams
 		FROM macro_logs WHERE `+where, arg)
 }
 
 // Correct changes an entry, and takes the difference out of the fridge or puts it back.
 func (r *Macros) Correct(ctx context.Context, id int64, change func(*domain.MacroEntry)) error {
 	return r.edit(ctx, id, func(tx *sql.Tx, e domain.MacroEntry) error {
-		before := e.Taken
+		before := e.Eaten
 		change(&e)
-		taken, err := moveStock(ctx, tx, e.ProductID, e.Taken-before)
-		if err != nil {
+		if err := moveStock(ctx, tx, &e, before); err != nil {
 			return err
 		}
 		return mustAffect(tx.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?, grams_or_portion = ?,
-			kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ?, taken_grams = ? WHERE id = ?`,
-			e.Date, e.Person, e.Meal, e.Name, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, before+taken, id))
+			kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ? WHERE id = ?`,
+			e.Date, e.Person, e.Meal, e.Name, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.Eaten, e.Taken, id))
 	})
 }
 
@@ -79,21 +78,12 @@ func (r *Macros) edit(ctx context.Context, id int64, change func(*sql.Tx, domain
 	return tx.Commit()
 }
 
-// moveStock takes grams of a product out of the fridge, or puts them back when they are negative. It returns how many it
-// really were, because the fridge may have less.
-func moveStock(ctx context.Context, tx *sql.Tx, product *int64, grams float64) (taken float64, err error) {
-	if product == nil || grams == 0 {
-		return 0, nil
+// moveStock takes what somebody ate out of the fridge, or puts it back, when the entry was about another amount before.
+func moveStock(ctx context.Context, tx *sql.Tx, e *domain.MacroEntry, before float64) error {
+	if e.ProductID == nil || e.Eaten == before {
+		return nil
 	}
-	err = changeStock(ctx, tx, *product, func(d *domain.ProductDraft) {
-		if grams > 0 {
-			taken = d.Use(grams)
-			return
-		}
-		d.GiveBack(-grams)
-		taken = grams
-	})
-	return taken, err
+	return changeStock(ctx, tx, *e.ProductID, func(d *domain.ProductDraft) { e.MoveStock(d, before) })
 }
 
 // Totals sums up each day from one date to another, both included. Days without entries are missing.
@@ -126,7 +116,7 @@ func (r *Macros) Add(ctx context.Context, e domain.MacroEntry) (int64, error) {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if e.Taken, err = moveStock(ctx, tx, e.ProductID, e.Taken); err != nil {
+	if err := moveStock(ctx, tx, &e, 0); err != nil {
 		return 0, err
 	}
 	id, err := insertEntry(ctx, tx, e)
@@ -138,9 +128,11 @@ func (r *Macros) Add(ctx context.Context, e domain.MacroEntry) (int64, error) {
 
 func insertEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) (id int64, err error) {
 	if err := tx.QueryRowContext(ctx, `INSERT INTO macro_logs
-		(log_date, person, meal_type, entry_name, session_id, product_id, grams_or_portion, kcal, protein, fat, carbs, source, confidence, taken_grams)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-		e.Date, e.Person, e.Meal, e.Name, e.SessionID, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.Taken).Scan(&id); err != nil {
+		(log_date, person, meal_type, entry_name, session_id, product_id, grams_or_portion, kcal, protein, fat, carbs, source, confidence,
+		eaten_grams, taken_grams)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		e.Date, e.Person, e.Meal, e.Name, e.SessionID, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence,
+		e.Eaten, e.Taken).Scan(&id); err != nil {
 		return 0, fmt.Errorf("log food: %w", err)
 	}
 	return id, nil
@@ -149,7 +141,9 @@ func insertEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) (id int64
 // Delete removes a diary entry, and puts back what it took out of the fridge.
 func (r *Macros) Delete(ctx context.Context, id int64) error {
 	return r.edit(ctx, id, func(tx *sql.Tx, e domain.MacroEntry) error {
-		if _, err := moveStock(ctx, tx, e.ProductID, -e.Taken); err != nil {
+		before := e.Eaten
+		e.Eaten = 0
+		if err := moveStock(ctx, tx, &e, before); err != nil {
 			return err
 		}
 		return mustAffect(tx.ExecContext(ctx, "DELETE FROM macro_logs WHERE id = ?", id))

@@ -1236,7 +1236,7 @@ export interface components {
             person?: "me" | "wife";
             /**
              * Format: double
-             * @description For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and what the fridge has lost, and keeps the source. Not together with macros
+             * @description For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros
              */
             times?: number;
         };
@@ -1458,7 +1458,7 @@ export interface components {
         NewEntry: {
             /**
              * Format: double
-             * @description With product_id
+             * @description With product_id. Together with percent, the amount that people share
              */
             amount?: number;
             /**
@@ -1476,7 +1476,7 @@ export interface components {
             name?: string;
             /**
              * Format: double
-             * @description The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with macros
+             * @description The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros
              */
             percent?: number;
             /** @enum {string} */

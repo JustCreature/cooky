@@ -87,8 +87,8 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 			return entry, fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories", domain.ErrInvalid)
 		}
 		entry.Macros, entry.Origin = *n.Macros, domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
-		if n.Percent > 0 {
-			entry.Macros, entry.Amount = n.Macros.Times(n.Percent/100), number(n.Percent)+"%"
+		if n.Percent != nil {
+			entry.Macros, entry.Amount = n.Macros.Times(*n.Percent/100), number(*n.Percent)+"%"
 		}
 	}
 	if err != nil {
@@ -109,12 +109,16 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	if !product.HasNutrition() {
 		return fmt.Errorf("%w: add the nutrition of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
-	grams, ok := product.Grams(n.Amount, n.Unit)
+	amount := n.Amount
+	if n.Percent != nil {
+		amount *= *n.Percent / 100
+	}
+	grams, ok := product.Grams(amount, n.Unit)
 	if !ok {
 		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
-	entry.Name, entry.ProductID, entry.Taken = product.Name, &product.ID, grams
-	entry.Amount, entry.Macros, entry.Origin = number(n.Amount)+" "+n.Unit, product.In(grams), product.Origin
+	entry.Name, entry.ProductID, entry.Eaten = product.Name, &product.ID, grams
+	entry.Amount, entry.Macros, entry.Origin = number(amount)+" "+n.Unit, product.In(grams), product.Origin
 	return nil
 }
 
@@ -123,14 +127,14 @@ func (s *Macros) fromRecipe(ctx context.Context, entry *domain.MacroEntry, n dom
 	if err != nil {
 		return err
 	}
-	if n.Percent <= 0 {
+	if n.Percent == nil {
 		return fmt.Errorf("%w: how much of the dish did you eat?", domain.ErrInvalid)
 	}
 	if recipe.Nutrition.Kcal == 0 {
 		return fmt.Errorf("%w: the fridge does not know the nutrition of any ingredient of %s", domain.ErrInvalid, recipe.Title)
 	}
-	entry.Name, entry.Amount = recipe.Title, number(n.Percent)+"%"
-	entry.Macros, entry.Origin = recipe.Nutrition.Times(n.Percent/100), recipe.Nutrition.Origin
+	entry.Name, entry.Amount = recipe.Title, number(*n.Percent)+"%"
+	entry.Macros, entry.Origin = recipe.Nutrition.Times(*n.Percent/100), recipe.Nutrition.Origin
 	return nil
 }
 
@@ -144,7 +148,7 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 		entry.Date, entry.Person = cmp.Or(c.Date, entry.Date), cmp.Or(c.Person, entry.Person)
 		entry.Meal, entry.Name = cmp.Or(c.Meal, entry.Meal), cmp.Or(strings.TrimSpace(c.Name), entry.Name)
 		if c.Times != nil {
-			entry.Macros, entry.Taken, entry.Amount = entry.Times(*c.Times), entry.Taken**c.Times, portion(entry.Amount, *c.Times)
+			entry.Macros, entry.Eaten, entry.Amount = entry.Times(*c.Times), entry.Eaten**c.Times, portion(entry.Amount, *c.Times)
 		}
 		if c.Amount != nil {
 			entry.Amount = strings.TrimSpace(*c.Amount)
@@ -167,7 +171,7 @@ func portion(text string, times float64) string {
 		return text + " × " + number(times)
 	}
 	amount, _ := strconv.ParseFloat(strings.Replace(parts[1], ",", ".", 1), 64) // the pattern allows only numbers
-	return number(math.Round(amount*times*100)/100) + parts[2]
+	return number(amount*times) + parts[2]
 }
 
 // Remove deletes a diary entry. What it took out of the fridge goes back.
@@ -183,4 +187,5 @@ func (s *Macros) changed(err error) error {
 	return err
 }
 
-func number(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+// number shows at most two decimals.
+func number(v float64) string { return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) }
