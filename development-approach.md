@@ -7,6 +7,8 @@ How we build Kitchen Hub. *What* we build is in
 
 - Every change reaches `main` through a PR. **Nothing is merged without the owner's explicit approval.**
 - Only PRs the owner approved are merged: approval of one PR is not approval of the ones above it.
+  An approval is an official one, or a comment from the owner with 👍 and nothing else. Before merging, all threads must be
+  resolved and all checks green.
 - Titles follow `[STAGE N] -n- <name>`, where `n` is the position inside the stage. Example: `[STAGE 0] -2- Go backend foundation`.
 - PRs are **stacked**: each branch starts from the previous one, and each PR targets the previous branch.
 - The stack is updated with **rebase, never merge commits**.

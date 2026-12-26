@@ -1,5 +1,5 @@
 [Unit]
-Description=Copy Kitchen Hub backups to the cloud
+Description=Back up Kitchen Hub, also to the cloud when RCLONE_REMOTE is set
 Wants=network-online.target
 After=network-online.target
 
@@ -8,8 +8,6 @@ Type=oneshot
 User=cooky
 WorkingDirectory=/opt/cooky
 EnvironmentFile=/etc/cooky/env
-# Does nothing until RCLONE_REMOTE is set in /etc/cooky/env.
-ExecCondition=/bin/sh -c 'test -n "$RCLONE_REMOTE"'
 # Set here and not with Environment=, because the file above would win over that.
 ExecStart=/usr/bin/env DATA_DIR=/var/lib/cooky RCLONE_CONFIG=/var/lib/cooky/rclone.conf /opt/cooky/scripts/backup.sh
 SyslogIdentifier=cooky-backup

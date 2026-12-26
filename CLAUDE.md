@@ -9,7 +9,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 ## Rules
 
 - Never commit to `main` or merge a PR without the owner's explicit approval.
-- Merge only PRs the owner approved, one by one. PR titles: `[STAGE N] -n- <name>`.
+- Merge only PRs the owner approved (officially, or with a comment that is only 👍), one by one. PR titles: `[STAGE N] -n- <name>`.
 - Stacked PRs, updated by rebase. Split by meaning, under 2k lines, 3k at most.
 - Integration tests first; unit tests only for tricky pure logic; Playwright with one Chrome for UI.
 - Backend layers: `handler` (endpoints) → `service` (business logic) → `repo` (all SQL). No skipping layers.
@@ -36,6 +36,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- `cooky backup` opens the database, and opening migrates it. A job must use the binary of the running service, not a fresh `bin/cooky`.
+- Homebrew has nothing ready-made for Intel Macs, so installs can take hours. Look for an official download first.
 - `git rebase --onto <new base> <old base> <branch>`: with the branch's own tip as old base, its commits vanish without an error.
   Count the commits after every step.
 - Malformed input must never silently become 0. Read form numbers with `readAmount` or `parseWhole`, which report the field.
