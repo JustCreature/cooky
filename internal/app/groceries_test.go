@@ -23,10 +23,15 @@ const (
 )
 
 // photograph sends photos of barcodes, or of something else when the digits are empty. The caption belongs to the first one.
+// All pictures are ready before the first one is sent, because the bot waits only a moment for the rest of an album.
 func (k kitchen) photograph(t *testing.T, caption, album string, codes ...string) {
 	t.Helper()
+	files := make([]string, len(codes))
 	for i, digits := range codes {
-		message := map[string]any{"photo": []any{map[string]any{"file_id": "small"}, map[string]any{"file_id": k.remote.addPhoto(photo(t, digits))}}}
+		files[i] = k.remote.addPhoto(photo(t, digits))
+	}
+	for i, file := range files {
+		message := map[string]any{"photo": []any{map[string]any{"file_id": "small"}, map[string]any{"file_id": file}}}
 		if album != "" {
 			message["media_group_id"] = album
 		}

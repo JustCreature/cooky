@@ -167,6 +167,11 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func (k kitchen) waitForMessage(t *testing.T, text string) {
 	t.Helper()
+	defer func() {
+		if t.Failed() {
+			t.Logf("messages of the bot:\n%s", k.remote.telegram.messages())
+		}
+	}()
 	eventually(t, fmt.Sprintf("message %q", text), func() bool { return strings.Contains(k.remote.telegram.messages(), text) })
 }
 
