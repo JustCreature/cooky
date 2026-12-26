@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -117,6 +118,20 @@ func (s *Macros) fromRecipe(ctx context.Context, entry *domain.MacroEntry, n dom
 	entry.Name, entry.Amount = recipe.Title, number(n.Percent)+"%"
 	entry.Macros, entry.Origin = recipe.Nutrition.Times(n.Percent/100), recipe.Nutrition.Origin
 	return nil
+}
+
+// Correct changes a diary entry. Whoever types other values knows better than any database.
+func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) error {
+	entry, err := s.repo.Entry(ctx, id)
+	if err != nil {
+		return err
+	}
+	entry.Date, entry.Person = cmp.Or(c.Date, entry.Date), cmp.Or(c.Person, entry.Person)
+	entry.Meal, entry.Name = cmp.Or(c.Meal, entry.Meal), cmp.Or(strings.TrimSpace(c.Name), entry.Name)
+	if c.Macros != nil && *c.Macros != entry.Macros {
+		entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
+	}
+	return s.changed(s.repo.Update(ctx, entry))
 }
 
 // Remove deletes a diary entry.

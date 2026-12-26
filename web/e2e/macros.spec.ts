@@ -33,6 +33,13 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   await expect(summary).toContainText("360 kcal over");
   await expect(page.getByRole("button", { name: /2360 kcal, over the goal/ })).toBeVisible();
 
+  await page.getByRole("button", { name: "Edit Croissant" }).click();
+  await page.getByRole("textbox", { name: "Kcal" }).fill("240");
+  await page.getByRole("radio", { name: "Breakfast" }).click();
+  await page.getByRole("button", { name: "Save food" }).click();
+  await expect(summary).toContainText("1400 kcal left");
+  await expect(page.getByRole("group", { name: "Breakfast" })).toContainText("Croissant");
+
   await page.getByRole("button", { name: "Remove Croissant" }).click();
   await expect(summary).toContainText("1640 kcal left");
 });

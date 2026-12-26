@@ -5,7 +5,7 @@ import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Chooser } from "../../ui/Chooser";
-import { Button, Field } from "../../ui/controls";
+import { Button, Field, NumberField } from "../../ui/controls";
 import { parseAmount, readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
@@ -62,7 +62,7 @@ export function AddFoodSheet({ date, meal: firstMeal, people, person: firstPerso
       <Pills label="Kind of food" options={sources} value={source} onChange={setSource} />
       {source === "fridge" && <FromFridge onAdd={add} />}
       {source === "recipe" && <FromRecipe onAdd={add} />}
-      {source === "manual" && <ByHand onAdd={add} />}
+      {source === "manual" && <ByHand label="Add" onSave={add} />}
     </Sheet>
   );
 }
@@ -154,9 +154,20 @@ const byHand = [
   { key: "protein", label: "Protein g" },
 ] as const;
 
-function ByHand({ onAdd }: { onAdd: OnAdd }) {
-  const [name, setName] = useState("");
-  const [numbers, setNumbers] = useState({ kcal: "", carbs: "", fat: "", protein: "" });
+interface ByHandProps {
+  label: string;
+  /** What to correct. */
+  entry?: Schemas["MacroEntry"];
+  onSave: (food: () => { name: string; macros: Schemas["Macros"] }) => void;
+}
+
+/** Name and nutrition of what somebody ate, typed in. */
+export function ByHand({ label, entry, onSave }: ByHandProps) {
+  const [name, setName] = useState(entry?.name ?? "");
+  const show = (value?: number) => (value === undefined ? "" : String(Math.round(value * 10) / 10));
+  const [numbers, setNumbers] = useState({
+    kcal: show(entry?.kcal), carbs: show(entry?.carbs), fat: show(entry?.fat), protein: show(entry?.protein),
+  });
   const read = () => ({
     kcal: readAmount(numbers.kcal, "Kcal") ?? 0,
     carbs: readAmount(numbers.carbs, "Carbs") ?? 0,
@@ -168,23 +179,16 @@ function ByHand({ onAdd }: { onAdd: OnAdd }) {
       <Field aria-label="Food name" placeholder="What was it?" value={name} onChangeText={setName} />
       <View style={styles.row}>
         {byHand.map(({ key, label }) => (
-          <Field
-            key={key}
-            aria-label={label}
-            placeholder={label}
-            inputMode="decimal"
-            value={numbers[key]}
-            onChangeText={(value) => setNumbers({ ...numbers, [key]: value })}
-          />
+          <NumberField key={key} label={label} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
         ))}
       </View>
       <View style={styles.end}>
         <Button
-          label="Add"
+          label={label}
           name="Save food"
           kind="primary"
           disabled={name.trim() === "" || numbers.kcal.trim() === ""}
-          onPress={() => onAdd(() => ({ name, macros: read() }))}
+          onPress={() => onSave(() => ({ name, macros: read() }))}
         />
       </View>
     </>

@@ -52,11 +52,23 @@ export function Field(props: TextInputProps & { "aria-label": string }) {
   return <TextInput placeholderTextColor={color.muted} {...props} style={[styles.field, props.style]} />;
 }
 
+/** A field for a number, with its name above it. */
+export function NumberField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <View style={styles.number}>
+      <Text style={styles.numberLabel}>{label}</Text>
+      <Field aria-label={label} placeholder="0" inputMode="decimal" value={value} onChangeText={onChange} />
+    </View>
+  );
+}
+
 export function Note({ children }: { children: ReactNode }) {
   return <Text style={styles.note}>{children}</Text>;
 }
 
 const styles = StyleSheet.create({
+  number: { flex: 1, minWidth: 90, gap: 4 },
+  numberLabel: { color: color.muted, fontSize: 14 },
   card: {
     padding: 16,
     gap: 8,

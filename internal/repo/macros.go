@@ -31,11 +31,34 @@ func (r *Macros) SaveProfile(ctx context.Context, p domain.Profile) error {
 
 // Day returns everything the household ate on a day, in the order it was logged.
 func (r *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, error) {
+	return r.entries(ctx, "log_date = ? ORDER BY id", date)
+}
+
+// Entry returns one line of the diary.
+func (r *Macros) Entry(ctx context.Context, id int64) (domain.MacroEntry, error) {
+	found, err := r.entries(ctx, "id = ?", id)
+	if err == nil && len(found) == 0 {
+		err = domain.ErrNotFound
+	}
+	if err != nil {
+		return domain.MacroEntry{}, err
+	}
+	return found[0], nil
+}
+
+func (r *Macros) entries(ctx context.Context, where string, arg any) ([]domain.MacroEntry, error) {
 	return collect(ctx, r.db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
 		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Source, &e.Confidence)
 	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs, source, confidence
-		FROM macro_logs WHERE log_date = ? ORDER BY id`, date)
+		FROM macro_logs WHERE `+where, arg)
+}
+
+// Update stores a corrected entry.
+func (r *Macros) Update(ctx context.Context, e domain.MacroEntry) error {
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?,
+		kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ? WHERE id = ?`,
+		e.Date, e.Person, e.Meal, e.Name, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.ID))
 }
 
 // Totals sums up each day from one date to another, both included. Days without entries are missing.

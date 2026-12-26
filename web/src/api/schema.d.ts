@@ -420,7 +420,8 @@ export interface paths {
         delete: operations["delete-diary-entry"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Correct a diary entry: its calories and nutrients, name, meal, person or day */
+        patch: operations["correct-diary-entry"];
         trace?: never;
     };
     "/api/macros/totals": {
@@ -1164,6 +1165,17 @@ export interface components {
             protein: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        EntryChange: {
+            /** Format: date */
+            date?: string;
+            /** @description What was eaten, not per 100 g. The source becomes manual */
+            macros?: components["schemas"]["Macros"];
+            /** @enum {string} */
+            meal?: "breakfast" | "lunch" | "dinner" | "snack";
+            name?: string;
+            /** @enum {string} */
+            person?: "me" | "wife";
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -3028,6 +3040,57 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "correct-diary-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryChange"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

@@ -3,7 +3,7 @@ import { Image, StyleSheet, Text, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { color } from "../../theme";
-import { Button, Field } from "../../ui/controls";
+import { Button, Field, NumberField } from "../../ui/controls";
 import { readAmount } from "../../ui/numbers";
 import { describeOrigin, type Origin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
@@ -133,7 +133,7 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
         <Pills label="Unit" options={units} value={draft.default_unit} onChange={(default_unit) => set({ default_unit })} />
       </View>
       {draft.default_unit === "pcs" && (
-        <Number label="Grams per piece" value={numbers.grams_per_piece} onChange={(grams_per_piece) => setNumbers({ ...numbers, grams_per_piece })} />
+        <NumberField label="Grams per piece" value={numbers.grams_per_piece} onChange={(grams_per_piece) => setNumbers({ ...numbers, grams_per_piece })} />
       )}
       <View style={styles.identity}>
         <View style={styles.fill}>
@@ -144,7 +144,7 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
       </View>
       <View style={styles.row}>
         {nutrition.map(({ key, label }) => (
-          <Number key={key} label={label} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
+          <NumberField key={key} label={label} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
         ))}
       </View>
       <View style={styles.identity}>
@@ -182,21 +182,11 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
 
 const show = (value?: number) => (value ? String(value) : "");
 
-function Number({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <View style={styles.number}>
-      <Text style={styles.label}>{label}</Text>
-      <Field aria-label={label} placeholder="0" inputMode="decimal" value={value} onChangeText={onChange} />
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   identity: { flexDirection: "row", alignItems: "center", gap: 8 },
   picture: { width: 44, height: 44, borderRadius: 8 },
   fill: { flex: 1 },
-  number: { flex: 1, minWidth: 90, gap: 4 },
   label: { color: color.muted, fontSize: 14 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 10 },
 });

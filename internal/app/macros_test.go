@@ -191,3 +191,23 @@ func TestEveryCalorieHasASourceAndAConfidence(t *testing.T) {
 		t.Errorf("origins =\n%s\nwant\n%s", strings.Join(got, ", "), want)
 	}
 }
+
+func TestCorrectingADiaryEntry(t *testing.T) {
+	k := start(t)
+	k.log(t, map[string]any{"name": "Döner", "macros": map[string]any{"kcal": 650, "protein": 35, "fat": 28, "carbs": 60}, "source": "estimate", "confidence": 55})
+	entry := func() domain.MacroEntry {
+		return call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+today, nil)[0]
+	}
+	path := fmt.Sprintf("/api/macros/diary/%d", entry().ID)
+	call[any](t, k, http.MethodPatch, path, map[string]any{"meal": "dinner", "name": " Dürüm "})
+	if e := entry(); e.Name != "Dürüm" || e.Meal != "dinner" || e.Person != "me" || e.Kcal != 650 || sure(e.Origin) != 55 {
+		t.Errorf("another name and meal changed the calories: %+v", e)
+	}
+	call[any](t, k, http.MethodPatch, path, map[string]any{"macros": map[string]any{"kcal": 800, "protein": 40, "fat": 35, "carbs": 70}})
+	if e := entry(); e.Kcal != 800 || e.Protein != 40 || e.Source != "manual" || sure(e.Origin) != 100 {
+		t.Errorf("corrected = %+v", e)
+	}
+	if code, _ := k.send(t, http.MethodPatch, "/api/macros/diary/99", map[string]any{"name": "Nothing"}); code != 404 {
+		t.Errorf("an entry that does not exist = %d, want 404", code)
+	}
+}

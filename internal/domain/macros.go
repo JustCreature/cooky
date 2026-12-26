@@ -86,6 +86,15 @@ type NewEntry struct {
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"With source estimate: how sure the estimate is, in percent"`
 }
 
+// EntryChange corrects a diary entry. What is missing stays as it was.
+type EntryChange struct {
+	Date   string  `json:"date,omitempty" format:"date"`
+	Person string  `json:"person,omitempty" enum:"me,wife"`
+	Meal   string  `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
+	Name   string  `json:"name,omitempty" maxLength:"120"`
+	Macros *Macros `json:"macros,omitempty" doc:"What was eaten, not per 100 g. The source becomes manual"`
+}
+
 // DayTotal sums up what one person ate on one day.
 type DayTotal struct {
 	Date   string `json:"date" format:"date"`
