@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -25,16 +26,20 @@ type Fridge struct {
 	uploads  *Uploads
 	matcher  *Matcher
 	hub      *events.Hub
+	now      func() time.Time
 
 	adding sync.Mutex // two people may put the same new thing into the fridge at the same time
 }
+
+// samePurchase is how long after a check mark a photo or a scan of the product still belongs to the same purchase.
+const samePurchase = 30 * time.Minute
 
 // matchTime is how long someone who ticks something off may have to wait for Gemini.
 const matchTime = 6 * time.Second
 
 // NewFridge returns a Fridge service.
-func NewFridge(products *repo.Products, shopping *repo.Shopping, uploads *Uploads, matcher *Matcher, hub *events.Hub) *Fridge {
-	return &Fridge{products: products, shopping: shopping, uploads: uploads, matcher: matcher, hub: hub}
+func NewFridge(products *repo.Products, shopping *repo.Shopping, uploads *Uploads, matcher *Matcher, hub *events.Hub, now func() time.Time) *Fridge {
+	return &Fridge{products: products, shopping: shopping, uploads: uploads, matcher: matcher, hub: hub, now: now}
 }
 
 // Products returns all products by name.
@@ -64,6 +69,7 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 	if err != nil {
 		return domain.Product{}, err
 	}
+	d.Settle(nil)
 	id, err := s.products.Create(ctx, d, rated(d, o))
 	if err != nil {
 		return domain.Product{}, err
@@ -85,7 +91,9 @@ func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.P
 	better, origin := refreshed(product, d, o)
 	err := s.UpdateProduct(ctx, product.ID, better, origin)
 	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) { // the stock is right in any case
-		err = s.SetStock(ctx, product.ID, better.StockStatus)
+		stock := domain.ProductDraft{StockStatus: d.StockStatus, Quantity: d.Quantity, Package: d.Package, DefaultUnit: d.DefaultUnit, GramsPerPiece: d.GramsPerPiece}
+		better, origin = refreshed(product, stock, domain.Origin{Source: domain.SourceShopping})
+		err = s.UpdateProduct(ctx, product.ID, better, origin)
 	}
 	if err == nil && !sameName(product.Name, d.Name) {
 		err = s.products.LearnName(ctx, product.ID, d.Name)
@@ -99,10 +107,25 @@ func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.P
 	return s.products.Get(ctx, product.ID)
 }
 
-// refreshed is a product with what is newly known about it. The name stays, because recipes use it.
+// beforePurchase returns a product without what check marks have just added, because a photo or a scan knows better how much
+// it was.
+func (s *Fridge) beforePurchase(ctx context.Context, id int64) (domain.Product, error) {
+	counted, err := s.shopping.Counted(ctx, id, s.now().Add(-samePurchase))
+	if err != nil {
+		return domain.Product{}, err
+	}
+	product, err := s.products.Get(ctx, id)
+	if product.Quantity != nil && counted > 0 {
+		left := max(0, *product.Quantity-counted)
+		product.Quantity = &left
+	}
+	return product, err
+}
+
+// refreshed is a product with what is newly known about it, and with the bought quantity of the draft, or one package.
+// The name stays, because recipes use it.
 func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.ProductDraft, domain.Origin) {
 	draft, origin := product.ProductDraft, product.Origin
-	draft.StockStatus = d.StockStatus
 	if draft.Barcode == "" {
 		draft.Barcode = d.Barcode
 	}
@@ -112,9 +135,40 @@ func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (
 	if better(d, o, product) {
 		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = d.Kcal, d.Protein, d.Fat, d.Carbs
 		draft.DefaultUnit, draft.GramsPerPiece = d.DefaultUnit, d.GramsPerPiece
+		draft.Quantity, draft.Package = inUnitOf(draft, product.ProductDraft, draft.Quantity), inUnitOf(draft, product.ProductDraft, draft.Package)
 		origin = o
 	}
+	if size := inUnitOf(draft, d, d.Package); size != nil {
+		draft.Package = size
+	}
+	if d.StockStatus != domain.StockHave {
+		draft.Mark(d.StockStatus)
+		return draft, origin
+	}
+	bought := inUnitOf(draft, d, d.Quantity)
+	if bought == nil {
+		bought = draft.Package
+	}
+	draft.Bought(bought)
 	return draft, origin
+}
+
+// inUnitOf converts an amount from one draft to the unit of another. It is nil when that is not possible.
+func inUnitOf(to, from domain.ProductDraft, amount *float64) *float64 {
+	if amount == nil {
+		return nil
+	}
+	if to.DefaultUnit == from.DefaultUnit {
+		return amount
+	}
+	grams, ok := from.Grams(*amount, from.DefaultUnit)
+	if !ok {
+		return nil
+	}
+	if converted, ok := to.InUnit(grams, "g"); ok && converted > 0 {
+		return &converted
+	}
+	return nil
 }
 
 // better reports whether new nutrition values should replace the ones of a product. What a person has typed is only
@@ -141,6 +195,7 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err != nil {
 		return err
 	}
+	d.Settle(before.Quantity)
 	if err := s.changed(s.products.Update(ctx, id, d, rated(d, o))); err != nil {
 		return err
 	}
@@ -182,9 +237,31 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (
 	return d, nil
 }
 
-// SetStock changes how much of a product is left.
-func (s *Fridge) SetStock(ctx context.Context, id int64, status string) error {
-	return s.changed(s.products.SetStock(ctx, id, status))
+// SetStock changes how much of a product is left: its level, its quantity in the default unit, or both. An empty level and
+// a quantity of nil stay as they are.
+func (s *Fridge) SetStock(ctx context.Context, id int64, level string, quantity *float64) error {
+	if level == "" && quantity == nil {
+		return fmt.Errorf("%w: enter have, low or out, or a quantity", domain.ErrInvalid)
+	}
+	return s.changed(s.products.ChangeStock(ctx, id, func(d *domain.ProductDraft) {
+		if level != "" {
+			d.Mark(level)
+		}
+		if quantity != nil {
+			d.Measure(*quantity)
+		}
+	}))
+}
+
+// Restock adds what somebody says they have bought, such as "2 l", or one package when they do not say how much.
+func (s *Fridge) Restock(ctx context.Context, id int64, bought string) error {
+	return s.changed(s.products.ChangeStock(ctx, id, func(d *domain.ProductDraft) {
+		amount := d.Package
+		if said, ok := d.Amount(bought); ok && said > 0 {
+			amount = &said
+		}
+		d.Bought(amount)
+	}))
 }
 
 // DeleteProduct removes a product.
@@ -257,7 +334,8 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 		return err
 	}
 	purchases := make([]domain.Purchase, 0, len(ids))
-	created := map[string]int{}   // purchases of new products by name, so that two recipes needing eggs create them once
+	groups := map[string]int{} // purchases by product, or by name for new ones, so that two recipes needing eggs buy them once
+	needs := [][]domain.ShoppingItem{}
 	linked := map[string]*int64{} // products of the items that know theirs, for the others with the same name
 	for _, item := range bought {
 		if item.ProductID != nil {
@@ -271,18 +349,50 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 		if p := findProduct(products, item.Name); item.ProductID == nil && p != nil {
 			item.ProductID = &p.ID
 		}
-		if item.ProductID == nil {
-			if first, ok := created[nameKey(item.Name)]; ok {
-				purchases[first].ItemIDs = append(purchases[first].ItemIDs, item.ID)
-				continue
-			}
-			created[nameKey(item.Name)] = len(purchases)
+		key := nameKey(item.Name)
+		if item.ProductID != nil {
+			key = fmt.Sprintf("#%d", *item.ProductID)
 		}
-		purchases = append(purchases, domain.Purchase{ItemIDs: []int64{item.ID}, ProductID: item.ProductID, Product: domain.ProductDraft{
+		if at, ok := groups[key]; ok {
+			purchases[at].ItemIDs, needs[at] = append(purchases[at].ItemIDs, item.ID), append(needs[at], item)
+			continue
+		}
+		groups[key] = len(purchases)
+		purchases, needs = append(purchases, domain.Purchase{ItemIDs: []int64{item.ID}, ProductID: item.ProductID, Product: domain.ProductDraft{
 			Name: item.Name, Category: item.StoreCategory, StockStatus: domain.StockHave, DefaultUnit: "g",
-		}})
+		}}), append(needs, []domain.ShoppingItem{item})
 	}
-	return s.changed(s.shopping.Buy(ctx, purchases))
+	for i := range purchases {
+		p := &purchases[i]
+		if p.ProductID == nil {
+			if _, unit, ok := domain.ParseAmount(needs[i][0].Quantity); ok && unit == "ml" {
+				p.Product.DefaultUnit = unit
+			}
+			p.Product.Quantity = purchased(p.Product, needs[i])
+		} else if at := slices.IndexFunc(products, func(known domain.Product) bool { return known.ID == *p.ProductID }); at >= 0 {
+			p.Amount = purchased(products[at].ProductDraft, needs[i])
+		}
+	}
+	return s.changed(s.shopping.Buy(ctx, purchases, s.now()))
+}
+
+// purchased returns how much of a product was bought when these items are checked off, or nil when nobody knows. People write
+// down what they buy, such as "2 l". A recipe only says what it needs, and that is bought in whole packages.
+func purchased(d domain.ProductDraft, items []domain.ShoppingItem) *float64 {
+	sum, exact := 0.0, true
+	for _, item := range items {
+		amount, ok := d.Amount(item.Quantity)
+		sum += amount
+		exact = exact && ok && item.RecipeID == nil
+	}
+	if exact && sum > 0 {
+		return &sum
+	}
+	if d.Package == nil {
+		return nil
+	}
+	packages := max(1, math.Ceil(sum / *d.Package)) * *d.Package
+	return &packages
 }
 
 // recognise asks Gemini which products the items are that have a name we have not seen before. "Eggs" may well be the
@@ -321,7 +431,7 @@ func (s *Fridge) buyAs(ctx context.Context, productID int64, ids ...int64) ([]st
 		return nil, err
 	}
 	var names []string
-	purchase := domain.Purchase{ProductID: &productID}
+	purchase := domain.Purchase{ProductID: &productID, Counted: true}
 	for _, i := range items {
 		if !i.IsBought && slices.Contains(ids, i.ID) {
 			names, purchase.ItemIDs = append(names, i.Name), append(purchase.ItemIDs, i.ID)
@@ -330,10 +440,11 @@ func (s *Fridge) buyAs(ctx context.Context, productID int64, ids ...int64) ([]st
 	if len(names) == 0 {
 		return nil, nil
 	}
-	return names, s.changed(s.shopping.Buy(ctx, []domain.Purchase{purchase}))
+	return names, s.changed(s.shopping.Buy(ctx, []domain.Purchase{purchase}, s.now()))
 }
 
-// PutBack undoes a check mark. The product keeps its stock level, because nobody knows what it was before.
+// PutBack undoes check marks, and takes back what they have added. A product without a quantity keeps its level, because
+// nobody knows what it was before.
 func (s *Fridge) PutBack(ctx context.Context, ids ...int64) error {
 	return s.changed(s.shopping.PutBack(ctx, ids...))
 }

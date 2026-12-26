@@ -150,7 +150,8 @@ func (s *Recipes) SetPlanned(ctx context.Context, id int64, planned bool) error 
 	return nil
 }
 
-// Missing returns the ingredients of a recipe that are not at home, or running low.
+// Missing returns the ingredients of a recipe that are not at home, or running low. When the fridge knows how much there is,
+// that decides, and only the rest is missing.
 func (s *Recipes) Missing(ctx context.Context, recipe domain.Recipe) ([]domain.ShoppingItem, error) {
 	products, err := s.products.List(ctx)
 	if err != nil {
@@ -159,12 +160,13 @@ func (s *Recipes) Missing(ctx context.Context, recipe domain.Recipe) ([]domain.S
 	var missing []domain.ShoppingItem
 	for _, i := range recipe.Ingredients {
 		p := ingredientProduct(products, i)
-		if p != nil && p.StockStatus == domain.StockHave {
-			continue
-		}
 		need := domain.ShoppingItem{Name: i.Name, Quantity: i.Quantity(), StoreCategory: i.StoreCategory}
 		if p != nil { // the ingredient itself can still name a product that was deleted a moment ago
-			need.ProductID = &p.ID
+			missing, enough := p.Lacks(i)
+			if enough {
+				continue
+			}
+			need.ProductID, need.Quantity = &p.ID, missing
 		}
 		missing = append(missing, need)
 	}

@@ -2,6 +2,7 @@ import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { describeOrigin } from "../../ui/origin";
 import { showError, showToast } from "../../ui/toast";
+import { formatQuantity } from "./quantity";
 
 export type Product = Schemas["Product"];
 export type Draft = Schemas["ProductDraft"];
@@ -30,6 +31,9 @@ export const pictureUrl = (name: string) => `/api/uploads/${name}`;
 
 /** Bought from the shopping list, and nobody has entered its nutrition yet. */
 export const lacksNutrition = (p: Product) => p.source === "shopping";
+
+/** How much there is, such as "1.5 kg". Undefined when nobody knows, or when there is nothing. */
+export const quantityOf = (p: Product) => (p.quantity ? formatQuantity(p.quantity, p.default_unit) : undefined);
 
 /** The energy of a product for lists to choose from. */
 export const per100 = (p: Product) =>
