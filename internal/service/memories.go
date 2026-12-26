@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -153,96 +150,6 @@ func (s *Memories) Run(ctx context.Context) {
 		case <-time.After(importPause):
 		}
 	}
-}
-
-// importFiles reads every text and picture once, also in subdirectories. A name like "2024-07-31 beach.txt" sets the date.
-func (s *Memories) importFiles(ctx context.Context) error {
-	names, err := s.repo.Imported(ctx)
-	if err != nil {
-		return err
-	}
-	known := make(map[string]bool, len(names))
-	for _, name := range names {
-		known[name] = true
-	}
-	added := false
-	defer func() {
-		if added {
-			s.hub.Publish(TopicMemories)
-		}
-	}()
-	return filepath.WalkDir(s.dir, func(path string, file fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // the directory is optional
-		}
-		if err != nil || ctx.Err() != nil {
-			return errors.Join(err, ctx.Err())
-		}
-		if strings.HasPrefix(file.Name(), ".") {
-			if file.IsDir() {
-				return fs.SkipDir // trash, thumbnails and the like
-			}
-			return nil
-		}
-		name, err := filepath.Rel(s.dir, path)
-		if err != nil || !file.Type().IsRegular() || known[name] {
-			return err
-		}
-		info, err := file.Info()
-		if err != nil {
-			return err
-		}
-		m, err := s.readFile(ctx, path, info.Size())
-		if errors.Is(err, domain.ErrInvalid) {
-			slog.WarnContext(ctx, "memory file skipped", "file", name, "err", err)
-			if s.now().Sub(info.ModTime()) < importPause {
-				return nil // it may still be copied, so the next round looks again
-			}
-			return s.repo.Skip(ctx, name)
-		}
-		if err != nil || m.Text == "" {
-			return err // Gemini is busy or has no key: the next round continues here
-		}
-		if _, err := s.repo.Import(ctx, name, m); err != nil {
-			s.uploads.Remove(ctx, m.Photo)
-			return err
-		}
-		added = true
-		if m.Photo == "" {
-			return nil
-		}
-		s.hub.Publish(TopicMemories) // a large library takes hours, so show every photo at once
-		select {                     // free keys allow only a few requests per minute
-		case <-ctx.Done():
-		case <-time.After(photoPause):
-		}
-		return nil
-	})
-}
-
-// readFile returns an empty memory for files of other kinds.
-func (s *Memories) readFile(ctx context.Context, path string, size int64) (domain.Memory, error) {
-	picture, limit := false, int64(maxMemoryFile)
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".txt", ".md":
-	case ".jpg", ".jpeg", ".png", ".webp":
-		picture, limit = true, maxPhotoFile
-	default:
-		return domain.Memory{}, nil
-	}
-	if size > limit {
-		return domain.Memory{}, fmt.Errorf("%w: the file has %d bytes, the limit is %d", domain.ErrInvalid, size, limit)
-	}
-	data, err := os.ReadFile(path) //nolint:gosec // the path comes from our own directory listing
-	if err != nil {
-		return domain.Memory{}, err
-	}
-	m := domain.Memory{EventDate: fileDate.FindString(filepath.Base(path))}
-	if !picture {
-		m.Text = string(data)
-		return validMemory(m)
-	}
-	return s.look(ctx, m, data)
 }
 
 // AddPhoto stores a memory with a picture. Gemini describes the picture when there is no text.
