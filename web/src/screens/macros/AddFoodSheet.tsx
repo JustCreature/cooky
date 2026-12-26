@@ -5,12 +5,13 @@ import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Chooser } from "../../ui/Chooser";
-import { Button, Field, NumberField } from "../../ui/controls";
+import { Button, Field, Note, NumberField } from "../../ui/controls";
 import { parseAmount, readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
 import { lacksNutrition, per100 } from "../fridge/products";
+import { formatQuantity } from "../fridge/quantity";
 import type { Person, Profile } from "./stats";
 
 type NewEntry = Schemas["NewEntry"];
@@ -105,6 +106,9 @@ function FromFridge({ onAdd }: { onAdd: OnAdd }) {
             onPress={() => onAdd(() => ({ product_id: product.id, amount: value, unit: product.default_unit }))}
           />
         </View>
+      )}
+      {product?.quantity !== undefined && (
+        <Note>{`${formatQuantity(product.quantity, product.default_unit)} at home. What you add here goes out of the fridge.`}</Note>
       )}
     </>
   );

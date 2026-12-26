@@ -66,7 +66,7 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 
 	register(api, huma.Operation{
 		OperationID: "estimate-nutrition", Method: http.MethodPost, Path: "/api/fridge/estimate", Tags: tags,
-		Summary: "Typical nutrition values for food without a label", Errors: []int{http.StatusServiceUnavailable},
+		Summary: "Typical nutrition values per 100 g of a single product without a label, such as carrots. Not for a meal", Errors: []int{http.StatusServiceUnavailable},
 	}, func(ctx context.Context, in *estimateInput) (*scanOutput, error) {
 		return scan(scanner.Estimate(ctx, in.Body.Name))
 	})

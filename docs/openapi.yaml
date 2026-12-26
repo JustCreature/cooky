@@ -297,7 +297,7 @@ components:
           type: string
         macros:
           $ref: "#/components/schemas/Macros"
-          description: What was eaten, not per 100 g. The source becomes manual
+          description: Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual
         meal:
           enum:
             - breakfast
@@ -313,6 +313,12 @@ components:
             - me
             - wife
           type: string
+        times:
+          description: "For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and what the fridge has lost, and keeps the source. Not together with macros"
+          exclusiveMinimum: 0
+          format: double
+          maximum: 100
+          type: number
       type: object
     ErrorDetail:
       additionalProperties: false
@@ -775,7 +781,7 @@ components:
           type: string
         macros:
           $ref: "#/components/schemas/Macros"
-          description: With name
+          description: With name. Together with percent, these are the values of the whole dish, and the app calculates the part
         meal:
           enum:
             - breakfast
@@ -784,11 +790,11 @@ components:
             - snack
           type: string
         name:
-          description: For food that is neither a product nor a recipe
+          description: For food that is neither a product nor a recipe. Short and without its parts, such as Döner
           maxLength: 120
           type: string
         percent:
-          description: "With recipe_id: the eaten part of the whole dish"
+          description: The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with macros
           format: double
           maximum: 100
           minimum: 0
@@ -799,6 +805,7 @@ components:
             - wife
           type: string
         product_id:
+          description: Something from the fridge. The amount goes out of the fridge, too
           format: int64
           type: integer
         recipe_id:
@@ -2421,7 +2428,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
-      summary: Typical nutrition values for food without a label
+      summary: Typical nutrition values per 100 g of a single product without a label, such as carrots. Not for a meal
       tags:
         - Fridge
   /api/fridge/products:
@@ -2922,8 +2929,12 @@ paths:
               $ref: "#/components/schemas/NewEntry"
         required: true
       responses:
-        "204":
-          description: No Content
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MacroEntry"
+          description: Created
         "404":
           content:
             application/problem+json:
@@ -2942,7 +2953,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Log a product, a part of a recipe, or anything else by hand
+      summary: Log a product, which also takes it out of the fridge, a part of a recipe, or anything else by hand. Returns the entry with its calories
       tags:
         - Macros
   /api/macros/diary/{id}:
@@ -2976,7 +2987,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Remove a diary entry
+      summary: Remove a diary entry, and put back what it took out of the fridge
       tags:
         - Macros
     patch:
@@ -3015,7 +3026,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Correct a diary entry: its calories and nutrients, name, portion, meal, person or day"
+      summary: "Correct a diary entry: its portion, calories and nutrients, name, meal, person or day"
       tags:
         - Macros
   /api/macros/totals:

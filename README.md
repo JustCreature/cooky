@@ -26,7 +26,7 @@ make run                # http://127.0.0.1:8080
 
 Just write what you want: "I had two eggs and a döner", "The tofu has 150 kcal, not 178", "How much protein is left for today?",
 "Pause the music". The assistant knows every endpoint of the app, chooses the right ones and calls them. It asks before it deletes
-something, and answers ordinary questions, too. It sees the last 10 messages of the chat; "read the last 30" gives it more.
+something, and answers ordinary questions, too. "We split a big döner 50/50" logs half of it for each of you. It sees the last 10 messages of the chat; "read the last 30" gives it more.
 
 **Privacy:** for this, the last 500 messages of each chat are stored in the database, which is part of the backups. With every message, Gemini
 gets the last ones, the fridge, the shopping list, today's calendar and today's food diary.
@@ -75,6 +75,8 @@ A product can also have a quantity, in grams, millilitres or pieces. Enter it in
 
 - **Cooking** takes away what you used when you finish the dish. Correct the amounts under *Used products* before that. At a quarter of
   a package the product becomes *Low*, at zero *Out*. Abandoned dishes take nothing.
+- **Eating** something from the fridge takes it out when you log it in the diary, on the screen or with "I ate 100 g of the cheese". Remove the
+  entry or change its portion, and the difference goes back. A döner from outside and a part of a cooked dish take nothing.
 - **Buying** adds what the shopping list or your message says ("2 l"), otherwise one package. The size of a package comes from the
   barcode, from the photo, or from you. When it is not known, the quantity becomes unknown instead of wrong.
 - **Planning** a recipe puts only what is missing on the list: with 100 g at home, a recipe for 250 g asks for 150 g.

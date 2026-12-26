@@ -6,7 +6,7 @@ test.beforeEach(({ request }) => emptyKitchen(request));
 test.afterEach(({ request }) => emptyKitchen(request));
 
 test("logs food from the fridge and by hand, and removes it", async ({ page, request }) => {
-  const tofu = { name: "Tofu", category: "protein", stock_status: "have", default_unit: "g", kcal_100g: 144, protein_100g: 15, fat_100g: 8, carbs_100g: 2 };
+  const tofu = { name: "Tofu", category: "protein", stock_status: "have", default_unit: "g", quantity: 400, kcal_100g: 144, protein_100g: 15, fat_100g: 8, carbs_100g: 2 };
   await request.post("/api/fridge/products", { data: tofu });
   await page.goto("/#macros");
   const summary = page.getByRole("group", { name: "Summary of You" });
@@ -14,12 +14,15 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
 
   await page.getByRole("button", { name: "Add food to Lunch" }).click();
   await page.getByRole("radio", { name: "Tofu" }).click();
+  await expect(page.getByText("400 g at home. What you add here goes out of the fridge.")).toBeVisible();
   await page.getByLabel("Amount").fill("250");
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(summary).toContainText("1640 kcal left");
   const lunch = page.getByRole("group", { name: "Lunch" });
   await expect(lunch).toContainText("250 g · C 5 F 20 P 38");
   await expect(lunch).toContainText("Typed in · 100% sure");
+  const left = async () => ((await (await request.get("/api/fridge/products")).json()) as { quantity: number }[])[0]?.quantity;
+  expect(await left()).toBe(150);
 
   await page.getByRole("button", { name: "Add food to Snacks" }).click();
   await page.getByRole("radio", { name: "By hand" }).click();
@@ -52,6 +55,11 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   await page.getByRole("button", { name: "Day before" }).click();
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(page.getByRole("group", { name: "Breakfast" })).not.toContainText("Croissant");
+
+  await page.getByRole("radiogroup", { name: "Person" }).getByRole("radio", { name: "You" }).click();
+  await page.getByRole("button", { name: "Remove Tofu" }).click();
+  await expect(lunch).not.toContainText("Tofu");
+  expect(await left()).toBe(400);
 });
 
 test("compares both people, changes a goal and looks at another day", async ({ page, request }) => {

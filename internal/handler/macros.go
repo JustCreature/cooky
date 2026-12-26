@@ -43,6 +43,10 @@ type logInput struct {
 	Body domain.NewEntry
 }
 
+type entryOutput struct {
+	Body domain.MacroEntry
+}
+
 type correctInput struct {
 	ID   int64 `path:"id"`
 	Body domain.EntryChange
@@ -76,15 +80,16 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "log-food", Method: http.MethodPost, Path: "/api/macros/diary", Tags: tags,
-		Summary: "Log a product, a part of a recipe, or anything else by hand", DefaultStatus: http.StatusNoContent,
+		Summary: "Log a product, which also takes it out of the fridge, a part of a recipe, or anything else by hand. Returns the entry with its calories", DefaultStatus: http.StatusCreated,
 		Errors: []int{http.StatusNotFound},
-	}, func(ctx context.Context, in *logInput) (*struct{}, error) {
-		return nil, svc.Log(ctx, in.Body)
+	}, func(ctx context.Context, in *logInput) (*entryOutput, error) {
+		entry, err := svc.Log(ctx, in.Body)
+		return &entryOutput{Body: entry}, err
 	})
 
 	register(api, huma.Operation{
 		OperationID: "correct-diary-entry", Method: http.MethodPatch, Path: "/api/macros/diary/{id}", Tags: tags,
-		Summary: "Correct a diary entry: its calories and nutrients, name, portion, meal, person or day", DefaultStatus: http.StatusNoContent,
+		Summary: "Correct a diary entry: its portion, calories and nutrients, name, meal, person or day", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *correctInput) (*struct{}, error) {
 		return nil, svc.Correct(ctx, in.ID, in.Body)
@@ -92,7 +97,7 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "delete-diary-entry", Method: http.MethodDelete, Path: "/api/macros/diary/{id}", Tags: tags,
-		Summary: "Remove a diary entry", Errors: []int{http.StatusNotFound},
+		Summary: "Remove a diary entry, and put back what it took out of the fridge", Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
 		return nil, svc.Remove(ctx, in.ID)
 	})

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +40,11 @@ func (s *Macros) SaveProfile(ctx context.Context, p domain.Profile) error {
 	if p.DisplayName == "" || p.Goals.Kcal < 1 {
 		return fmt.Errorf("%w: a name and a calorie goal are required", domain.ErrInvalid)
 	}
-	return s.changed(s.repo.SaveProfile(ctx, p))
+	err := s.repo.SaveProfile(ctx, p)
+	if err == nil {
+		s.hub.Publish(TopicMacros)
+	}
+	return err
 }
 
 // Day returns what the household ate on a day.
@@ -62,8 +68,9 @@ func (s *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal
 	return s.repo.Totals(ctx, from, to)
 }
 
-// Log adds food to the diary.
-func (s *Macros) Log(ctx context.Context, n domain.NewEntry) error {
+// Log adds food to the diary. A product goes out of the fridge. A part of a recipe does not: cooking has used its ingredients.
+// It returns what is in the diary now, because the app calculates the values of a portion.
+func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry, error) {
 	entry := domain.MacroEntry{Date: n.Date, Person: n.Person, Meal: n.Meal}
 	var err error
 	switch {
@@ -74,17 +81,21 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) error {
 	default:
 		entry.Name = strings.TrimSpace(n.Name)
 		if n.Source == domain.SourceEstimate && n.Confidence == nil {
-			return fmt.Errorf("%w: an estimate needs a confidence from 0 to 100", domain.ErrInvalid)
+			return entry, fmt.Errorf("%w: an estimate needs a confidence from 0 to 100", domain.ErrInvalid)
 		}
 		if entry.Name == "" || n.Macros == nil {
-			return fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories", domain.ErrInvalid)
+			return entry, fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories", domain.ErrInvalid)
 		}
 		entry.Macros, entry.Origin = *n.Macros, domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
+		if n.Percent > 0 {
+			entry.Macros, entry.Amount = n.Macros.Times(n.Percent/100), number(n.Percent)+"%"
+		}
 	}
 	if err != nil {
-		return err
+		return entry, err
 	}
-	return s.changed(s.repo.Add(ctx, entry))
+	entry.ID, err = s.repo.Add(ctx, entry)
+	return entry, s.changed(err)
 }
 
 func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n domain.NewEntry) error {
@@ -102,7 +113,7 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	if !ok {
 		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
-	entry.Name, entry.ProductID = product.Name, &product.ID
+	entry.Name, entry.ProductID, entry.Taken = product.Name, &product.ID, grams
 	entry.Amount, entry.Macros, entry.Origin = number(n.Amount)+" "+n.Unit, product.In(grams), product.Origin
 	return nil
 }
@@ -123,24 +134,43 @@ func (s *Macros) fromRecipe(ctx context.Context, entry *domain.MacroEntry, n dom
 	return nil
 }
 
-// Correct changes a diary entry. Whoever types other values knows better than any database.
+// Correct changes a diary entry. Whoever types other values knows better than any database. Another portion of the same food
+// is as reliable as the first one.
 func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) error {
-	entry, err := s.repo.Entry(ctx, id)
-	if err != nil {
-		return err
+	if c.Times != nil && c.Macros != nil {
+		return fmt.Errorf("%w: times changes the portion and macros the values, so send only one of them", domain.ErrInvalid)
 	}
-	entry.Date, entry.Person = cmp.Or(c.Date, entry.Date), cmp.Or(c.Person, entry.Person)
-	entry.Meal, entry.Name = cmp.Or(c.Meal, entry.Meal), cmp.Or(strings.TrimSpace(c.Name), entry.Name)
-	if c.Amount != nil {
-		entry.Amount = strings.TrimSpace(*c.Amount)
-	}
-	if c.Macros != nil && *c.Macros != entry.Macros {
-		entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
-	}
-	return s.changed(s.repo.Update(ctx, entry))
+	return s.changed(s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) {
+		entry.Date, entry.Person = cmp.Or(c.Date, entry.Date), cmp.Or(c.Person, entry.Person)
+		entry.Meal, entry.Name = cmp.Or(c.Meal, entry.Meal), cmp.Or(strings.TrimSpace(c.Name), entry.Name)
+		if c.Times != nil {
+			entry.Macros, entry.Taken, entry.Amount = entry.Times(*c.Times), entry.Taken**c.Times, portion(entry.Amount, *c.Times)
+		}
+		if c.Amount != nil {
+			entry.Amount = strings.TrimSpace(*c.Amount)
+		}
+		if c.Macros != nil && *c.Macros != entry.Macros {
+			entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
+		}
+	}))
 }
 
-// Remove deletes a diary entry.
+var portionPattern = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)(\s*[\p{L}%].*)?$`)
+
+// portion multiplies the text of a portion: twice "150 g" is "300 g", and twice "1/3" is "1/3 × 2".
+func portion(text string, times float64) string {
+	if text == "" {
+		return ""
+	}
+	parts := portionPattern.FindStringSubmatch(text)
+	if parts == nil {
+		return text + " × " + number(times)
+	}
+	amount, _ := strconv.ParseFloat(strings.Replace(parts[1], ",", ".", 1), 64) // the pattern allows only numbers
+	return number(math.Round(amount*times*100)/100) + parts[2]
+}
+
+// Remove deletes a diary entry. What it took out of the fridge goes back.
 func (s *Macros) Remove(ctx context.Context, id int64) error {
 	return s.changed(s.repo.Delete(ctx, id))
 }
@@ -148,6 +178,7 @@ func (s *Macros) Remove(ctx context.Context, id int64) error {
 func (s *Macros) changed(err error) error {
 	if err == nil {
 		s.hub.Publish(TopicMacros)
+		s.hub.Publish(TopicFridge) // the food may come from there
 	}
 	return err
 }
