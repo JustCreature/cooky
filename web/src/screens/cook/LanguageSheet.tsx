@@ -22,18 +22,20 @@ const languages = (Object.keys(names) as Language[]).map((value) => ({ value, la
 
 /** Shows the language of recipes and opens the dialog to change it. */
 export function LanguageButton({ onPress }: { onPress: () => void }) {
-  const { data } = useData("settings", () => unwrap(api.GET("/api/settings")));
-  return <Button label={data ? names[data.language] : "…"} name="Language of recipes" onPress={onPress} />;
+  const { data, error } = useData("settings", () => unwrap(api.GET("/api/settings")));
+  return <Button label={data ? names[data.language] : error ? "Language" : "…"} name="Language of recipes" onPress={onPress} />;
 }
 
 export function LanguageSheet({ onClose }: { onClose: () => void }) {
-  const { data } = useData("settings", () => unwrap(api.GET("/api/settings")));
+  const { data, error } = useData("settings", () => unwrap(api.GET("/api/settings")));
   const choose = (language: Language) => {
+    if (language === data?.language) return;
     change("settings", api.PUT("/api/settings", { body: { language } })).catch(showError);
   };
   return (
     <Sheet title="Language of recipes" onClose={onClose}>
       <Pills label="Language" options={languages} value={data?.language} onChange={choose} />
+      {error && !data && <Note>Could not load the language: {error}</Note>}
       <Note>
         New recipes and goods are always in this language, also when a video or a message is in another one. Recipes that you already have stay as they are.
       </Note>

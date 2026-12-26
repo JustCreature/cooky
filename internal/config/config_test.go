@@ -23,3 +23,12 @@ func TestListsMayContainSpaces(t *testing.T) {
 		t.Errorf("user ids = %d", cfg.TelegramUserIDs)
 	}
 }
+
+func TestBlankSettingsAreLikeMissingOnes(t *testing.T) {
+	for value, want := range map[string]string{"": "Germany", "  ": "Germany", " Austria ": "Austria"} {
+		t.Setenv("COUNTRY", value)
+		if cfg, err := Load(); err != nil || cfg.Country != want {
+			t.Errorf("%q became %q, want %q (%v)", value, cfg.Country, want, err)
+		}
+	}
+}

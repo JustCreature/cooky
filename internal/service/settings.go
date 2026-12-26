@@ -52,7 +52,8 @@ func (s *Settings) household() string {
 func (s *Settings) goodsRules(ctx context.Context) (string, error) {
 	language, err := s.language(ctx)
 	return fmt.Sprintf(`- Names of goods are short and always in %[1]s, whatever language the person, the video or an earlier name uses.
-- Goods are always the ones that supermarkets in %[2]s sell. Replace what is hard to get there with the closest product that is not.
-  When a package in %[2]s has a name that a reader of %[1]s would not expect, add it in brackets, for example "Curd cheese (Magerquark)".`,
+- When a package in %[2]s has a name that a reader of %[1]s would not expect, add it in brackets, for example "Curd cheese (Magerquark)".
+- Recipes and ideas use only goods that supermarkets in %[2]s sell: replace what is hard to get there with the closest product that is not.
+  Never replace what somebody has eaten, has at home, or asks to buy.`,
 		language, s.country), err
 }

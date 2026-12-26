@@ -229,7 +229,7 @@ func (s *Fridge) changed(err error) error {
 	return err
 }
 
-func nameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+func nameKey(name string) string { return domain.NameKey(name) }
 
 func sameName(a, b string) bool { return nameKey(a) == nameKey(b) }
 

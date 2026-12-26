@@ -137,7 +137,13 @@ func ingredientProduct(products []domain.Product, i domain.Ingredient) *domain.P
 			return &products[at]
 		}
 	}
-	return findProduct(products, i.Name)
+	if p := findProduct(products, i.Name); p != nil {
+		return p
+	}
+	if at := slices.IndexFunc(products, func(p domain.Product) bool { return domain.Fulfils(p.Name, i.Name) }); at >= 0 {
+		return &products[at]
+	}
+	return nil
 }
 
 // SetFavorite marks or unmarks a favorite.
