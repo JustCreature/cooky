@@ -66,6 +66,33 @@ test("something new from the shopping list lands in the fridge", async ({ page }
   await expect(miso).toContainText("0 kcal");
 });
 
+test("adding or scanning something again makes no second entry", async ({ page, request }) => {
+  await request.post("/api/fridge/products", {
+    data: { name: "Lemon", category: "produce", stock_status: "out", default_unit: "g", kcal_100g: 20, protein_100g: 1, fat_100g: 0, carbs_100g: 9 },
+  });
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: /product$/ });
+  await form.getByLabel("Product name").fill("lemon ");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Lemon was already there and is up to date now");
+  const lemon = page.getByRole("group", { name: "Lemon" });
+  await expect(lemon).toHaveCount(1);
+  await expect(lemon).toContainText("20 kcal"); // only the name was typed
+  await expect(lemon.getByRole("radio", { name: "Have" })).toBeChecked();
+
+  for (const seen of ["Miso paste", "Already in the fridge: Miso paste"]) {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Scan product" }).click();
+    await (await chooser).setFiles("e2e/barcode.png");
+    await expect(seen === "Miso paste" ? form.getByLabel("Product name") : page.getByRole("alert")).toBeVisible();
+    if (seen !== "Miso paste") await expect(page.getByRole("alert")).toHaveText(seen);
+    await form.getByRole("button", { name: "Save product" }).click();
+    await expect(form).toBeHidden();
+  }
+  await expect(page.getByRole("group", { name: "Miso paste" })).toHaveCount(1);
+});
+
 test("scans a barcode photo and estimates loose food", async ({ page }) => {
   await page.goto("/#fridge");
   const chooser = page.waitForEvent("filechooser");

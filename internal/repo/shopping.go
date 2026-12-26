@@ -70,8 +70,8 @@ func (r *Shopping) Buy(ctx context.Context, purchases []domain.Purchase) error {
 			if err != nil {
 				return fmt.Errorf("check off shopping item: %w", err)
 			}
-			// The package can have another name than the recipe, which should find it at home next time.
-			if err := connectWaiting(ctx, tx, *p.ProductID, name); err != nil {
+			// The package can have another name than the list or the recipe, which should find it next time.
+			if err := errors.Join(connectWaiting(ctx, tx, *p.ProductID, name), learnName(ctx, tx, *p.ProductID, name)); err != nil {
 				return err
 			}
 		}

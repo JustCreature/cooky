@@ -194,10 +194,16 @@ func TestAKnownBarcodeWithAnotherNameIsTheSameProduct(t *testing.T) {
 	}
 }
 
+// upload stores a picture and returns its name.
+func (k kitchen) upload(t *testing.T) string {
+	t.Helper()
+	return call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": photo(t, "")})["name"]
+}
+
 func TestPicturesThatAreNotNeededAreRemoved(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.when(matchesOf, `{"matches":[{"bought":0,"fridge_id":1,"list_ids":[]}]}`)
-	name := call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": photo(t, "")})["name"]
+	name := k.upload(t)
 	miso := product("Miso", "out")
 	miso["image"] = name
 	k.addProduct(t, miso)

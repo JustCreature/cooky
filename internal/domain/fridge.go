@@ -26,8 +26,9 @@ type ProductDraft struct {
 
 // ScanResult is a suggestion for a product. Nothing is saved until someone confirms it.
 type ScanResult struct {
-	ProductID int64        `json:"product_id,omitempty" doc:"Set when the fridge already knows this product"`
-	Draft     ProductDraft `json:"draft"`
+	ProductID   int64        `json:"product_id,omitempty" doc:"Set when the fridge already knows this product"`
+	Draft       ProductDraft `json:"draft"`
+	PackageName string       `json:"package_name,omitempty" doc:"What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it"`
 	Origin
 }
 
@@ -36,7 +37,8 @@ type Product struct {
 	ID int64 `json:"id"`
 	ProductDraft
 	Origin
-	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	OtherNames []string  `json:"-"` // in lower case, from earlier purchases
 }
 
 // HasNutrition reports whether the nutrition is known. 0 kcal is then a fact, as for water.

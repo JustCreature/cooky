@@ -6,7 +6,7 @@ import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
-import { showError } from "../../ui/toast";
+import { showError, showToast } from "../../ui/toast";
 import { choosePhoto, toBase64 } from "./photo";
 import { ProductCard } from "./ProductCard";
 import { ProductForm, toScan } from "./ProductForm";
@@ -28,7 +28,9 @@ export function FridgeScreen() {
     if (!file) return;
     setScanning(true);
     try {
-      setEditing(await unwrap(api.POST("/api/fridge/scan", { body: { photo: await toBase64(file) } })));
+      const found = await unwrap(api.POST("/api/fridge/scan", { body: { photo: await toBase64(file) } }));
+      setEditing(found);
+      if (found.product_id) showToast(`Already in the fridge: ${found.draft.name}`);
     } catch (error) {
       showError(error);
     } finally {
@@ -80,7 +82,7 @@ export function FridgeScreen() {
       <View style={roomy ? styles.side : undefined}>
         <ShoppingCard />
       </View>
-      {editing && <ProductForm start={editing} onClose={() => setEditing(undefined)} />}
+      {editing && <ProductForm start={editing} products={data} onClose={() => setEditing(undefined)} />}
     </View>
   );
 }

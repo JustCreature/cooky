@@ -64,6 +64,12 @@ A new recipe is only stored. Press **Plan** on the recipe, or tell the bot "plan
 **Take off the plan** removes it again, and so do cooking or deleting the recipe. The recipe itself stays.
 The shopping list says what each item is for, joins the same item for several recipes, and shows only what you need for the recipes you pick.
 
+## One entry per product
+
+Buying, scanning or typing something again restocks the product that is already in the fridge and sets it to *Have*; it never becomes a second
+entry. The fridge recognises a product by its barcode, its name, or with the help of Gemini, so "eggs" are the "Bio-Eier (Alnatura)" that
+you have. It remembers that name for the next time. A package with another barcode and another name, such as milk of another brand, is a product of its own.
+
 ## Voice control
 
 Tap the microphone in the top bar and talk, in any language: "next step", "stop the timer", "two more minutes",

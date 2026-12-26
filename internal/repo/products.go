@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
 	kcal_100g, protein_100g, fat_100g, carbs_100g, source, confidence,
-	coalesce(image_path, ''), updated_at`
+	coalesce(image_path, ''), updated_at,
+	coalesce((SELECT group_concat(n.name, char(10)) FROM product_names n WHERE n.product_id = fridge_products.id), '')`
 
 // Products stores what is in the fridge and pantry.
 type Products struct{ db *sql.DB }
@@ -23,7 +25,48 @@ func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
 		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Image, &p.UpdatedAt,
+		(*lines)(&p.OtherNames),
 	}
+}
+
+// lines reads a text with one entry per line.
+type lines []string
+
+func (l *lines) Scan(value any) error {
+	joined, ok := value.(string)
+	if !ok {
+		return fmt.Errorf("read lines from %T", value)
+	}
+	*l = nil
+	if joined != "" {
+		*l = strings.Split(joined, "\n")
+	}
+	return nil
+}
+
+// LearnName remembers another name of a product, and connects what was waiting for it.
+func (r *Products) LearnName(ctx context.Context, id int64, name string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := errors.Join(learnName(ctx, tx, id, name), connectWaiting(ctx, tx, id, name)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func learnName(ctx context.Context, db execer, id int64, name string) error {
+	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
+	if name == "" {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO product_names (name, product_id) VALUES (?, ?)
+		ON CONFLICT (name) DO UPDATE SET product_id = excluded.product_id`, name, id); err != nil {
+		return fmt.Errorf("remember product name: %w", err)
+	}
+	return nil
 }
 
 // List returns all products by name.

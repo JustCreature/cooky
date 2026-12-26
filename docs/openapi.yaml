@@ -1332,6 +1332,9 @@ components:
           type: integer
         draft:
           $ref: "#/components/schemas/ProductDraft"
+        package_name:
+          description: What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it
+          type: string
         product_id:
           description: Set when the fridge already knows this product
           format: int64
@@ -1637,6 +1640,98 @@ components:
           type: boolean
       required:
         - is_completed
+      type: object
+    UpdateProductInputBody:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+        carbs_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        confidence:
+          description: How reliable the nutrition is, in percent; always 100 for manual
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
+        default_unit:
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+        fat_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        grams_per_piece:
+          description: Required when default_unit is pcs
+          format: double
+          maximum: 10000
+          minimum: 0.1
+          type: number
+        image:
+          description: Name of an uploaded picture
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
+        kcal_100g:
+          format: double
+          maximum: 950
+          minimum: 0
+          type: number
+        name:
+          maxLength: 120
+          minLength: 1
+          type: string
+        package_name:
+          description: Another name of the product, to recognise it later
+          maxLength: 120
+          type: string
+        protein_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        source:
+          default: manual
+          description: "Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate"
+          enum:
+            - manual
+            - shopping
+            - "off"
+            - label
+            - estimate
+          type: string
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+      required:
+        - name
+        - category
+        - stock_status
+        - default_unit
+        - kcal_100g
+        - protein_100g
+        - fat_100g
+        - carbs_100g
       type: object
     UpdateRecipeInputBody:
       additionalProperties: false
@@ -2234,7 +2329,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Add a product
+      summary: Add a product, or restock the one that already has this name
       tags:
         - Fridge
   /api/fridge/products/{id}:
@@ -2284,7 +2379,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ProductBody"
+              $ref: "#/components/schemas/UpdateProductInputBody"
         required: true
       responses:
         "204":

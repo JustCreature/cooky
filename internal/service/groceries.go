@@ -29,13 +29,6 @@ const (
 - "default_unit" is "ml" for liquids, "pcs" for food that people count, such as eggs, and "g" otherwise.
 - "grams_per_piece" is the typical edible weight of one piece, and 0 unless default_unit is "pcs".
 ` + confidenceRule
-
-	matchRules = `A household has bought some products. Find out which entries of its fridge and its shopping list they are.
-- "bought" is the number of the product.
-- "fridge_id" is the fridge entry for the same thing, or 0. A general entry such as "Milk" fits "Frische Vollmilch 3,5 % (Weihenstephan)",
-  also in another language. Something else, such as oat milk, or another brand does not fit.
-- "list_ids" are the entries of the shopping list that the product covers. It is empty when there are none.
-Leave out products that match nothing.`
 )
 
 // Groceries puts what was bought into the fridge, from photos.
@@ -43,18 +36,20 @@ type Groceries struct {
 	scanner *Scanner
 	fridge  *Fridge
 	gemini  *gemini.Client
+	matcher *Matcher
 }
 
 // NewGroceries returns a Groceries service. The client should use fast models and be patient, because it gets many photos.
 func NewGroceries(scanner *Scanner, fridge *Fridge, g *gemini.Client) *Groceries {
-	return &Groceries{scanner: scanner, fridge: fridge, gemini: g}
+	return &Groceries{scanner: scanner, fridge: fridge, gemini: g, matcher: NewMatcher(g)}
 }
 
 // grocery is a product that was recognised on a photo.
 type grocery struct {
 	domain.ScanResult
-	picture image.Image // to show in the fridge
-	list    []int64     // items of the shopping list that it covers
+	picture image.Image     // to show in the fridge
+	known   *domain.Product // what it is in the fridge
+	list    []int64         // items of the shopping list that it covers
 }
 
 // PutAway recognises the products on photos and puts them into the fridge. A barcode is looked up in the fridge
@@ -194,86 +189,39 @@ func (s *Groceries) match(ctx context.Context, found []grocery) error {
 		return err
 	}
 	items = slices.DeleteFunc(items, func(i domain.ShoppingItem) bool { return i.IsBought })
-	if len(found) == 0 || len(products)+len(items) == 0 {
-		return nil
-	}
-	type entry struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
-	}
-	var question struct {
-		Bought []entry `json:"bought"`
-		Fridge []entry `json:"fridge"`
-		List   []entry `json:"list"`
-	}
+	bought := make([]purchase, len(found))
 	for i, g := range found {
-		question.Bought = append(question.Bought, entry{int64(i), g.Draft.Name})
+		bought[i] = purchase{g.Draft.Name, g.Draft.Barcode}
 	}
-	for _, p := range products {
-		question.Fridge = append(question.Fridge, entry{p.ID, p.Name})
+	matches, err := s.matcher.match(ctx, bought, products, items)
+	for i, m := range matches {
+		found[i].known, found[i].list = m.product, m.items
 	}
-	for _, i := range items {
-		question.List = append(question.List, entry{i.ID, i.Name})
-	}
-	raw, err := json.Marshal(question)
-	if err != nil {
-		return err
-	}
-	var answer struct {
-		Matches []struct {
-			Bought   int     `json:"bought"`
-			FridgeID int64   `json:"fridge_id"`
-			ListIDs  []int64 `json:"list_ids"`
-		} `json:"matches"`
-	}
-	integer := map[string]any{"type": "integer"}
-	schema := object(map[string]any{"matches": list(object(map[string]any{
-		"bought": integer, "fridge_id": integer, "list_ids": list(integer),
-	}, "bought", "fridge_id", "list_ids"))}, "matches")
-	if err := s.gemini.JSON(ctx, matchRules, string(raw), schema, &answer); err != nil {
-		return err
-	}
-	for _, m := range answer.Matches {
-		if m.Bought < 0 || m.Bought >= len(found) {
-			continue
-		}
-		g := &found[m.Bought]
-		if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.ID == m.FridgeID }); at >= 0 && g.ProductID == 0 {
-			// The fridge entry stays another product when its barcode says so.
-			if code := products[at].Barcode; code == "" || g.Draft.Barcode == "" || code == g.Draft.Barcode {
-				g.ProductID = m.FridgeID
-			}
-		}
-		for _, id := range m.ListIDs { // Gemini only suggests: ids that do not exist are dropped
-			if slices.ContainsFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id }) {
-				g.list = append(g.list, id)
-			}
-		}
-	}
-	return nil
+	return err
 }
 
 // store puts one product into the fridge and adds it to the report.
 func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries) error {
-	if g.ProductID == 0 {
-		products, err := s.fridge.Products(ctx)
-		if err != nil {
-			return err
-		}
-		// The barcode first: Gemini may read another name than the one that belongs to it here.
-		at := slices.IndexFunc(products, func(p domain.Product) bool { return p.Barcode != "" && p.Barcode == g.Draft.Barcode })
-		if at >= 0 {
-			g.ProductID = products[at].ID
-		} else if p := findProduct(products, g.Draft.Name); p != nil {
-			g.ProductID = p.ID
-		}
+	products, err := s.fridge.Products(ctx) // again, because another photo may have shown the same thing
+	if err != nil {
+		return err
 	}
+	if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.ID == g.ProductID }); at >= 0 {
+		g.known = &products[at]
+	} else if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.Barcode != "" && p.Barcode == g.Draft.Barcode }); at >= 0 {
+		g.known = &products[at] // the barcode before the name, because Gemini may read another name
+	} else if g.known == nil {
+		g.known = findSame(products, g.Draft)
+	}
+	if g.Draft.Image == "" && (g.known == nil || g.known.Image == "") {
+		g.Draft.Image = s.picture(ctx, g)
+	}
+	g.Draft.StockStatus = domain.StockHave
 	var product domain.Product
-	var err error
-	if g.ProductID == 0 {
-		product, err = s.add(ctx, g)
+	if g.known != nil {
+		product, err = s.fridge.restock(ctx, *g.known, g.Draft, g.Origin)
 	} else {
-		product, err = s.refill(ctx, g)
+		product, err = s.add(ctx, g)
 	}
 	if err != nil {
 		return err
@@ -288,10 +236,6 @@ func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries
 
 func (s *Groceries) add(ctx context.Context, g grocery) (domain.Product, error) {
 	draft := g.Draft
-	draft.StockStatus = domain.StockHave
-	if draft.Image == "" {
-		draft.Image = s.picture(ctx, g)
-	}
 	product, err := s.fridge.AddProduct(ctx, draft, g.Origin)
 	if errors.Is(err, domain.ErrInvalid) { // impossible values: keep the product, and somebody can enter the nutrition
 		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = 0, 0, 0, 0
@@ -299,52 +243,6 @@ func (s *Groceries) add(ctx context.Context, g grocery) (domain.Product, error) 
 		return s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping})
 	}
 	return product, err
-}
-
-// refill restocks a product that the fridge knows, and improves what is known about it. The name stays, because
-// recipes use it, and nothing replaces what a person has typed.
-func (s *Groceries) refill(ctx context.Context, g grocery) (domain.Product, error) {
-	product, err := s.fridge.Product(ctx, g.ProductID)
-	if err != nil {
-		return product, err
-	}
-	draft, origin := product.ProductDraft, product.Origin
-	draft.StockStatus = domain.StockHave
-	if draft.Barcode == "" {
-		draft.Barcode = g.Draft.Barcode
-	}
-	if g.better(product) {
-		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = g.Draft.Kcal, g.Draft.Protein, g.Draft.Fat, g.Draft.Carbs
-		draft.DefaultUnit, draft.GramsPerPiece = g.Draft.DefaultUnit, g.Draft.GramsPerPiece
-		origin = g.Origin
-	}
-	switch {
-	case draft.Image != "":
-		s.scanner.uploads.Remove(ctx, g.Draft.Image) // the picture from Open Food Facts is not needed
-	case g.Draft.Image != "":
-		draft.Image = g.Draft.Image
-	default:
-		draft.Image = s.picture(ctx, g)
-	}
-	err = s.fridge.UpdateProduct(ctx, product.ID, draft, origin)
-	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) {
-		err = s.fridge.SetStock(ctx, product.ID, domain.StockHave)
-	}
-	if err != nil {
-		return product, err
-	}
-	return s.fridge.Product(ctx, product.ID)
-}
-
-// better reports whether the photo tells more about the nutrition than the fridge knows.
-func (g grocery) better(than domain.Product) bool {
-	switch {
-	case g.Source == domain.SourceShopping || than.Source == domain.SourceManual:
-		return false
-	case !than.HasNutrition() || than.Confidence == nil:
-		return true
-	}
-	return g.Confidence != nil && *g.Confidence > *than.Confidence
 }
 
 // picture saves the photo of a product. A fridge without a picture is better than no fridge.

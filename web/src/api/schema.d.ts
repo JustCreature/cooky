@@ -188,7 +188,7 @@ export interface paths {
         /** Everything in the fridge and pantry, by name */
         get: operations["list-products"];
         put?: never;
-        /** Add a product */
+        /** Add a product, or restock the one that already has this name */
         post: operations["create-product"];
         delete?: never;
         options?: never;
@@ -1657,6 +1657,8 @@ export interface components {
              */
             confidence?: number;
             draft: components["schemas"]["ProductDraft"];
+            /** @description What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it */
+            package_name?: string;
             /**
              * Format: int64
              * @description Set when the fridge already knows this product
@@ -1795,6 +1797,44 @@ export interface components {
         };
         UpdateItemInputBody: {
             is_completed: boolean;
+        };
+        UpdateProductInputBody: {
+            barcode?: string;
+            /** Format: double */
+            carbs_100g: number;
+            /** @enum {string} */
+            category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent; always 100 for manual
+             */
+            confidence?: number;
+            /** @enum {string} */
+            default_unit: "g" | "ml" | "pcs";
+            /** Format: double */
+            fat_100g: number;
+            /**
+             * Format: double
+             * @description Required when default_unit is pcs
+             */
+            grams_per_piece?: number;
+            /** @description Name of an uploaded picture */
+            image?: string;
+            /** Format: double */
+            kcal_100g: number;
+            name: string;
+            /** @description Another name of the product, to recognise it later */
+            package_name?: string;
+            /** Format: double */
+            protein_100g: number;
+            /**
+             * @description Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate
+             * @default manual
+             * @enum {string}
+             */
+            source: "manual" | "shopping" | "off" | "label" | "estimate";
+            /** @enum {string} */
+            stock_status: "have" | "low" | "out";
         };
         UpdateRecipeInputBody: {
             is_favorite?: boolean;
@@ -2476,7 +2516,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProductBody"];
+                "application/json": components["schemas"]["UpdateProductInputBody"];
             };
         };
         responses: {

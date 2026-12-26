@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
@@ -20,12 +23,18 @@ type Fridge struct {
 	products *repo.Products
 	shopping *repo.Shopping
 	uploads  *Uploads
+	matcher  *Matcher
 	hub      *events.Hub
+
+	adding sync.Mutex // two people may put the same new thing into the fridge at the same time
 }
 
+// matchTime is how long someone who ticks something off may have to wait for Gemini.
+const matchTime = 6 * time.Second
+
 // NewFridge returns a Fridge service.
-func NewFridge(products *repo.Products, shopping *repo.Shopping, uploads *Uploads, hub *events.Hub) *Fridge {
-	return &Fridge{products: products, shopping: shopping, uploads: uploads, hub: hub}
+func NewFridge(products *repo.Products, shopping *repo.Shopping, uploads *Uploads, matcher *Matcher, hub *events.Hub) *Fridge {
+	return &Fridge{products: products, shopping: shopping, uploads: uploads, matcher: matcher, hub: hub}
 }
 
 // Products returns all products by name.
@@ -36,9 +45,22 @@ func (s *Fridge) Product(ctx context.Context, id int64) (domain.Product, error) 
 	return s.products.Get(ctx, id)
 }
 
-// AddProduct stores a new product.
+// AddProduct stores a new product. When there is already one with this name, that one is restocked, and there is no second entry.
+// A barcode that belongs to a product with another name is a conflict: it was typed, so it is more likely a wrong digit.
 func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain.Origin) (domain.Product, error) {
-	d, err := s.checked(ctx, d, 0)
+	s.adding.Lock()
+	defer s.adding.Unlock()
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	if known := findSame(products, d); known != nil {
+		if d, err = s.checked(ctx, d, known.ID); err != nil {
+			return domain.Product{}, err
+		}
+		return s.restock(ctx, *known, d, rated(d, o))
+	}
+	d, err = s.checked(ctx, d, 0)
 	if err != nil {
 		return domain.Product{}, err
 	}
@@ -58,8 +80,59 @@ func rated(d domain.ProductDraft, o domain.Origin) domain.Origin {
 	return o.Settled()
 }
 
-// UpdateProduct replaces the details of a product.
-func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin) error {
+// restock updates a product that was bought or entered again, and learns the name on the package.
+func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.Product, error) {
+	better, origin := refreshed(product, d, o)
+	err := s.UpdateProduct(ctx, product.ID, better, origin)
+	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) { // the stock is right in any case
+		err = s.SetStock(ctx, product.ID, better.StockStatus)
+	}
+	if err == nil && !sameName(product.Name, d.Name) {
+		err = s.products.LearnName(ctx, product.ID, d.Name)
+	}
+	if err != nil {
+		return product, err
+	}
+	if d.Image != product.Image && product.Image != "" { // the new picture is not needed
+		s.uploads.Remove(ctx, d.Image)
+	}
+	return s.products.Get(ctx, product.ID)
+}
+
+// refreshed is a product with what is newly known about it. The name stays, because recipes use it.
+func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.ProductDraft, domain.Origin) {
+	draft, origin := product.ProductDraft, product.Origin
+	draft.StockStatus = d.StockStatus
+	if draft.Barcode == "" {
+		draft.Barcode = d.Barcode
+	}
+	if draft.Image == "" {
+		draft.Image = d.Image
+	}
+	if better(d, o, product) {
+		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = d.Kcal, d.Protein, d.Fat, d.Carbs
+		draft.DefaultUnit, draft.GramsPerPiece = d.DefaultUnit, d.GramsPerPiece
+		origin = o
+	}
+	return draft, origin
+}
+
+// better reports whether new nutrition values should replace the ones of a product. What a person has typed is only
+// replaced by a person.
+func better(d domain.ProductDraft, o domain.Origin, than domain.Product) bool {
+	switch {
+	case o.Source == domain.SourceManual:
+		return d.Kcal+d.Protein+d.Fat+d.Carbs > 0 // otherwise only the name was typed
+	case o.Source == domain.SourceShopping || than.Source == domain.SourceManual:
+		return false
+	case !than.HasNutrition() || than.Confidence == nil:
+		return true
+	}
+	return o.Confidence != nil && *o.Confidence > *than.Confidence
+}
+
+// UpdateProduct replaces the details of a product, and learns other names of it.
+func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin, otherNames ...string) error {
 	d, err := s.checked(ctx, d, id)
 	if err != nil {
 		return err
@@ -71,7 +144,14 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err := s.changed(s.products.Update(ctx, id, d, rated(d, o))); err != nil {
 		return err
 	}
-	s.hub.Publish(TopicCooking) // the dish on the stove may contain it
+	s.hub.Publish(TopicCooking)                            // the dish on the stove may contain it
+	for _, name := range append(otherNames, before.Name) { // people may still use the old one
+		if nameKey(name) != "" && !sameName(name, d.Name) {
+			if err := s.products.LearnName(ctx, id, name); err != nil {
+				return err
+			}
+		}
+	}
 	if before.Image != d.Image {
 		s.uploads.Remove(ctx, before.Image)
 	}
@@ -158,6 +238,20 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 	if err != nil {
 		return err
 	}
+	bought := make([]domain.ShoppingItem, 0, len(ids))
+	for _, id := range ids {
+		at := slices.IndexFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id })
+		if at < 0 {
+			return fmt.Errorf("%w: shopping item %d", domain.ErrNotFound, id)
+		}
+		bought = append(bought, items[at])
+	}
+	if err := s.recognise(ctx, bought); err != nil {
+		return err
+	}
+
+	s.adding.Lock()
+	defer s.adding.Unlock()
 	products, err := s.products.List(ctx)
 	if err != nil {
 		return err
@@ -165,37 +259,59 @@ func (s *Fridge) Buy(ctx context.Context, ids ...int64) error {
 	purchases := make([]domain.Purchase, 0, len(ids))
 	created := map[string]int{}   // purchases of new products by name, so that two recipes needing eggs create them once
 	linked := map[string]*int64{} // products of the items that know theirs, for the others with the same name
-	for _, i := range items {
-		if i.ProductID != nil && slices.Contains(ids, i.ID) {
-			linked[nameKey(i.Name)] = i.ProductID
+	for _, item := range bought {
+		if item.ProductID != nil {
+			linked[nameKey(item.Name)] = item.ProductID
 		}
 	}
-	for _, id := range ids {
-		at := slices.IndexFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id })
-		if at < 0 {
-			return fmt.Errorf("%w: shopping item %d", domain.ErrNotFound, id)
-		}
-		item := items[at]
+	for _, item := range bought {
 		if item.ProductID == nil {
 			item.ProductID = linked[nameKey(item.Name)]
 		}
-		if item.ProductID == nil {
-			if p := findProduct(products, item.Name); p != nil {
-				item.ProductID = &p.ID
-			}
+		if p := findProduct(products, item.Name); item.ProductID == nil && p != nil {
+			item.ProductID = &p.ID
 		}
 		if item.ProductID == nil {
 			if first, ok := created[nameKey(item.Name)]; ok {
-				purchases[first].ItemIDs = append(purchases[first].ItemIDs, id)
+				purchases[first].ItemIDs = append(purchases[first].ItemIDs, item.ID)
 				continue
 			}
 			created[nameKey(item.Name)] = len(purchases)
 		}
-		purchases = append(purchases, domain.Purchase{ItemIDs: []int64{id}, ProductID: item.ProductID, Product: domain.ProductDraft{
+		purchases = append(purchases, domain.Purchase{ItemIDs: []int64{item.ID}, ProductID: item.ProductID, Product: domain.ProductDraft{
 			Name: item.Name, Category: item.StoreCategory, StockStatus: domain.StockHave, DefaultUnit: "g",
 		}})
 	}
 	return s.changed(s.shopping.Buy(ctx, purchases))
+}
+
+// recognise asks Gemini which products the items are that have a name we have not seen before. "Eggs" may well be the
+// "Bio-Eier (Alnatura)" in the fridge. Without an answer they become new products.
+func (s *Fridge) recognise(ctx context.Context, items []domain.ShoppingItem) error {
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return err
+	}
+	var unknown []purchase
+	var at []int
+	for i, item := range items {
+		if item.ProductID == nil && findProduct(products, item.Name) == nil {
+			unknown, at = append(unknown, purchase{name: item.Name}), append(at, i)
+		}
+	}
+	quick, cancel := context.WithTimeout(ctx, matchTime)
+	defer cancel()
+	matches, err := s.matcher.match(quick, unknown, products, nil)
+	if err != nil {
+		slog.WarnContext(ctx, "bought items were not compared with the fridge", "err", err)
+		return ctx.Err()
+	}
+	for i, m := range matches {
+		if m.product != nil {
+			items[at[i]].ProductID = &m.product.ID
+		}
+	}
+	return nil
 }
 
 // buyAs checks items off the list because this product was bought, and returns their names.
@@ -243,9 +359,22 @@ func nameKey(name string) string { return domain.NameKey(name) }
 
 func sameName(a, b string) bool { return nameKey(a) == nameKey(b) }
 
+// findSame finds the product that a draft is about by its name. Another barcode is another product, whatever its name is.
+func findSame(products []domain.Product, d domain.ProductDraft) *domain.Product {
+	return findProduct(slices.DeleteFunc(slices.Clone(products), func(p domain.Product) bool {
+		return p.Barcode != "" && d.Barcode != "" && p.Barcode != d.Barcode
+	}), d.Name)
+}
+
+// findProduct finds a product by its name, or by another name that was used for it before.
 func findProduct(products []domain.Product, name string) *domain.Product {
 	for i := range products {
 		if sameName(products[i].Name, name) {
+			return &products[i]
+		}
+	}
+	for i := range products {
+		if slices.Contains(products[i].OtherNames, nameKey(name)) {
 			return &products[i]
 		}
 	}
