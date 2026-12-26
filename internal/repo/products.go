@@ -44,9 +44,17 @@ func (l *lines) Scan(value any) error {
 	return nil
 }
 
-// LearnName remembers another name of a product.
+// LearnName remembers another name of a product, and connects what was waiting for it.
 func (r *Products) LearnName(ctx context.Context, id int64, name string) error {
-	return learnName(ctx, r.db, id, name)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := errors.Join(learnName(ctx, tx, id, name), connectWaiting(ctx, tx, id, name)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func learnName(ctx context.Context, db execer, id int64, name string) error {

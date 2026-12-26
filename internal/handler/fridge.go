@@ -19,22 +19,26 @@ type productOutput struct {
 }
 
 type createProductInput struct {
-	Body productBody
+	Body ProductBody
 }
 
-type productBody struct {
+// ProductBody is a product with the origin of its nutrition. It is exported, because Huma leaves out embedded types that are not.
+type ProductBody struct {
 	domain.ProductDraft
 	Source     string `json:"source,omitempty" enum:"manual,shopping,off,label,estimate" default:"manual" doc:"Where the nutrition comes from: a person, nowhere yet (shopping), Open Food Facts, a nutrition table on a photo, or an estimate"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How reliable the nutrition is, in percent; always 100 for manual"`
 }
 
-func (b productBody) origin() domain.Origin {
+func (b ProductBody) origin() domain.Origin {
 	return domain.Origin{Source: b.Source, Confidence: b.Confidence}
 }
 
 type updateProductInput struct {
 	ID   int64 `path:"id"`
-	Body productBody
+	Body struct {
+		ProductBody
+		PackageName string `json:"package_name,omitempty" maxLength:"120" doc:"Another name of the product, to recognise it later"`
+	}
 }
 
 type stockInput struct {
@@ -94,7 +98,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		Summary: "Change the details of a product", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
-		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.origin())
+		return nil, svc.UpdateProduct(ctx, in.ID, in.Body.ProductDraft, in.Body.origin(), in.Body.PackageName)
 	})
 
 	register(api, huma.Operation{

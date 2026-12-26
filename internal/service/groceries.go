@@ -211,7 +211,7 @@ func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries
 	} else if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.Barcode != "" && p.Barcode == g.Draft.Barcode }); at >= 0 {
 		g.known = &products[at] // the barcode before the name, because Gemini may read another name
 	} else if g.known == nil {
-		g.known = findProduct(products, g.Draft.Name)
+		g.known = findSame(products, g.Draft)
 	}
 	if g.Draft.Image == "" && (g.known == nil || g.known.Image == "") {
 		g.Draft.Image = s.picture(ctx, g)

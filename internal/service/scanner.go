@@ -81,7 +81,7 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 	if err != nil {
 		return seen, err
 	}
-	known := findProduct(products, seen.Draft.Name)
+	known := findSame(products, seen.Draft)
 	if known == nil {
 		quick, cancel := context.WithTimeout(ctx, matchTime)
 		defer cancel()
@@ -95,7 +95,14 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 		return seen, nil
 	}
 	draft, origin := refreshed(*known, seen.Draft, seen.Origin)
-	return domain.ScanResult{ProductID: known.ID, Draft: draft, Origin: origin}, nil
+	if seen.Draft.Image != draft.Image { // the product has a picture already
+		s.uploads.Remove(ctx, seen.Draft.Image)
+	}
+	result := domain.ScanResult{ProductID: known.ID, Draft: draft, Origin: origin}
+	if !sameName(seen.Draft.Name, draft.Name) {
+		result.PackageName = seen.Draft.Name
+	}
+	return result, nil
 }
 
 // look tries, in this order: our own fridge, Open Food Facts, and Gemini.

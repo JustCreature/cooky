@@ -46,6 +46,7 @@ func (s *Fridge) Product(ctx context.Context, id int64) (domain.Product, error) 
 }
 
 // AddProduct stores a new product. When there is already one with this name, that one is restocked, and there is no second entry.
+// A barcode that belongs to a product with another name is a conflict: it was typed, so it is more likely a wrong digit.
 func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain.Origin) (domain.Product, error) {
 	s.adding.Lock()
 	defer s.adding.Unlock()
@@ -53,11 +54,11 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 	if err != nil {
 		return domain.Product{}, err
 	}
-	if at := slices.IndexFunc(products, func(p domain.Product) bool { return sameName(p.Name, d.Name) }); at >= 0 {
-		if d, err = s.checked(ctx, d, products[at].ID); err != nil {
+	if known := findSame(products, d); known != nil {
+		if d, err = s.checked(ctx, d, known.ID); err != nil {
 			return domain.Product{}, err
 		}
-		return s.restock(ctx, products[at], d, rated(d, o))
+		return s.restock(ctx, *known, d, rated(d, o))
 	}
 	d, err = s.checked(ctx, d, 0)
 	if err != nil {
@@ -130,8 +131,8 @@ func better(d domain.ProductDraft, o domain.Origin, than domain.Product) bool {
 	return o.Confidence != nil && *o.Confidence > *than.Confidence
 }
 
-// UpdateProduct replaces the details of a product.
-func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin) error {
+// UpdateProduct replaces the details of a product, and learns other names of it.
+func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin, otherNames ...string) error {
 	d, err := s.checked(ctx, d, id)
 	if err != nil {
 		return err
@@ -143,10 +144,12 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err := s.changed(s.products.Update(ctx, id, d, rated(d, o))); err != nil {
 		return err
 	}
-	s.hub.Publish(TopicCooking) // the dish on the stove may contain it
-	if !sameName(before.Name, d.Name) {
-		if err := s.products.LearnName(ctx, id, before.Name); err != nil { // people may still use the old one
-			return err
+	s.hub.Publish(TopicCooking)                            // the dish on the stove may contain it
+	for _, name := range append(otherNames, before.Name) { // people may still use the old one
+		if nameKey(name) != "" && !sameName(name, d.Name) {
+			if err := s.products.LearnName(ctx, id, name); err != nil {
+				return err
+			}
 		}
 	}
 	if before.Image != d.Image {
@@ -355,6 +358,13 @@ func (s *Fridge) changed(err error) error {
 func nameKey(name string) string { return domain.NameKey(name) }
 
 func sameName(a, b string) bool { return nameKey(a) == nameKey(b) }
+
+// findSame finds the product that a draft is about by its name. Another barcode is another product, whatever its name is.
+func findSame(products []domain.Product, d domain.ProductDraft) *domain.Product {
+	return findProduct(slices.DeleteFunc(slices.Clone(products), func(p domain.Product) bool {
+		return p.Barcode != "" && d.Barcode != "" && p.Barcode != d.Barcode
+	}), d.Name)
+}
 
 // findProduct finds a product by its name, or by another name that was used for it before.
 func findProduct(products []domain.Product, name string) *domain.Product {
