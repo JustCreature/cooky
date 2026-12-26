@@ -112,6 +112,8 @@ func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
 		"piece without weight":  {map[string]any{"product_id": tofu.ID, "amount": 1, "unit": "pcs"}, 422},
 		"unknown nutrition":     {map[string]any{"product_id": salt.ID, "amount": 5}, 422},
 		"unknown recipe macros": {map[string]any{"recipe_id": recipe.ID, "percent": 50}, 422},
+		"no part of a dish":     {map[string]any{"name": "Cake", "macros": map[string]any{"kcal": 800, "protein": 9, "fat": 9, "carbs": 9}, "percent": 0}, 422},
+		"no part of a product":  {map[string]any{"product_id": tofu.ID, "amount": 5, "percent": 0}, 422},
 		"unknown product":       {map[string]any{"product_id": 99, "amount": 5}, 404},
 		"not a date":            {map[string]any{"name": "Cake", "date": "25.12."}, 422},
 	} {

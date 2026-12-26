@@ -67,21 +67,38 @@ type MacroEntry struct {
 	Origin
 	SessionID *int64  `json:"-"`
 	ProductID *int64  `json:"-"`
-	Taken     float64 `json:"-"` // grams of the product that went out of the fridge with it
+	Eaten     float64 `json:"-"` // grams of the product
+	Taken     float64 `json:"-"` // how many of them went out of the fridge, which may have had less
+}
+
+// crumb is less food, in grams, than anybody logs. A smaller difference comes from calculating.
+const crumb = 0.01
+
+// MoveStock makes the fridge follow an entry that was about another amount before, or about nothing. When the fridge did not
+// have all of that, it has nothing to do with an even larger portion: what is there now was bought or counted after the meal.
+func (e *MacroEntry) MoveStock(d *ProductDraft, before float64) {
+	switch {
+	case e.Eaten < before:
+		back := max(0, e.Taken-e.Eaten)
+		d.GiveBack(back)
+		e.Taken -= back
+	case e.Taken > before-crumb:
+		e.Taken += d.Use(e.Eaten - before)
+	}
 }
 
 // NewEntry is a request to log food: a product with an amount, a part of a recipe, or a name with macros.
 type NewEntry struct {
-	Date      string  `json:"date" format:"date"`
-	Person    string  `json:"person" enum:"me,wife"`
-	Meal      string  `json:"meal" enum:"breakfast,lunch,dinner,snack"`
-	ProductID int64   `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
-	Amount    float64 `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id"`
-	Unit      string  `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
-	RecipeID  int64   `json:"recipe_id,omitempty"`
-	Percent   float64 `json:"percent,omitempty" minimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with macros"`
-	Name      string  `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
-	Macros    *Macros `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
+	Date      string   `json:"date" format:"date"`
+	Person    string   `json:"person" enum:"me,wife"`
+	Meal      string   `json:"meal" enum:"breakfast,lunch,dinner,snack"`
+	ProductID int64    `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
+	Amount    float64  `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id. Together with percent, the amount that people share"`
+	Unit      string   `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
+	RecipeID  int64    `json:"recipe_id,omitempty"`
+	Percent   *float64 `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros"`
+	Name      string   `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
+	Macros    *Macros  `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate" default:"manual" doc:"With macros: typed by a person or estimated by an AI"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"With source estimate: how sure the estimate is, in percent"`
@@ -94,7 +111,7 @@ type EntryChange struct {
 	Meal   string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
 	Name   string   `json:"name,omitempty" maxLength:"120"`
 	Amount *string  `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
-	Times  *float64 `json:"times,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and what the fridge has lost, and keeps the source. Not together with macros"`
+	Times  *float64 `json:"times,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros"`
 	Macros *Macros  `json:"macros,omitempty" doc:"Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual"`
 }
 

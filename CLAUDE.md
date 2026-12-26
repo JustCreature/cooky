@@ -25,8 +25,9 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - The fridge has `have / low / out` for every product, and a quantity (`default_unit`: g, ml or pcs) when it is known. The owner added that
   later; the PRD has only the levels. A known quantity decides, `NULL` means that nobody knows, and it is better to say so than to guess.
   Level and quantity change only through the methods in `domain/quantity.go`, which keep them in agreement.
-- Food leaves the fridge in two places: `Cooking.Finish` and logging a product in the diary. A diary entry remembers how much it took
-  (`taken_grams`), so removing it or changing its portion (`times`) puts that back. Parts of a dish take nothing, cooking already did.
+- Food leaves the fridge in two places: `Cooking.Finish` and logging a product in the diary. A diary entry remembers how much was eaten
+  and how much of that the fridge had (`eaten_grams`, `taken_grams`), so removing it or changing its portion (`times`) puts the right amount
+  back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.
 - Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
@@ -65,7 +66,8 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - Dialogs of `react-native-web` lie above everything in `#root`. What must stay visible, like the toast, needs a portal into `body`.
 - systemd: `EnvironmentFile=` wins over `Environment=`, whatever the order. Fixed values go into `ExecStart=/usr/bin/env NAME=…`.
 - `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`.
-- A UI test that fails now and then: repeat it with logging (`--repeat-each`) before touching the timeout. It was a real bug.
+- A test that fails now and then: repeat it with logging (`--repeat-each`, `-count`) before blaming the load or touching the timeout. Once it
+  was a real bug, and twice a test that only guessed when something had happened.
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that
   something does.
 - When a fake server answers 404, log the requested path before theorising: the `genai` SDK calls `/v1/`, not `/v1beta/`.

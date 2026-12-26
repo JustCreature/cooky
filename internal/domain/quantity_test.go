@@ -74,6 +74,7 @@ func TestStockAndQuantityAgree(t *testing.T) {
 		"not all of it used":           {start("out", ptr(0)), func(d *domain.ProductDraft) { d.GiveBack(50) }, "low, 50 g"},
 		"back, nobody knows":           {start("low", nil), func(d *domain.ProductDraft) { d.GiveBack(50) }, "low"},
 		"back, but a person said low":  {start("low", ptr(300)), func(d *domain.ProductDraft) { d.GiveBack(50) }, "low, 350 g"},
+		"back, still not much":         {start("have", ptr(50)), func(d *domain.ProductDraft) { d.GiveBack(30) }, "have, 80 g"},
 		"marked as out":                {start("have", ptr(500)), func(d *domain.ProductDraft) { d.Mark("out") }, "out"},
 		"there is some after all":      {start("out", ptr(0)), func(d *domain.ProductDraft) { d.Mark("have") }, "have"},
 		"measured":                     {start("out", ptr(0)), func(d *domain.ProductDraft) { d.Measure(250) }, "have, 250 g"},
