@@ -57,7 +57,7 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 		if d, err = s.checked(ctx, d, products[at].ID); err != nil {
 			return domain.Product{}, err
 		}
-		return s.restock(ctx, products[at], d, o)
+		return s.restock(ctx, products[at], d, rated(d, o))
 	}
 	d, err = s.checked(ctx, d, 0)
 	if err != nil {
