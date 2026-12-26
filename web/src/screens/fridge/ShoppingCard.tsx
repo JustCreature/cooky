@@ -109,7 +109,7 @@ function Route({ store, open }: { store: number; open: Item[] }) {
 
 function Row({ need }: { need: Need }) {
   const { name, detail, isBought: bought, ids } = need;
-  const [, run] = useBusy();
+  const [busy, run] = useBusy(); // the first time, Gemini looks what this is in the fridge
   const tick = () => change("fridge", api.PATCH("/api/shopping", { body: { ids, is_bought: !bought } })); // all at once, so the row stays one
   const remove = async () => {
     for (const id of ids) await change("fridge", api.DELETE("/api/shopping/{id}", { params: { path: { id } } }));
@@ -120,7 +120,8 @@ function Row({ need }: { need: Need }) {
         role="checkbox"
         aria-label={name}
         aria-checked={bought}
-        style={styles.item}
+        disabled={busy}
+        style={[styles.item, busy && styles.busy]}
         onPress={() => run(tick)}
       >
         <View style={[styles.box, bought && styles.checked]}>{bought && <Text style={styles.tick}>✓</Text>}</View>
@@ -132,6 +133,7 @@ function Row({ need }: { need: Need }) {
       <Button
         label="✕"
         name={`Remove ${name} from the list`}
+        disabled={busy}
         onPress={() => run(remove)}
       />
     </View>
@@ -143,6 +145,7 @@ const styles = StyleSheet.create({
   aisle: { color: color.accent, fontSize: 14, fontWeight: "700", paddingTop: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   item: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
+  busy: { opacity: 0.5 },
   box: {
     width: 24,
     height: 24,

@@ -62,9 +62,6 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
 	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
 	uploads := service.NewUploads(cfg.UploadDir(), systemRepo, now)
-	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, hub)
-	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
-
 	// Recipes can take more than half a minute when Gemini is busy.
 	ai, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels, 75*time.Second)
 	if err != nil {
@@ -82,6 +79,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
+	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, service.NewMatcher(quick), hub)
+	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
 		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)

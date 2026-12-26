@@ -36,7 +36,8 @@ type Product struct {
 	ID int64 `json:"id"`
 	ProductDraft
 	Origin
-	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	OtherNames []string  `json:"-"` // in lower case, from earlier purchases
 }
 
 // HasNutrition reports whether the nutrition is known. 0 kcal is then a fact, as for water.

@@ -53,11 +53,12 @@ type Scanner struct {
 	gemini   *gemini.Client
 	uploads  *Uploads
 	settings *Settings
+	matcher  *Matcher
 }
 
 // NewScanner returns a Scanner service. Someone is waiting with the product in hand, so g should use fast models.
 func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, uploads *Uploads, settings *Settings) *Scanner {
-	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings}
+	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings, matcher: NewMatcher(g)}
 }
 
 // Barcode looks up a product by the digits of its barcode.
@@ -69,9 +70,36 @@ func (s *Scanner) Barcode(ctx context.Context, barcode string) (domain.ScanResul
 	return found, err
 }
 
-// Photo reads a photo of a barcode or a nutrition table. It tries, in this order: our own
-// fridge, Open Food Facts, and Gemini.
+// Photo reads a photo of a barcode or a nutrition table. When the fridge already has the product, also under another name,
+// the result is that product with what is newly known about it.
 func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, error) {
+	seen, err := s.look(ctx, photo)
+	if err != nil || seen.ProductID != 0 {
+		return seen, err
+	}
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return seen, err
+	}
+	known := findProduct(products, seen.Draft.Name)
+	if known == nil {
+		quick, cancel := context.WithTimeout(ctx, matchTime)
+		defer cancel()
+		matches, err := s.matcher.match(quick, []purchase{{seen.Draft.Name, seen.Draft.Barcode}}, products, nil)
+		if err != nil {
+			slog.WarnContext(ctx, "the scanned product was not compared with the fridge", "err", err)
+		}
+		known = matches[0].product
+	}
+	if known == nil {
+		return seen, nil
+	}
+	draft, origin := refreshed(*known, seen.Draft, seen.Origin)
+	return domain.ScanResult{ProductID: known.ID, Draft: draft, Origin: origin}, nil
+}
+
+// look tries, in this order: our own fridge, Open Food Facts, and Gemini.
+func (s *Scanner) look(ctx context.Context, photo []byte) (domain.ScanResult, error) {
 	img, err := images.Decode(photo)
 	if err != nil {
 		return domain.ScanResult{}, err

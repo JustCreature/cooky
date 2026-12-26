@@ -54,7 +54,14 @@ const typed = (draft: Draft) => ({
   grams_per_piece: show(draft.grams_per_piece),
 });
 
-export function ProductForm({ start, onClose }: { start: Scan; onClose: () => void }) {
+interface ProductFormProps {
+  start: Scan;
+  /** What is in the fridge now. */
+  products?: Product[];
+  onClose: () => void;
+}
+
+export function ProductForm({ start, products, onClose }: ProductFormProps) {
   const id = start.product_id;
   const [draft, setDraft] = useState(start.draft);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
@@ -107,9 +114,12 @@ export function ProductForm({ start, onClose }: { start: Scan; onClose: () => vo
       carbs_100g: readAmount(numbers.carbs_100g, "Carbs") ?? 0,
       grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
     };
-    await (id
-      ? change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body }))
-      : change("fridge", api.POST("/api/fridge/products", { body })));
+    if (id) {
+      await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body }));
+    } else {
+      const saved = await change("fridge", api.POST("/api/fridge/products", { body }));
+      if (products?.some((product) => product.id === saved.id)) showToast(`${saved.name} was already there and is up to date now`);
+    }
     onClose();
   };
   const remove = async () => {

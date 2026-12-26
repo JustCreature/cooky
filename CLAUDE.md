@@ -26,6 +26,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the household and goods of its country.
+- A product is in the fridge once. Everything that adds food goes through `Fridge.AddProduct`, `restock` or `Buy`, which find it by barcode,
+  by name, by a name learned earlier (`product_names`), or with Gemini (`Matcher`). Another barcode is another product.
 - Target device is an iPad with 2 GB RAM: no animation libraries, no `backdrop-filter` blur, few DOM nodes.
 - Timers belong to the server (`ends_at` in UTC). The frontend only displays `ends_at - now`.
 

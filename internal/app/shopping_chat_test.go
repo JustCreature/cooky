@@ -36,7 +36,7 @@ func TestBoughtEverythingExceptLemon(t *testing.T) {
 		t.Errorf("fridge = %q", got)
 	}
 	for _, want := range []string{"bought everything except lemon", `\"name\":\"Lemon\"`, `\"info\":\"out\"`} {
-		if !strings.Contains(k.remote.gemini.asked, want) {
+		if !strings.Contains(k.remote.gemini.askedAbout("Update a household"), want) {
 			t.Errorf("Gemini was not told %s", want)
 		}
 	}

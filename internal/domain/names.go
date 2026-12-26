@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// NameKey is the same for names that differ only in capitals and in spaces around them. SQLite can do that only for English.
-func NameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+// NameKey is the same for names that differ only in capitals and spaces. SQLite can do that only for English.
+func NameKey(name string) string { return strings.ToLower(strings.Join(strings.Fields(name), " ")) }
 
 var inBrackets = regexp.MustCompile(`^(.+?)\s*\(([^()]+)\)$`)
 
