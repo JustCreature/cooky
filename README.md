@@ -41,7 +41,10 @@ not know what photos are for, it asks. Only links of YouTube videos and Instagra
 
 A barcode always goes before the nutrition table: the bot looks it up in your fridge, then in Open Food Facts, and uses the table only when
 neither knows it. What you ate from a package is subtracted from the fridge, if the fridge knows how much there was. A package that it did not know
-is there afterwards as *Out*, so that you find it and can buy it again. Dishes without a package, like a döner, are only in the diary.
+is there afterwards with the rest, for example 340 ml after two large glasses of milk, or as *Out* when nobody knows what a package holds. The bot
+says what is left, so that you can correct it. Dishes without a package, like a döner, are only in the diary.
+
+Products show the picture from Open Food Facts. When it has none, they show your own photo, best one of the front of the package.
 
 After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
 messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up

@@ -607,6 +607,11 @@ components:
           maximum: 20000
           minimum: 0
           type: number
+        left:
+          description: What the fridge has of it afterwards. Only in the answer to logging it
+          examples:
+            - have, 340 ml
+          type: string
         meal:
           enum:
             - breakfast
@@ -881,6 +886,10 @@ components:
         date:
           format: date
           type: string
+        image:
+          description: Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
         macros:
           $ref: "#/components/schemas/Macros"
           description: With name. Together with percent, these are the values of the whole dish, and the app calculates the part
@@ -932,6 +941,12 @@ components:
             - ml
             - pcs
           type: string
+        whole_package:
+          description: Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one
+          format: double
+          maximum: 100000
+          minimum: 0
+          type: number
       required:
         - date
         - person
@@ -3158,7 +3173,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards as out. Returns the entry with its calories"
+      summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and what the fridge has left"
       tags:
         - Macros
   /api/macros/diary/{id}:

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -105,16 +106,24 @@ func (s *Scanner) Known(ctx context.Context, id int64, barcode string) (*domain.
 
 // Package makes sure that the fridge knows the product that somebody ate from a package. Known is what Known has found. What the
 // barcode says goes before what was read from the nutrition table: first our own fridge, then Open Food Facts. The source is
-// empty when nobody has read a table.
-func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult) (domain.Product, error) {
+// empty when nobody has read a table. The grams are what was eaten.
+func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64) (domain.Product, error) {
 	if known != nil && known.HasNutrition() && (known.Barcode != "" || seen.Draft.Barcode == "") {
-		return *known, nil // nothing to learn
+		if seen.Draft.Image == "" || known.Image != "" {
+			s.uploads.Remove(ctx, seen.Draft.Image)
+			return *known, nil // nothing to learn
+		}
+		picture := domain.ScanResult{Draft: domain.ProductDraft{Image: seen.Draft.Image}, Origin: domain.Origin{Source: domain.SourceShopping}}
+		return s.fridge.Remember(ctx, known, picture, grams)
 	}
 	if seen.Draft.Barcode != "" {
 		facts, err := s.lookUp(ctx, seen.Draft.Barcode)
 		switch {
 		case err == nil:
-			seen = withFacts(seen, facts)
+			photo := seen.Draft.Image
+			if seen = withFacts(seen, facts); seen.Draft.Image != photo {
+				s.uploads.Remove(ctx, photo)
+			}
 		case !errors.Is(err, domain.ErrNotFound):
 			slog.WarnContext(ctx, "product lookup failed, using the nutrition table", "err", err)
 		}
@@ -123,7 +132,7 @@ func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domai
 		s.uploads.Remove(ctx, seen.Draft.Image)
 		return domain.Product{}, fmt.Errorf("%w: nobody knows the values of this barcode, so per_100g from the nutrition table is needed", domain.ErrInvalid)
 	}
-	return s.fridge.Remember(ctx, known, seen)
+	return s.fridge.Remember(ctx, known, seen, grams)
 }
 
 // withFacts prefers Open Food Facts to what was seen on a package, except for its name: that is in the language of the household.
@@ -134,8 +143,9 @@ func withFacts(seen, facts domain.ScanResult) domain.ScanResult {
 		seen.Draft.Name = name
 	}
 	if seen.Draft.Package == nil { // then they do not know the unit either
-		seen.Draft.DefaultUnit = read.DefaultUnit
+		seen.Draft.DefaultUnit, seen.Draft.Package = read.DefaultUnit, read.Package
 	}
+	seen.Draft.Image = cmp.Or(seen.Draft.Image, read.Image)
 	if facts.Source == domain.SourceFacts && facts.Draft.Protein+facts.Draft.Fat+facts.Draft.Carbs <= mostPer100 {
 		seen.Origin = facts.Origin
 		return seen

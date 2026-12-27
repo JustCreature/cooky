@@ -483,7 +483,7 @@ export interface paths {
         /** Everything the household ate on a day */
         get: operations["get-diary"];
         put?: never;
-        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards as out. Returns the entry with its calories */
+        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and what the fridge has left */
         post: operations["log-food"];
         delete?: never;
         options?: never;
@@ -1484,6 +1484,11 @@ export interface components {
             id: number;
             /** Format: double */
             kcal: number;
+            /**
+             * @description What the fridge has of it afterwards. Only in the answer to logging it
+             * @example have, 340 ml
+             */
+            left?: string;
             /** @enum {string} */
             meal: "breakfast" | "lunch" | "dinner" | "snack";
             name: string;
@@ -1610,6 +1615,8 @@ export interface components {
             confidence?: number;
             /** Format: date */
             date: string;
+            /** @description Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it */
+            image?: string;
             /** @description With name. Together with percent, these are the values of the whole dish, and the app calculates the part */
             macros?: components["schemas"]["Macros"];
             /** @enum {string} */
@@ -1643,6 +1650,11 @@ export interface components {
              * @enum {string}
              */
             unit?: "g" | "ml" | "pcs";
+            /**
+             * Format: double
+             * @description Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one
+             */
+            whole_package?: number;
         };
         Nutrition: {
             /** Format: double */

@@ -62,6 +62,7 @@ type MacroEntry struct {
 	ProductID *int64  `json:"-"`
 	Eaten     float64 `json:"-"` // grams of the product
 	Taken     float64 `json:"-"` // how many of them went out of the fridge, which may have had less
+	Left      string  `json:"left,omitempty" example:"have, 340 ml" doc:"What the fridge has of it afterwards. Only in the answer to logging it"`
 }
 
 // crumb is less food, in grams, than anybody logs. A smaller difference comes from calculating.
@@ -95,6 +96,8 @@ type NewEntry struct {
 	Per100    *Macros  `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"`
 	Barcode   string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode"`
 	Category  string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other" doc:"Of a package, for the fridge"`
+	Package   float64  `json:"whole_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one"`
+	Image     string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it"`
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate,label,off" default:"manual" doc:"With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure the values are, in percent. Required unless the source is manual"`
