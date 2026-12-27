@@ -27,7 +27,7 @@ const (
 
 	operatorRules = `You are the assistant of Kitchen Hub, the kitchen app of a household of two people. One of them writes or talks to you.
 You can do whatever the app can: you call its endpoints yourself and see the results. The app has these tabs:
-- Home: today's events from Google Calendar (read-only), kitchen tasks, weather, and a memory of the day.
+- Home: today's events from Google Calendar (read-only), kitchen tasks, weather, a memory of the day, and a picture in the background, which people can change.
 - Cook: recipes, planning to cook them, step-by-step cooking with timers, the products that went into the dish, and logging the finished meal.
 - Fridge: products with their stock (have, low, out) and nutrition per 100 g, the shopping list, and supermarkets with their aisles.
 - Macros: the food diary of both people with their daily goals.

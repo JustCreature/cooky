@@ -18,6 +18,12 @@ type homeOutput struct {
 	}
 }
 
+type versionOutput struct {
+	Body struct {
+		Version string `json:"version"`
+	}
+}
+
 type createItemInput struct {
 	Body struct {
 		Type  string     `json:"type" enum:"task,calendar"`
@@ -117,5 +123,23 @@ func registerHome(api huma.API, home *service.Home, ambient *service.Ambient) {
 			cache = "no-store" // the current photo may arrive at any time
 		}
 		return &imageOutput{ContentType: img.ContentType, CacheControl: cache, Body: img.Data}, nil
+	})
+
+	register(api, huma.Operation{
+		OperationID: "get-background-version", Method: http.MethodGet, Path: "/api/home/background/version", Tags: tags,
+		Summary: "Which background photo is shown now. It changes with the photo", Errors: []int{http.StatusServiceUnavailable},
+	}, func(ctx context.Context, _ *struct{}) (*versionOutput, error) {
+		out := &versionOutput{}
+		var err error
+		out.Body.Version, err = ambient.BackgroundVersion(ctx)
+		return out, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "next-background", Method: http.MethodPost, Path: "/api/home/background/next", Tags: tags,
+		Summary: "Show another picture in the background, on all screens. It stays until midnight", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusServiceUnavailable},
+	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+		return nil, ambient.NextBackground(ctx)
 	})
 }
