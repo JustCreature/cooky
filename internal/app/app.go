@@ -93,7 +93,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, matcher, uploads, settings, fridge)
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, scanner, hub)
 
-	feedback := service.NewFeedback(repo.NewFeedback(db), speech, quick, now)
+	feedback := service.NewFeedback(repo.NewFeedback(db), speech, quick, hub, now)
 
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
 	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)

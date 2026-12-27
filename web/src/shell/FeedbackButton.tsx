@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { api, unwrap } from "../api/client";
+import { api, change, unwrap } from "../api/client";
+import { useData } from "../api/useData";
 import { color, radius } from "../theme";
 import { Button, Field, Note } from "../ui/controls";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
-import { showToast } from "../ui/toast";
+import { showError, showToast } from "../ui/toast";
 import { useBusy } from "../ui/useBusy";
 import { Talk } from "../voice/Talk";
 
@@ -62,8 +63,36 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
         <View style={styles.fill} />
         <Button label="Save" name="Save feedback" kind="primary" disabled={busy || text.trim() === ""} onPress={() => run(save)} />
       </View>
+      <Collected />
     </Sheet>
   );
+}
+
+const shownDone = 10; // the latest ones are enough
+
+/** What people have said before, and what has become of it: first what is still open. */
+function Collected() {
+  const { data } = useData("feedback", () => unwrap(api.GET("/api/feedback", {})));
+  const open = data?.filter((f) => !f.addressed_at) ?? [];
+  const done = data?.filter((f) => f.addressed_at).slice(0, shownDone) ?? [];
+  const mark = (id: number, addressed: boolean) => {
+    const link = addressed ? window.prompt("Done. Link of the pull request, if there is one:") : "";
+    if (link === null) return; // cancelled
+    const body = { addressed, pr_url: link.trim() || undefined };
+    change("feedback", api.PATCH("/api/feedback/{id}", { params: { path: { id } }, body })).catch(showError);
+  };
+  return [...open, ...done].map(({ id, text, sender, page, created_at, addressed_at, pr_url }) => (
+    <View key={id} role="group" aria-label={text.slice(0, 60)} style={styles.item}>
+      <View style={styles.words}>
+        <Text numberOfLines={3} style={addressed_at ? styles.done : styles.said}>{text}</Text>
+        <Text style={styles.about}>
+          {[sender, page, new Date(created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }), addressed_at && "done"].filter(Boolean).join(" · ")}
+        </Text>
+      </View>
+      {pr_url && <Button label={`#${pr_url.split("/").pop()}`} name="Open the pull request" onPress={() => window.open(pr_url, "_blank", "noopener")} />}
+      <Button label={addressed_at ? "Reopen" : "Done"} onPress={() => mark(id, !addressed_at)} />
+    </View>
+  ));
 }
 
 const styles = StyleSheet.create({
@@ -71,4 +100,9 @@ const styles = StyleSheet.create({
   text: { minHeight: 120, paddingVertical: 12, textAlignVertical: "top" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   fill: { flexGrow: 1 },
+  item: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10, borderTopWidth: 1, borderColor: color.border },
+  words: { flex: 1, minWidth: 0, gap: 2 },
+  said: { color: color.text, fontSize: 16 },
+  done: { color: color.muted, fontSize: 16 },
+  about: { color: color.muted, fontSize: 13 },
 });

@@ -151,7 +151,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** What people have said about this app itself, the newest first, and what has become of it */
+        get: operations["list-feedback"];
         put?: never;
         /** Store feedback about this app itself, word for word, when somebody asks for that. It is only collected: nothing gets fixed or answered */
         post: operations["store-feedback"];
@@ -176,6 +177,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/feedback/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark feedback as addressed, with the pull request that did it, or as open again. Only when somebody asks for that */
+        patch: operations["address-feedback"];
         trace?: never;
     };
     "/api/fridge/barcode": {
@@ -1241,6 +1259,15 @@ export interface components {
             /** @example REWE */
             name: string;
         };
+        AddressFeedbackInputBody: {
+            /** @description false opens it again and forgets the pull request */
+            addressed: boolean;
+            /**
+             * @description What has addressed it
+             * @example https://github.com/JustCreature/cooky/pull/36
+             */
+            pr_url?: string;
+        };
         Aisle: {
             /** @description What Gemini saw there */
             goods?: string;
@@ -1389,6 +1416,29 @@ export interface components {
         };
         EstimateInputBody: {
             name: string;
+        };
+        Feedback: {
+            /**
+             * Format: date-time
+             * @description Missing as long as nobody has done anything about it
+             */
+            addressed_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description What the screen showed
+             * @example #cook/12
+             */
+            page?: string;
+            /** @description What has addressed it */
+            pr_url?: string;
+            /** @description First name, if known */
+            sender?: string;
+            /** @enum {string} */
+            source: "app" | "telegram";
+            text: string;
         };
         FeedbackInputBody: {
             /**
@@ -2617,6 +2667,38 @@ export interface operations {
             };
         };
     };
+    "list-feedback": {
+        parameters: {
+            query?: {
+                /** @description Only what nobody has addressed */
+                open?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Feedback"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "store-feedback": {
         parameters: {
             query?: never;
@@ -2690,6 +2772,57 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "address-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddressFeedbackInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
