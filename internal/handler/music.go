@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/service"
+	"github.com/JustCreature/cooky/internal/spotify"
 )
 
 type musicOutput struct {
@@ -68,10 +70,13 @@ func registerMusic(api huma.API, svc *service.Music) {
 	register(api, huma.Operation{
 		OperationID: "finish-music-login", Method: http.MethodGet, Path: "/api/music/callback", Tags: tags,
 		Summary: "Spotify returns here after the sign-in", DefaultStatus: http.StatusFound,
-		Description: "The browser opens this address itself, so it always leads back to the app: to `/`, or to `/?music=failed` when the sign-in failed.",
+		Description: "The browser opens this address itself, so it always leads back to the app: to `/`, to `/?music=failed` when the sign-in failed, or to `/?music=unknown` when Spotify does not let this account use the app.",
 	}, func(ctx context.Context, in *callbackInput) (*redirectOutput, error) {
 		if err := svc.FinishLogin(ctx, in.State, in.Code, in.Error); err != nil {
 			slog.WarnContext(ctx, "spotify sign-in failed", "err", err, "reason", in.Error)
+			if errors.Is(err, spotify.ErrUnknownAccount) {
+				return &redirectOutput{Status: http.StatusFound, Location: "/?music=unknown"}, nil
+			}
 			return &redirectOutput{Status: http.StatusFound, Location: "/?music=failed"}, nil
 		}
 		return &redirectOutput{Status: http.StatusFound, Location: "/"}, nil

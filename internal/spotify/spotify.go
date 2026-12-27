@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -235,8 +236,13 @@ func (c *Client) request(ctx context.Context, access, method, path string, body,
 			Reason  string `json:"reason"`
 		} `json:"error"`
 	}
-	_ = json.NewDecoder(res.Body).Decode(&problem) // the status alone is enough
+	answer, _ := io.ReadAll(io.LimitReader(res.Body, 2000)) // the status alone is enough
+	if json.Unmarshal(answer, &problem) != nil {
+		problem.Error.Message = strings.TrimSpace(string(answer)) // some refusals are plain text
+	}
 	switch {
+	case strings.Contains(problem.Error.Message, "may not be registered"):
+		return res.StatusCode, ErrUnknownAccount
 	case problem.Error.Reason == "NO_ACTIVE_DEVICE":
 		return res.StatusCode, fmt.Errorf("%w: choose a speaker first", domain.ErrConflict)
 	case problem.Error.Reason == "PREMIUM_REQUIRED":

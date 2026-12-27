@@ -30,6 +30,9 @@ const (
 // ErrSignedOut means that nobody is signed in, or that the sign-in expired. Spotify ends it after six months.
 var ErrSignedOut = fmt.Errorf("%w: connect Spotify first", domain.ErrConflict)
 
+// ErrUnknownAccount means that the owner of the client id has not added this account. Signing in works all the same, but no request.
+var ErrUnknownAccount = fmt.Errorf("%w: Spotify does not let this account use Kitchen Hub yet, add it in the Spotify dashboard under User Management", domain.ErrConflict)
+
 // token is stored in a file of its own and not in the database, because the database is copied to cloud backups.
 type token struct {
 	Access  string    `json:"access_token"`
@@ -69,19 +72,31 @@ func (c *Client) LoginURL() string {
 	}.Encode()
 }
 
-// FinishLogin exchanges the code that Spotify sent back. Every state works only once.
-func (c *Client) FinishLogin(ctx context.Context, state, code string) error {
+// FinishLogin exchanges the code that Spotify sent back. Every state works only once. The new account replaces the one before,
+// unless undo is called.
+func (c *Client) FinishLogin(ctx context.Context, state, code string) (undo func() error, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	l, ok := c.logins[state]
 	delete(c.logins, state)
 	if !ok || c.Now().After(l.expires) {
-		return fmt.Errorf("%w: this sign-in is too old, please start again", domain.ErrInvalid)
+		return nil, fmt.Errorf("%w: this sign-in is too old, please start again", domain.ErrInvalid)
 	}
 	if code == "" {
-		return fmt.Errorf("%w: Spotify sent no code", domain.ErrInvalid)
+		return nil, fmt.Errorf("%w: Spotify sent no code", domain.ErrInvalid)
 	}
-	return c.exchange(ctx, url.Values{
+	_ = c.load() // nobody may be signed in
+	before := c.token
+	undo = func() error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if before == nil {
+			return c.forget()
+		}
+		c.token = before
+		return c.save()
+	}
+	return undo, c.exchange(ctx, url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.RedirectURL}, "code_verifier": {l.verifier},
 	})
 }

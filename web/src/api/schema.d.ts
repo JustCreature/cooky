@@ -665,7 +665,7 @@ export interface paths {
         };
         /**
          * Spotify returns here after the sign-in
-         * @description The browser opens this address itself, so it always leads back to the app: to `/`, or to `/?music=failed` when the sign-in failed.
+         * @description The browser opens this address itself, so it always leads back to the app: to `/`, to `/?music=failed` when the sign-in failed, or to `/?music=unknown` when Spotify does not let this account use the app.
          */
         get: operations["finish-music-login"];
         put?: never;

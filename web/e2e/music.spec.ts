@@ -35,4 +35,7 @@ test("explains a failed sign-in once", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("button", { name: "Connect Spotify" })).toBeVisible();
   await expect(page.getByRole("alert")).toBeHidden();
+  await page.goto("/?music=unknown"); // where the server sends an account that Spotify refuses
+  await expect(page.getByRole("alert")).toContainText("User Management");
+  await expect(page).toHaveURL("/");
 });
