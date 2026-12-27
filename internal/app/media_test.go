@@ -148,7 +148,8 @@ func TestYouTubeLinkFromTelegramBecomesARecipe(t *testing.T) {
 	if recipe.SourceType != "youtube" || recipe.SourceURL != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
 		t.Errorf("source = %q %q", recipe.SourceType, recipe.SourceURL)
 	}
-	if !strings.Contains(k.remote.gemini.asked, `"fileUri":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"`) {
+	// Without a type, Google refuses the mode that makes long videos affordable.
+	if !strings.Contains(k.remote.gemini.asked, `{"fileData":{"fileUri":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","mimeType":"video/mp4"},"mediaProcessing":"AUTO"}`) {
 		t.Errorf("Gemini did not get the video: %.300s", k.remote.gemini.asked)
 	}
 }

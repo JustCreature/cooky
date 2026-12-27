@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -31,16 +30,17 @@ const (
 - "goods": the kinds of goods that you can see or that the sign mentions, separated by commas, in English and in the language of the signs.
 - "found": false if the photo does not show a part of a shop.`
 
-	placeRules = `Tell where to find shopping items in a supermarket. You get the aisles and the items as JSON.
-Return for every item the id of the aisle where it most likely is. Judge by the goods of each aisle and by how supermarkets in %s are arranged.
-Items and goods can be in different languages. Use aisle 0 when none of the aisles fits.`
+	placeRules = "Shopping in a supermarket in %s. The items and the signs of the aisles can be in different languages."
+	placeRule  = "Where is this item most likely, judging by the goods of each aisle and by how these supermarkets are arranged: %s"
+	nowhere    = "none"
 )
 
 // Stores knows the way through supermarkets.
 type Stores struct {
 	repo     *repo.Stores
 	fridge   *Fridge
-	gemini   *gemini.Client
+	quick    *gemini.Client
+	judge    *gemini.Judge
 	uploads  *Uploads
 	settings *Settings
 	hub      *events.Hub
@@ -49,9 +49,9 @@ type Stores struct {
 	asking singleflight.Group // by store: several screens must not ask Gemini for the same items
 }
 
-// NewStores returns a Stores service. Closing the stopping channel ends questions in progress.
-func NewStores(r *repo.Stores, fridge *Fridge, g *gemini.Client, uploads *Uploads, settings *Settings, hub *events.Hub, stopping <-chan struct{}) *Stores {
-	return &Stores{repo: r, fridge: fridge, gemini: g, uploads: uploads, settings: settings, hub: hub, stopping: stopping}
+// NewStores returns a Stores service. The quick client reads photos of the aisles, and the judge finds the aisle of an item. Closing the stopping channel ends questions in progress.
+func NewStores(r *repo.Stores, fridge *Fridge, quick *gemini.Client, judge *gemini.Judge, uploads *Uploads, settings *Settings, hub *events.Hub, stopping <-chan struct{}) *Stores {
+	return &Stores{repo: r, fridge: fridge, quick: quick, judge: judge, uploads: uploads, settings: settings, hub: hub, stopping: stopping}
 }
 
 // List returns all stores.
@@ -176,7 +176,7 @@ func (s *Stores) look(ctx context.Context, data []byte, aisle *domain.Aisle) err
 		Found       bool
 	}
 	schema := object(map[string]any{"name": text(), "goods": text(), "found": map[string]any{"type": "boolean"}}, "name", "goods", "found")
-	if err := s.gemini.JSON(ctx, "You draw maps of supermarkets.", fmt.Sprintf(aisleRequest, s.settings.country), schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large}); err != nil {
+	if err := s.quick.JSON(ctx, "You draw maps of supermarkets.", fmt.Sprintf(aisleRequest, s.settings.country), schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large}); err != nil {
 		return err
 	}
 	if aisle.Name == "" {
@@ -338,40 +338,26 @@ func (s *Stores) place(ctx context.Context, id int64) error {
 
 // askForPlaces lets Gemini find the aisles of the unknown items.
 func (s *Stores) askForPlaces(ctx context.Context, t trip) (map[string]int64, error) {
-	type entry struct {
-		ID    int64  `json:"id"`
-		Name  string `json:"name"`
-		Goods string `json:"goods,omitempty"`
-	}
-	var question struct {
-		Aisles []entry `json:"aisles"`
-		Items  []entry `json:"items"`
-	}
-	for i, item := range t.unknown {
-		question.Items = append(question.Items, entry{ID: int64(i) + 1, Name: item.Name, Goods: item.StoreCategory})
-	}
+	aisles, ids := map[string]string{nowhere: "In none of these aisles"}, map[string]int64{nowhere: 0}
 	for _, a := range t.store.Aisles {
-		question.Aisles = append(question.Aisles, entry{a.ID, a.Name, a.Goods})
+		option := fmt.Sprintf("aisle%d", a.ID)
+		aisles[option], ids[option] = strings.TrimSuffix(a.Name+": "+a.Goods, ": "), a.ID
 	}
-	raw, err := json.Marshal(question)
+	questions := map[string]gemini.Choice{}
+	for i, item := range t.unknown {
+		questions[fmt.Sprintf("item%d", i)] = gemini.Choice{
+			Question: fmt.Sprintf(placeRule, fmt.Sprintf("%s (%s)", item.Name, item.StoreCategory)), Options: aisles,
+		}
+	}
+	picks, err := s.judge.Choose(ctx, fmt.Sprintf(placeRules, s.settings.country), questions)
 	if err != nil {
 		return nil, err
 	}
-	var answer struct {
-		Places []struct{ Item, Aisle int64 }
-	}
-	number := map[string]any{"type": "integer"}
-	schema := object(map[string]any{"places": list(object(map[string]any{"item": number, "aisle": number}, "item", "aisle"))}, "places")
-	if err := s.gemini.JSON(ctx, fmt.Sprintf(placeRules, s.settings.country), string(raw), schema, &answer); err != nil {
-		return nil, err
-	}
 	places := map[string]int64{}
-	for _, p := range answer.Places {
-		known := p.Aisle == 0 || slices.ContainsFunc(t.store.Aisles, func(a domain.Aisle) bool { return a.ID == p.Aisle })
-		if p.Item < 1 || p.Item > int64(len(t.unknown)) || !known {
-			continue // Gemini only suggests
+	for i, item := range t.unknown {
+		if pick, answered := picks[fmt.Sprintf("item%d", i)]; answered {
+			places[itemKey(item)] = ids[pick.Option]
 		}
-		places[itemKey(t.unknown[p.Item-1])] = p.Aisle
 	}
 	return places, nil
 }

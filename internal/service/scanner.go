@@ -62,8 +62,8 @@ type Scanner struct {
 }
 
 // NewScanner returns a Scanner service. Someone is waiting with the product in hand, so g should use fast models.
-func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, uploads *Uploads, settings *Settings, fridge *Fridge) *Scanner {
-	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings, matcher: NewMatcher(g), fridge: fridge}
+func NewScanner(products *repo.Products, facts *foodfacts.Client, g *gemini.Client, matcher *Matcher, uploads *Uploads, settings *Settings, fridge *Fridge) *Scanner {
+	return &Scanner{products: products, facts: facts, gemini: g, uploads: uploads, settings: settings, matcher: matcher, fridge: fridge}
 }
 
 // Barcode looks up a product by the digits of its barcode. Nothing was bought: a product of the fridge is returned as it is.

@@ -98,7 +98,7 @@ func TestFeedbackFromTelegram(t *testing.T) {
 func TestVoiceMessagesAsFeedback(t *testing.T) {
 	k := start(t)
 	voice := map[string]any{"voice": map[string]any{"file_id": k.remote.addPhoto([]byte("OggS")), "mime_type": "audio/ogg"}}
-	k.remote.gemini.set("", map[string]int{"fast": 500})
+	k.remote.gemini.set("", down(500))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "/feedback")
 	k.remote.telegram.send(partnerA, voice)
@@ -114,6 +114,14 @@ func TestVoiceMessagesAsFeedback(t *testing.T) {
 	if !strings.Contains(k.remote.gemini.askedAbout(transcriptOf), `"mimeType":"audio/ogg"`) {
 		t.Error("Gemini did not get the recording")
 	}
+
+	// So far, the model for speech was busy.
+	k.remote.gemini.set("", down(500))
+	delete(k.remote.gemini.broken, "speech")
+	k.remote.gemini.words = "Die Schrift ist zu klein."
+	k.remote.telegram.receive(partnerA, "/feedback")
+	k.remote.telegram.send(partnerA, voice)
+	k.waitForMessage(t, "“Die Schrift ist zu klein.”")
 }
 
 func TestScreenshotsWithFeedback(t *testing.T) {

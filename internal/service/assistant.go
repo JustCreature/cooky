@@ -63,7 +63,8 @@ var (
 
 // Assistant uses Gemini to write recipes and to answer questions while cooking.
 type Assistant struct {
-	gemini   *gemini.Client
+	writing  *gemini.Client
+	talking  *gemini.Client
 	quick    *gemini.Client
 	recipes  *Recipes
 	cooking  *Cooking
@@ -72,18 +73,18 @@ type Assistant struct {
 	stopping <-chan struct{}
 }
 
-// NewAssistant returns an Assistant service. The quick client uses small models for
-// decisions that someone is waiting for. Closing the stopping channel ends recipes in progress.
-func NewAssistant(g, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, settings *Settings, stopping <-chan struct{}) *Assistant {
+// NewAssistant returns an Assistant service. The writing client writes recipes, the talking one answers people who wait,
+// and the quick one uses small models to understand short messages. Closing the stopping channel ends recipes in progress.
+func NewAssistant(writing, talking, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, settings *Settings, stopping <-chan struct{}) *Assistant {
 	return &Assistant{
-		gemini: g, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, settings: settings, stopping: stopping,
+		writing: writing, talking: talking, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, settings: settings, stopping: stopping,
 	}
 }
 
 // CreateRecipe writes a recipe for a wish such as "I want to cook ramen" and stores it. It continues
 // when the caller disconnects, because a suspended iPad should still find the recipe later.
 func (s *Assistant) CreateRecipe(ctx context.Context, wish, source string) (domain.Recipe, error) {
-	return s.write(ctx, s.gemini, wish, domain.RecipeDraft{SourceType: source})
+	return s.write(ctx, s.writing, wish, domain.RecipeDraft{SourceType: source})
 }
 
 // write lets Gemini write a recipe. The source is taken from the template.
@@ -180,7 +181,7 @@ func (s *Assistant) Ask(ctx context.Context, recipeID int64, messages []domain.C
 	if err != nil {
 		return "", err
 	}
-	return s.gemini.Chat(ctx, s.settings.household()+chatRules+"\n\n"+situation, messages)
+	return s.talking.Chat(ctx, s.settings.household()+chatRules+"\n\n"+situation, messages)
 }
 
 // Prompt returns text to paste into the Gemini app.

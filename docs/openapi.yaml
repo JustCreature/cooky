@@ -926,7 +926,7 @@ components:
             - "off"
           type: string
         unit:
-          default: g
+          description: Without it, the unit of the product, and otherwise g
           enum:
             - g
             - ml

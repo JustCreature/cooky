@@ -43,9 +43,9 @@ type Groceries struct {
 	matcher *Matcher
 }
 
-// NewGroceries returns a Groceries service. The client should use fast models and be patient, because it gets many photos.
-func NewGroceries(scanner *Scanner, fridge *Fridge, g *gemini.Client) *Groceries {
-	return &Groceries{scanner: scanner, fridge: fridge, gemini: g, matcher: NewMatcher(g)}
+// NewGroceries returns a Groceries service. The client should be patient, because it gets many photos.
+func NewGroceries(scanner *Scanner, fridge *Fridge, matcher *Matcher, g *gemini.Client) *Groceries {
+	return &Groceries{scanner: scanner, fridge: fridge, gemini: g, matcher: matcher}
 }
 
 // grocery is a product that was recognised on a photo.

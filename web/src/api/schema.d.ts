@@ -1619,10 +1619,10 @@ export interface components {
              */
             source: "manual" | "estimate" | "label" | "off";
             /**
-             * @default g
+             * @description Without it, the unit of the product, and otherwise g
              * @enum {string}
              */
-            unit: "g" | "ml" | "pcs";
+            unit?: "g" | "ml" | "pcs";
         };
         Nutrition: {
             /** Format: double */

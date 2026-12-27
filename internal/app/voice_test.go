@@ -35,7 +35,7 @@ type voiceLine struct {
 
 func TestVoiceControlsTheTimersWithoutGemini(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 503, "first": 503, "second": 503})
+	k.remote.gemini.set("", down(503))
 	if got := k.say(t, "Stop!"); got != "Nothing is cooking right now." {
 		t.Errorf("without a dish = %q", got)
 	}

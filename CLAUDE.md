@@ -30,6 +30,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.
 - What somebody ate from a package is a product of the fridge: a new one is out, a known one loses what was eaten (`Scanner.Package`,
   `Fridge.Remember`). The app decides, not Gemini, that a barcode goes before the nutrition table. Dishes and estimates stay in the diary.
+- Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its models (the best first), how much they think, and
+  how long somebody waits before the next one is asked as well. Questions with a fixed set of answers go to the `Judge`.
 - Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
@@ -59,6 +61,7 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- Never ask Gemini for JSON inside a text field: small models escape it wrongly, and "Döner" became "Dbner". Give the schema a real object.
 - Calls that belong together have an order. When one was refused and the next one still ran, repeating the first subtracted food twice.
 - What only suggests something must not write. A scan forgot what a check mark had counted, before anybody saved it.
 - A pipe hides a failure: after `go test … | tail`, a script went on and pushed. Start scripts with `set -euo pipefail`.
@@ -79,9 +82,8 @@ merge or delete stale ones, and move anything longer to `development-approach.md
   was a real bug, and twice a test that only guessed when something had happened.
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that
   something does.
-- When a fake server answers 404, log the requested path before theorising: the `genai` SDK calls `/v1/`, not `/v1beta/`.
-- Gemini models are often overloaded (503/429) or take 20-40 s, and a free key allows 15 requests per minute and model. Always go through
-  `internal/gemini`, which falls back, use the fast models when someone is waiting, and give Gemini what it needs in one question.
+- The best Gemini models are often overloaded: a one-line question took 30 to 55 s. A free key has 20 requests a day for each of them, so ask
+  for everything at once. What a model does not support (a thinking level, a video mode) is a 400, and never the same for two models.
 - The local shell is zsh with an `rtk` hook that can alter `grep`/`ls` output. In scripts write `${var}:x`, not
   `$var:x`, and use `/usr/bin/grep` or `awk` when the exact output matters.
 - An empty GitHub repo cannot take PRs: `main` needed one empty root commit first.

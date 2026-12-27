@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	groceriesOf = "photos show groceries"    // the question about photos
-	matchesOf   = "has bought some products" // the question what they are in the fridge
+	groceriesOf = "photos show groceries" // the question about photos
 	nothingToDo = `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[],"stock":[]}`
 	tomatoes    = `{"name":"Tomaten","barcode":"","category":"produce","default_unit":"g","kcal_100g":18,"protein_100g":0.9,"fat_100g":0.2,
 		"carbs_100g":3.9,"grams_per_piece":0,"basis":"estimate","confidence":82,"photo":0,"alone":true}`
@@ -58,7 +57,8 @@ func TestGroceriesFromPhotos(t *testing.T) {
 	k.remote.gemini.when("Classify a message", shoppingIntent)
 	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[],"bought_extra":[],"add":[],"stock":[]}`, list["Miso"], list["Milk"]))
 	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`,`+milk+`]}`)
-	k.remote.gemini.when(matchesOf, `{"matches":[{"bought":0,"fridge_id":2,"list_ids":[]},{"bought":2,"fridge_id":1,"list_ids":[999]},{"bought":7,"fridge_id":1,"list_ids":[]}]}`)
+	k.remote.gemini.pick("The purchase: Misopaste", "Miso")
+	k.remote.gemini.pick("The purchase: Frische Vollmilch", "Milk")
 	k.runJobs(t)
 
 	// An album with a caption: a barcode, loose tomatoes and a nutrition table.
@@ -78,7 +78,6 @@ func TestGroceriesFromPhotos(t *testing.T) {
 	// More photos in the next message need no text. The database only knows the name of this product.
 	k.remote.gemini.when(groceriesOf, fmt.Sprintf(`{"products":[%s]}`, strings.NewReplacer(
 		`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Oat drink", `"photo":1`, `"photo":0`).Replace(milk)))
-	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
 	k.photograph(t, "", "", mysteryCode)
 	k.waitForMessage(t, "to 101: 🧺 In the fridge now:\n• Oat drink: 64 kcal, read from the label, 97% sure")
 	if asked := k.remote.gemini.askedAbout(groceriesOf); !strings.Contains(asked, mysteryCode) || !strings.Contains(asked, "Oat drink") {
@@ -93,7 +92,6 @@ func TestBarcodeAndLabelOfTheSamePackage(t *testing.T) {
 	k := start(t)
 	label := strings.Replace(milk, "Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", 1)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`,`+tomatoes+`]}`) // Gemini lists it again
-	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "3", "", misoCode)
 	k.waitForMessage(t, "In the fridge now")
@@ -105,7 +103,6 @@ func TestTheLabelSaysWhatTheDatabaseDoesNotKnow(t *testing.T) {
 	k := start(t)
 	label := strings.Replace(milk, `"barcode":""`, `"barcode":"","package_quantity":1000`, 1)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`]}`)
-	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "3", "", sizelessCode)
 	k.waitForMessage(t, "In the fridge now")
@@ -119,7 +116,6 @@ func TestAnotherBarcodeWithTheSameNameIsNotDropped(t *testing.T) {
 	k := start(t)
 	other := strings.NewReplacer("Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", `"barcode":""`, `"barcode":"`+unknownCode+`"`).Replace(milk)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+other+`]}`)
-	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "3", misoCode, unknownCode)
 	k.waitForMessage(t, "In the fridge now")
@@ -157,12 +153,13 @@ func TestGroceriesKeepWhatPeopleKnowBetter(t *testing.T) {
 	other := product("Milk", "out")
 	other["barcode"], other["source"], other["confidence"] = unknownCode, "label", 90
 	k.addProduct(t, other)
-	list := k.need(t, "Paradeiser")
+	k.need(t, "Paradeiser")
 	impossible := strings.NewReplacer("Tomaten", "Wrong", `"kcal_100g":18`, `"kcal_100g":900`, `"fat_100g":0.2`, `"fat_100g":99`, `"carbs_100g":3.9`, `"carbs_100g":99`).Replace(tomatoes)
 	misread := strings.NewReplacer("Tomaten", "Blurry", `"barcode":""`, `"barcode":"4012345678902"`).Replace(tomatoes)
 	brand := strings.Replace(milk, `"barcode":""`, `"barcode":"`+misoCode+`"`, 1)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+strings.Join([]string{tomatoes, tomatoes, impossible, misread, brand}, ",")+`]}`)
-	k.remote.gemini.when(matchesOf, fmt.Sprintf(`{"matches":[{"bought":0,"fridge_id":0,"list_ids":[%d]},{"bought":4,"fridge_id":2,"list_ids":[]}]}`, list["Paradeiser"]))
+	k.remote.gemini.pick("The entry: Paradeiser", "Tomaten")
+	k.remote.gemini.pick("The purchase: Misopaste", "Milk")
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "", "")
 	k.waitForMessage(t, "✅ Checked off the list: Paradeiser")
@@ -175,11 +172,11 @@ func TestGroceriesKeepWhatPeopleKnowBetter(t *testing.T) {
 
 func TestGroceriesWaitWhenGeminiIsBusy(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "", "")
 	k.waitForMessage(t, "please try again in a minute. Send /fridge to try these photos again")
-	k.remote.gemini.set(`{"matches":[]}`, nil)
+	k.remote.gemini.set("", nil)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
 	k.remote.telegram.receive(partnerA, "/fridge")
 	k.waitForMessage(t, "• Tomaten: 18 kcal")
@@ -195,11 +192,11 @@ func TestPhotosAreNotLostWhenGeminiIsBusy(t *testing.T) {
 	k.runJobs(t)
 	k.photograph(t, "", "", "", "") // two photos without a text
 	k.waitForMessage(t, "to 101: What is it?")
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.photograph(t, "what is this?", "", "")
 	k.waitForMessage(t, "please try again in a minute. Then tell me again what to do with these photos, or send /fridge for groceries")
 	k.remote.gemini.unplanned()
-	k.remote.gemini.set(`{"matches":[]}`, nil)
+	k.remote.gemini.set("", nil)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
 	k.remote.telegram.receive(partnerA, "/fridge")
 	k.waitForMessage(t, "• Tomaten: 18 kcal")
@@ -231,7 +228,6 @@ func TestAKnownBarcodeWithAnotherNameIsTheSameProduct(t *testing.T) {
 	k.addProduct(t, bought)
 	k.remote.gemini.when(groceriesOf, fmt.Sprintf(`{"products":[%s,%s]}`,
 		strings.NewReplacer(`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Hafer Barista (Oatly)").Replace(milk), tomatoes))
-	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "", mysteryCode)
 	k.waitForMessage(t, "In the fridge now")
@@ -248,7 +244,7 @@ func (k kitchen) upload(t *testing.T) string {
 
 func TestPicturesThatAreNotNeededAreRemoved(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.when(matchesOf, `{"matches":[{"bought":0,"fridge_id":1,"list_ids":[]}]}`)
+	k.remote.gemini.pick("The purchase: Misopaste", "Miso")
 	name := k.upload(t)
 	miso := product("Miso", "out")
 	miso["image"] = name

@@ -87,7 +87,7 @@ type NewEntry struct {
 	Meal      string   `json:"meal" enum:"breakfast,lunch,dinner,snack"`
 	ProductID int64    `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
 	Amount    float64  `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id or per_100g. Together with percent, the amount that people share"`
-	Unit      string   `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
+	Unit      string   `json:"unit,omitempty" enum:"g,ml,pcs" doc:"Without it, the unit of the product, and otherwise g"`
 	RecipeID  int64    `json:"recipe_id,omitempty"`
 	Percent   *float64 `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros"`
 	Name      string   `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`

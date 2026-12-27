@@ -1,5 +1,5 @@
-// Package gemini is a small client for the Gemini API. When a model is overloaded or
-// over its quota, it tries the next one.
+// Package gemini is a small client for the Gemini API. It asks the best model first. When that one is overloaded, slow
+// or has no requests left, the next one answers.
 package gemini
 
 import (
@@ -9,7 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,35 +19,64 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// Client talks to Gemini.
-type Client struct {
-	api     *genai.Client
-	models  []string
-	timeout time.Duration
+// How much a model thinks before it answers. More is better, and slower.
+const (
+	Minimal = genai.ThinkingLevelMinimal
+	Medium  = genai.ThinkingLevelMedium
+)
+
+// Gemini is the connection that all clients share, together with what counts for all of them: the quota belongs to the key.
+type Gemini struct {
+	api *genai.Client // nil without a key
 
 	mu      sync.Mutex
-	resting map[string]time.Time // models that did not answer in time, and until when they are asked last
+	closed  map[string]time.Time // models without quota, and when they have some again
+	refused map[string]bool      // "model level" that the model does not support
 }
 
-// New returns a client that tries the models in order and gives each one the timeout.
-// Without a key every call returns domain.ErrUnavailable, so the rest of the app works without Gemini.
-func New(ctx context.Context, key, baseURL string, models []string, timeout time.Duration) (*Client, error) {
+// Connect prepares the connection. Without a key every question returns domain.ErrUnavailable, so the rest of the app
+// works without Gemini. Tests bring their own HTTP client.
+func Connect(ctx context.Context, key, baseURL string, client *http.Client) (*Gemini, error) {
+	g := &Gemini{closed: map[string]time.Time{}, refused: map[string]bool{}}
 	if key == "" {
-		return &Client{}, nil
+		return g, nil
 	}
 	api, err := genai.NewClient(ctx, &genai.ClientConfig{
-		APIKey: key, Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: baseURL},
+		APIKey: key, Backend: genai.BackendGeminiAPI, HTTPClient: client, HTTPOptions: genai.HTTPOptions{BaseURL: baseURL, APIVersion: "v1beta"},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create gemini client: %w", err)
 	}
-	return &Client{api: api, models: models, timeout: timeout, resting: map[string]time.Time{}}, nil
+	g.api = api
+	return g, nil
+}
+
+// Task is a kind of question.
+type Task struct {
+	Models   []string // the best one first
+	Thinking genai.ThinkingLevel
+	Patience time.Duration // after this the next model is asked as well, and the first answer counts
+	Timeout  time.Duration // of one model
+}
+
+// Client asks questions of one kind.
+type Client struct {
+	shared *Gemini
+	task   Task
+
+	mu   sync.Mutex
+	slow map[string]rest
+}
+
+// For returns a client for one kind of question.
+func (g *Gemini) For(task Task) *Client {
+	return &Client{shared: g, task: task, slow: map[string]rest{}}
 }
 
 // MaxAttachment is the size in bytes that fits into a request: 20 MB, minus the growth from base64.
 const MaxAttachment = 14 << 20
 
-// Attachment is a picture or video that belongs to a question: either its data or the URL of a YouTube video.
+// Attachment is a picture, a recording or a video that belongs to a question: either its data or the URL of a YouTube video.
 type Attachment struct {
 	MIME string
 	Data []byte
@@ -63,32 +93,54 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out an
 func (c *Client) Converse(ctx context.Context, system string, messages []domain.ChatMessage, schema, out any, attachments ...Attachment) error {
 	contents := conversation(messages)
 	contents[0].Parts = append(attached(attachments), contents[0].Parts...)
-	text, err := c.generate(ctx, contents, &genai.GenerateContentConfig{
-		SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
-		ResponseMIMEType:   "application/json",
-		ResponseJsonSchema: schema,
+	raw, err := first(ctx, c, func(ctx context.Context, model string) (string, error) {
+		text, err := c.generate(ctx, model, contents, genai.GenerateContentConfig{
+			SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
+			ResponseMIMEType:   "application/json",
+			ResponseJsonSchema: schema,
+		})
+		if err == nil && !json.Valid([]byte(text)) {
+			err = errBroken // another model can do better
+		}
+		return text, err
 	})
 	if err != nil {
 		return err
 	}
-	return decode(text, out)
+	if err := json.Unmarshal([]byte(raw), out); err != nil {
+		return fmt.Errorf("gemini returned unexpected JSON: %w", err)
+	}
+	return nil
 }
 
 // Chat continues a conversation.
 func (c *Client) Chat(ctx context.Context, system string, messages []domain.ChatMessage) (string, error) {
-	return c.generate(ctx, conversation(messages), &genai.GenerateContentConfig{
-		SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
+	return first(ctx, c, func(ctx context.Context, model string) (string, error) {
+		return c.generate(ctx, model, conversation(messages), genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
+		})
+	})
+}
+
+// Transcribe writes down a recording. It needs models that do nothing else: they take no instructions.
+func (c *Client) Transcribe(ctx context.Context, recording Attachment) (string, error) {
+	contents := []*genai.Content{genai.NewContentFromParts(attached([]Attachment{recording}), genai.RoleUser)}
+	return first(ctx, c, func(ctx context.Context, model string) (string, error) {
+		return c.generate(ctx, model, contents, genai.GenerateContentConfig{})
 	})
 }
 
 func attached(attachments []Attachment) []*genai.Part {
 	parts := make([]*genai.Part, 0, len(attachments)+1)
 	for _, a := range attachments {
+		part := genai.NewPartFromBytes(a.Data, a.MIME)
 		if a.URL != "" {
-			parts = append(parts, &genai.Part{FileData: &genai.FileData{FileURI: a.URL}})
-			continue
+			part = genai.NewPartFromURI(a.URL, "video/mp4") // the video mode needs a type, although YouTube has none
 		}
-		parts = append(parts, genai.NewPartFromBytes(a.Data, a.MIME))
+		if a.URL != "" || strings.HasPrefix(a.MIME, "video/") {
+			part.MediaProcessing = genai.MediaProcessingAuto // a long video would not fit into the tokens of a minute
+		}
+		parts = append(parts, part)
 	}
 	return parts
 }
@@ -105,64 +157,13 @@ func conversation(messages []domain.ChatMessage) []*genai.Content {
 	return contents
 }
 
-func decode(text string, out any) error {
-	if err := json.Unmarshal([]byte(text), out); err != nil {
-		return fmt.Errorf("gemini returned invalid JSON: %w", err)
-	}
-	return nil
-}
+var (
+	errEmpty  = errors.New("empty answer")
+	errBroken = errors.New("invalid JSON")
+)
 
-func (c *Client) generate(ctx context.Context, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {
-	if c.api == nil {
-		return "", fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
-	}
-	type later struct {
-		model string
-		ready time.Time
-	}
-	var busy []later // models that are worth a second try
-	for _, model := range c.awake() {
-		text, delay, err := c.ask(ctx, model, contents, cfg)
-		if err == nil || !worthRetrying(err) || ctx.Err() != nil {
-			return text, cmp.Or(ctx.Err(), err)
-		}
-		if delay > 0 && delay <= longestWait {
-			busy = append(busy, later{model, time.Now().Add(delay)})
-		}
-	}
-	// Each one again when it is ready, and the first one that is ready first.
-	slices.SortStableFunc(busy, func(a, b later) int { return a.ready.Compare(b.ready) })
-	for _, next := range busy {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(time.Until(next.ready)):
-		}
-		text, _, err := c.ask(ctx, next.model, contents, cfg)
-		if err == nil || !worthRetrying(err) || ctx.Err() != nil {
-			return text, cmp.Or(ctx.Err(), err)
-		}
-	}
-	return "", fmt.Errorf("%w: Gemini is overloaded, please try again in a minute", domain.ErrUnavailable)
-}
-
-// ask is try with a log entry, and says when the model may answer after all.
-func (c *Client) ask(ctx context.Context, model string, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, time.Duration, error) {
-	text, err := c.try(ctx, model, contents, cfg)
-	if err == nil || ctx.Err() != nil {
-		return text, 0, err
-	}
-	slog.WarnContext(ctx, "gemini model failed", "model", model, "err", err)
-	if tooSlow(err) {
-		c.rest(model)
-	}
-	return "", retryDelay(err), err
-}
-
-func (c *Client) try(ctx context.Context, model string, contents []*genai.Content, cfg *genai.GenerateContentConfig) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	res, err := c.api.Models.GenerateContent(ctx, model, contents, cfg)
+func (c *Client) generate(ctx context.Context, model string, contents []*genai.Content, cfg genai.GenerateContentConfig) (string, error) {
+	res, err := c.think(ctx, model, contents, cfg)
 	if err != nil {
 		return "", err
 	}
@@ -173,70 +174,42 @@ func (c *Client) try(ctx context.Context, model string, contents []*genai.Conten
 		}
 		return "", errEmpty
 	}
+	if used := res.UsageMetadata; used != nil {
+		slog.InfoContext(ctx, "gemini answered", "model", cmp.Or(res.ModelVersion, model), "in", used.PromptTokenCount, "thoughts", used.ThoughtsTokenCount, "out", used.CandidatesTokenCount)
+	}
 	return text, nil
 }
 
-var errEmpty = errors.New("empty answer")
-
-// restTime is how long a model that did not answer in time is asked last. Some models hang for hours.
-const restTime = 10 * time.Minute
-
-// awake returns the models in their order, but those that did not answer lately at the end.
-func (c *Client) awake() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	models := slices.Clone(c.models)
-	slices.SortStableFunc(models, func(a, b string) int {
-		return cmp.Compare(c.restsNow(a), c.restsNow(b))
-	})
-	return models
-}
-
-func (c *Client) restsNow(model string) int {
-	if time.Now().Before(c.resting[model]) {
-		return 1
-	}
-	return 0
-}
-
-func (c *Client) rest(model string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.resting[model] = time.Now().Add(restTime)
-}
-
-func tooSlow(err error) bool {
-	var api genai.APIError
-	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &api) && api.Code == 504
-}
-
-// longestWait is how long it is better to wait than to give up.
-const longestWait = 25 * time.Second
-
-// retryDelay is when a model may answer after all, or 0. A free key allows only a few requests per minute and says
-// how long to wait. A sudden high demand is often over after a moment.
-func retryDelay(err error) time.Duration {
-	var api genai.APIError
-	if !errors.As(err, &api) {
-		return 0
-	}
-	if api.Code == 503 {
-		return time.Second
-	}
-	for _, detail := range api.Details {
-		text, _ := detail["retryDelay"].(string)
-		if delay, err := time.ParseDuration(text); err == nil {
-			return delay
+// think asks with the level of the task. Every model supports other levels, and says so with an error.
+func (c *Client) think(ctx context.Context, model string, contents []*genai.Content, cfg genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+	for _, level := range []genai.ThinkingLevel{c.task.Thinking, genai.ThinkingLevelLow} {
+		if level == "" || c.shared.refuses(model, level) {
+			continue
 		}
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: level}
+		res, err := c.shared.api.Models.GenerateContent(ctx, model, contents, &cfg)
+		if !aboutThinking(err) {
+			return res, err
+		}
+		c.shared.refuse(model, level)
 	}
-	return 0
+	cfg.ThinkingConfig = nil
+	return c.shared.api.Models.GenerateContent(ctx, model, contents, &cfg)
 }
 
-// worthRetrying reports whether another model may succeed: overload, quota, a retired model or a timeout.
-func worthRetrying(err error) bool {
+func aboutThinking(err error) bool {
 	var api genai.APIError
-	if errors.As(err, &api) {
-		return api.Code == 404 || api.Code == 429 || api.Code >= 500
-	}
-	return errors.Is(err, errEmpty) || errors.Is(err, context.DeadlineExceeded)
+	return errors.As(err, &api) && api.Code == 400 && strings.Contains(strings.ToLower(api.Message), "thinking")
+}
+
+func (g *Gemini) refuses(model string, level genai.ThinkingLevel) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.refused[model+" "+string(level)]
+}
+
+func (g *Gemini) refuse(model string, level genai.ThinkingLevel) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refused[model+" "+string(level)] = true
 }

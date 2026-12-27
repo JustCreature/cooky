@@ -2,50 +2,245 @@ package gemini_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
 )
 
-// A model that hangs costs its whole timeout, so the next question goes to the other one first.
-func TestAModelThatHangsIsAskedLast(t *testing.T) {
-	var mu sync.Mutex
-	var asked []string
-	closing := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		model, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1/models/"), ":")
-		mu.Lock()
-		asked = append(asked, model)
-		mu.Unlock()
-		if model == "hangs" {
-			<-closing
+// google is a fake of the API. Each model behaves as its handler says; the others answer with their name.
+type google struct {
+	behave map[string]http.HandlerFunc
+
+	mu    sync.Mutex
+	asked []string
+}
+
+func (g *google) RoundTrip(r *http.Request) (*http.Response, error) {
+	model, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1beta/models/"), ":")
+	if strings.HasSuffix(r.URL.Path, "/decisions") {
+		model = "decide"
+	}
+	g.mu.Lock()
+	g.asked = append(g.asked, model)
+	g.mu.Unlock()
+	w := httptest.NewRecorder()
+	if handler := g.behave[model]; handler != nil {
+		handler(w, r)
+	} else {
+		says(model)(w, r)
+	}
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	return w.Result(), nil
+}
+
+// models returns who was asked since the last call.
+func (g *google) models() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	asked := strings.Join(g.asked, " ")
+	g.asked = nil
+	return asked
+}
+
+func says(text string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{
+			"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": text}}},
+		}}})
+	}
+}
+
+func fails(status int, message, retryDelay string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"message":%q,"details":[{"retryDelay":%q}]}}`, status, message, retryDelay)
+	}
+}
+
+func takes(d time.Duration, then http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(d):
+			then(w, r)
+		}
+	}
+}
+
+// with runs a test in a bubble where time passes at once.
+func with(t *testing.T, behave map[string]http.HandlerFunc, test func(*testing.T, *google, *gemini.Gemini)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		fake := &google{behave: behave}
+		g, err := gemini.Connect(t.Context(), "key", "https://google.example", &http.Client{Transport: fake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		test(t, fake, g)
+	})
+}
+
+func task(models ...string) gemini.Task {
+	return gemini.Task{Models: models, Thinking: gemini.Minimal, Patience: 8 * time.Second, Timeout: time.Minute}
+}
+
+func ask(t *testing.T, c *gemini.Client) (string, error) {
+	t.Helper()
+	return c.Chat(t.Context(), "Be nice", []domain.ChatMessage{{Role: domain.ChatUser, Text: "Hi"}})
+}
+
+func expect(t *testing.T, c *gemini.Client, want string) {
+	t.Helper()
+	if got, err := ask(t, c); err != nil || got != want {
+		t.Errorf("answer = %q (%v), want %q", got, err, want)
+	}
+}
+
+func TestASlowModelGetsCompanyAndTheFirstAnswerCounts(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"best": takes(30*time.Second, says("best"))}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		client, began := g.For(task("best", "good", "small")), time.Now()
+		expect(t, client, "good")
+		if took := time.Since(began); took != 8*time.Second {
+			t.Errorf("it took %s", took)
+		}
+		expect(t, client, "good") // nobody waits for the best model again soon
+		if got := fake.models(); got != "best good good" {
+			t.Errorf("asked %s", got)
+		}
+		time.Sleep(11 * time.Minute)
+		expect(t, client, "good")
+		if got := fake.models(); got != "best good" {
+			t.Errorf("later asked %s", got)
+		}
+		time.Sleep(11 * time.Minute) // it was too slow twice, so it rests longer
+		expect(t, client, "good")
+		if got := fake.models(); got != "good" {
+			t.Errorf("even later asked %s", got)
+		}
+	})
+}
+
+func TestAfterTheFirstModelTheOthersGetHalfTheTime(t *testing.T) {
+	slow := map[string]http.HandlerFunc{"best": takes(time.Minute, says("best")), "good": takes(time.Minute, says("good")), "fair": takes(3*time.Second, says("fair"))}
+	with(t, slow, func(t *testing.T, _ *google, g *gemini.Gemini) {
+		began := time.Now()
+		expect(t, g.For(task("best", "good", "fair", "small")), "fair")
+		if took := time.Since(began); took != 15*time.Second { // 8 + 4 + 3
+			t.Errorf("it took %s", took)
+		}
+	})
+}
+
+func TestASlowModelCanStillWin(t *testing.T) {
+	slow := map[string]http.HandlerFunc{"best": takes(10*time.Second, says("best")), "good": takes(time.Minute, says("good")), "small": takes(time.Minute, says("small"))}
+	with(t, slow, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		client := g.For(task("best", "good", "small"))
+		expect(t, client, "best")
+		expect(t, client, "best") // still the first one
+		if got := fake.models(); got != "best good best good" {
+			t.Errorf("asked %s", got)
+		}
+	})
+}
+
+func TestAModelWithoutQuotaIsLeftAloneUntilItHasSome(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"best": fails(429, "per day", "71660s")}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		expect(t, g.For(task("best", "good")), "good")
+		expect(t, g.For(task("best", "good")), "good") // another client knows it, too
+		if got := fake.models(); got != "best good good" {
+			t.Errorf("asked %s", got)
+		}
+		if _, err := ask(t, g.For(task("best"))); !errors.Is(err, domain.ErrUnavailable) || !strings.Contains(err.Error(), "new ones in 20 hours") {
+			t.Errorf("err = %v", err)
+		}
+		time.Sleep(20 * time.Hour)
+		fake.behave = nil // it is a new day
+		expect(t, g.For(task("best", "good")), "best")
+	})
+}
+
+func TestModelsAreAskedAgainWhenTheyAreReady(t *testing.T) {
+	busy := map[string]http.HandlerFunc{"best": fails(429, "per minute", "20s"), "good": fails(503, "overloaded", "")}
+	with(t, busy, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		began := time.Now()
+		if _, err := ask(t, g.For(task("best", "good"))); !errors.Is(err, domain.ErrUnavailable) {
+			t.Errorf("err = %v", err)
+		}
+		if got := fake.models(); got != "best good good best" {
+			t.Errorf("asked %s", got)
+		}
+		if took := time.Since(began); took != 20*time.Second {
+			t.Errorf("it took %s", took)
+		}
+	})
+}
+
+func TestEveryModelThinksAsMuchAsItCan(t *testing.T) {
+	var levels []string
+	picky := func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			GenerationConfig struct {
+				ThinkingConfig struct{ ThinkingLevel string }
+			}
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		level := body.GenerationConfig.ThinkingConfig.ThinkingLevel
+		levels = append(levels, level)
+		if level == "MINIMAL" {
+			fails(400, "Thinking level MINIMAL is not supported for this model.", "")(w, r)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{
-			"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": "Hello"}}},
-		}}})
-	}))
-	defer server.Close()
-	defer close(closing)
-
-	client, err := gemini.New(t.Context(), "key", server.URL, []string{"hangs", "answers"}, 200*time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
+		says("best")(w, r)
 	}
-	for range 2 {
-		if text, err := client.Chat(t.Context(), "Be nice", []domain.ChatMessage{{Role: domain.ChatUser, Text: "Hi"}}); err != nil || text != "Hello" {
-			t.Fatalf("answer = %q, %v", text, err)
+	with(t, map[string]http.HandlerFunc{"best": picky}, func(t *testing.T, _ *google, g *gemini.Gemini) {
+		expect(t, g.For(task("best", "good")), "best")
+		expect(t, g.For(task("best", "good")), "best")
+		if got := strings.Join(levels, " "); got != "MINIMAL LOW LOW" {
+			t.Errorf("levels = %s", got)
 		}
+	})
+}
+
+func TestOtherModelsHelpUnlessTheyWouldFailAsWell(t *testing.T) {
+	for name, c := range map[string]struct {
+		best  http.HandlerFunc
+		asked string
+	}{
+		"a video that only others understand": {fails(400, "Agentic video processing is not enabled for this model", ""), "best good"},
+		"no answer":                           {says(""), "best good"},
+		"a wrong key":                         {fails(400, "API key not valid. Please pass a valid API key.", ""), "best"},
+		"no permission":                       {fails(403, "denied", ""), "best"},
+	} {
+		with(t, map[string]http.HandlerFunc{"best": c.best}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+			_, _ = ask(t, g.For(task("best", "good")))
+			if got := fake.models(); got != c.asked {
+				t.Errorf("%s: asked %s, want %s", name, got, c.asked)
+			}
+		})
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if got := strings.Join(asked, ", "); got != "hangs, answers, answers" {
-		t.Errorf("asked %s", got)
-	}
+}
+
+func TestSmallModelsChooseWhenTheDecisionModelCannot(t *testing.T) {
+	broken := map[string]http.HandlerFunc{"decide": fails(429, "per minute", "50s"), "small": says(`{"a":"yes","b":"maybe"}`)}
+	with(t, broken, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		judge, options := gemini.NewJudge(g.For(task("decide")), g.For(task("small"))), map[string]string{"yes": "It is", "no": "It is not"}
+		picks, err := judge.Choose(t.Context(), "A lemon", map[string]gemini.Choice{"a": {Question: "Is it a fruit?", Options: options}, "b": {Question: "Is it sweet?", Options: options}})
+		if err != nil || len(picks) != 1 || picks["a"].Option != "yes" { // "maybe" was not offered
+			t.Errorf("picks = %v (%v)", picks, err)
+		}
+		if got := fake.models(); got != "decide small" {
+			t.Errorf("asked %s", got)
+		}
+	})
 }

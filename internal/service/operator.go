@@ -34,7 +34,8 @@ You can do whatever the app can: you call its endpoints yourself and see the res
 - Media: YouTube videos and Instagram reels, only from links. Spotify is in the top bar.
 
 How you work:
-- Look first at what the person wants. If the app can do it, put the endpoints to call now into "calls". "body" is a JSON object as text, or empty.
+- Look first at what the person wants. If the app can do it, put the endpoints to call now into "calls". "body" is the JSON object that the endpoint wants, with all of its required
+  fields, or {}.
   Below is what the app shows now, with the ids; look up anything else with a GET. Never guess an id.
 - "final" is true when "reply" can be sent as soon as all calls have succeeded, for example to say what was logged, with its calories. The person is
   waiting, so use it whenever you do not need the results. With "final" false you get the results and can call more; "reply" is then empty.
@@ -113,8 +114,7 @@ type pending struct {
 	fresh bool // asked in the message that is being answered
 }
 
-// NewOperator returns an Operator service. Someone is waiting for the answer, so g should use fast models. The patient client
-// gets the photos: small models see them, but ignore half of what belongs to them.
+// NewOperator returns an Operator service. Someone is waiting for the answer of g. The patient client gets the photos.
 func NewOperator(g, patient *gemini.Client, api API, scanner *Scanner, macros *Macros, chats *repo.Chats, settings *Settings, zone *time.Location, now func() time.Time) *Operator {
 	return &Operator{gemini: g, patient: patient, scanner: scanner, api: api, macros: macros, chats: chats, settings: settings, zone: zone, now: now, unclaimed: map[int64]pending{}}
 }
@@ -164,9 +164,18 @@ func (s *Operator) History(ctx context.Context, chatID int64) ([]domain.SaidMess
 }
 
 type operatorCall struct {
-	Method string `json:"method"`
-	Path   string `json:"path"`
-	Body   string `json:"body"`
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body"`
+}
+
+// body returns what the endpoint gets. Some models write the object as text, although the schema wants an object.
+func (c operatorCall) body() string {
+	var text string
+	if json.Unmarshal(c.Body, &text) == nil {
+		return text
+	}
+	return string(c.Body)
 }
 
 // Reply does what a message asks for and answers it.
@@ -197,7 +206,7 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 	conversation := []domain.ChatMessage{{Role: domain.ChatUser, Text: question}}
 	schema := object(map[string]any{
 		"calls": list(object(map[string]any{
-			"method": choice("GET", "POST", "PUT", "PATCH", "DELETE"), "path": text(), "body": text(),
+			"method": choice("GET", "POST", "PUT", "PATCH", "DELETE"), "path": text(), "body": map[string]any{"type": "object", "additionalProperties": true},
 		}, "method", "path", "body")),
 		"final": map[string]any{"type": "boolean"}, "language": text(), "look": map[string]any{"type": "boolean"},
 		"read_messages": map[string]any{"type": "integer"}, "reply": text(),
@@ -310,17 +319,18 @@ func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, all
 	if at < 0 {
 		return name + "\nStatus 404: there is no such endpoint in the list.", callRefused
 	}
-	if s.api.Endpoints()[at].NeedsYes(call.Body) && !slices.Contains(allowed, name) {
+	if s.api.Endpoints()[at].NeedsYes(call.body()) && !slices.Contains(allowed, name) {
 		s.mu.Lock()
 		s.unclaimed[chatID] = pending{append(s.unclaimed[chatID].calls, name), s.now(), true}
 		s.mu.Unlock()
 		return name + "\nNot done yet. Tell the person what exactly will be lost and ask for a yes. Call it again after their answer.", callWaits
 	}
-	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(call.Body))
+	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(call.body()))
 	slog.InfoContext(ctx, "the assistant used the app", "call", call.Method+" "+s.api.Endpoints()[at].Path, "status", status)
 	got := callDone
 	if status < 200 || status >= 300 {
-		name, got = name+" "+call.Body, callRefused // several calls may only differ in the body
+		slog.WarnContext(ctx, "the app refused what the assistant wanted", "call", name, "why", cut(answer))
+		name, got = name+" "+call.body(), callRefused // several calls may only differ in the body
 	}
 	return fmt.Sprintf("%s\nStatus %d: %s", name, status, cut(answer)), got
 }

@@ -302,7 +302,7 @@ func TestUnusableMemoryFilesAreReadOnce(t *testing.T) {
 
 func TestPhotosWaitForGemini(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.library(t, map[string][]byte{"beach.jpg": photo(t, "")})
 	k.runJobs(t)
 	eventually(t, "the first try", func() bool { return k.remote.gemini.questions() == 1 })

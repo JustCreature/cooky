@@ -57,16 +57,18 @@ func TestShoppingInWalkingOrder(t *testing.T) {
 	}
 	fruit, pasta := aisles[0].ID, aisles[1].ID
 
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	if got := k.route(t, store); got != "? Candles, Lemon, Spaghetti | busy" {
 		t.Errorf("without Gemini = %q", got)
 	}
-	k.remote.gemini.set(fmt.Sprintf(`{"places":[{"item":1,"aisle":0},{"item":2,"aisle":%d},{"item":3,"aisle":%d},{"item":9,"aisle":%d}]}`, fruit, pasta, fruit), nil)
+	k.remote.gemini.set("", nil)
+	k.remote.gemini.pick("Lemon (other)", "Fruit")
+	k.remote.gemini.pick("Spaghetti (other)", "Pasta & Reis: pasta, rice")
 	want := "Fruit: Lemon | 4 Pasta & Reis: Spaghetti | ? Candles"
 	if got := k.route(t, store); got != want {
 		t.Errorf("route = %q, want %q", got, want)
 	}
-	k.remote.gemini.set("", map[string]int{"fast": 503}) // everything is known, so nobody asks Gemini
+	k.remote.gemini.set("", down(503)) // everything is known, so nobody asks Gemini
 	call[any](t, k, http.MethodPost, fmt.Sprintf("/api/stores/%d/aisles/%d/up", store, pasta), nil)
 	if got := k.route(t, store); got != "4 Pasta & Reis: Spaghetti | Fruit: Lemon | ? Candles" {
 		t.Errorf("after moving the pasta = %q", got)
@@ -106,11 +108,7 @@ func TestRoutesWhileGeminiIsThinking(t *testing.T) {
 	// addFruit adds an aisle and makes Gemini put the lemon there.
 	addFruit := func(store int64, name string) {
 		k.addAisle(t, store, map[string]any{"name": name})
-		for _, s := range call[[]domain.Store](t, k, http.MethodGet, "/api/stores", nil) {
-			if s.ID == store {
-				k.remote.gemini.when(name, fmt.Sprintf(`{"places":[{"item":1,"aisle":%d}]}`, s.Aisles[len(s.Aisles)-1].ID))
-			}
-		}
+		k.remote.gemini.pick("Lemon (other)", name)
 	}
 	edeka := call[domain.Store](t, k, http.MethodPost, "/api/stores", map[string]any{"name": "Edeka"}).ID
 	rewe := call[domain.Store](t, k, http.MethodPost, "/api/stores", map[string]any{"name": "REWE"}).ID
@@ -159,10 +157,11 @@ func TestStoreMapFromTelegram(t *testing.T) {
 	k.remote.telegram.send(partnerA, map[string]any{"caption": "/aisle Edeka", "photo": picture})
 	k.waitForMessage(t, "to 101: Edeka, stop 1: Dairy")
 	k.need(t, "Milk")
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.remote.telegram.receive(partnerA, "/list Edeka")
 	k.waitForMessage(t, "to 101: Somewhere else\n• Milk\n\nGemini is busy")
-	k.remote.gemini.set(`{"places":[{"item":1,"aisle":1}]}`, nil)
+	k.remote.gemini.set("", nil)
+	k.remote.gemini.pick("Milk (other)", "Dairy")
 	k.remote.telegram.receive(partnerA, "/list\nedeka")
 	k.waitForMessage(t, "to 101: Dairy\n• Milk")
 	k.remote.telegram.receive(partnerA, "/list")
@@ -212,7 +211,7 @@ func TestStoreIsOnlyCreatedForAnAisle(t *testing.T) {
 	k.remote.gemini.set(`{"name":"","goods":"","found":false}`, nil)
 	k.remote.telegram.send(partnerA, photo)
 	k.waitForMessage(t, "does not show an aisle")
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.remote.telegram.send(partnerA, photo)
 	k.waitForMessage(t, "Gemini is overloaded")
 	if stores := call[[]domain.Store](t, k, http.MethodGet, "/api/stores", nil); len(stores) != 0 {

@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,17 +18,38 @@ const operatorQuestion = "You are the assistant of Kitchen Hub"
 // With both, the reply is final.
 func plan(t *testing.T, reply string, readMessages int, calls ...string) string {
 	t.Helper()
-	list := []map[string]string{}
+	list := []map[string]any{}
 	for _, c := range calls {
 		method, rest, _ := strings.Cut(c, " ")
 		path, body, _ := strings.Cut(rest, " ")
-		list = append(list, map[string]string{"method": method, "path": path, "body": body})
+		list = append(list, map[string]any{"method": method, "path": path, "body": json.RawMessage(cmp.Or(body, "{}"))})
 	}
 	out, err := json.Marshal(map[string]any{"calls": list, "final": reply != "", "read_messages": readMessages, "reply": reply})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+func TestTheBodyOfACallCanBeText(t *testing.T) {
+	k := start(t)
+	eggs := product("Eggs", "have")
+	eggs["default_unit"], eggs["grams_per_piece"] = "pcs", 60
+	id := k.addProduct(t, eggs).ID
+	body := fmt.Sprintf(`{"date":"2026-12-25","person":"person1","meal":"breakfast","product_id":%d,"amount":2}`, id)
+	quoted, _ := json.Marshal(body)
+	k.remote.gemini.set(`{"heard":"I had two eggs, twice","kind":"app","text":"","minutes":0,"language":"en"}`, nil)
+	k.operate(plan(t, "Logged.", 0, "POST /api/macros/diary "+body, "POST /api/macros/diary "+string(quoted)))
+	call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "I had two eggs, twice"})
+	diary := call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date=2026-12-25", nil)
+	if len(diary) != 2 {
+		t.Fatalf("diary = %+v, want two entries", diary)
+	}
+	for _, entry := range diary {
+		if entry.Amount != "2 pcs" { // and not 2 g, because nobody has said a unit
+			t.Errorf("logged %s of %s", entry.Amount, entry.Name)
+		}
+	}
 }
 
 // operate makes Gemini classify every message as "other" and then answer the assistant with these plans, one after another.
@@ -183,7 +205,7 @@ func TestCorrectionsByVoice(t *testing.T) {
 
 func TestABusyModelGetsASecondChance(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "remind me to water the basil")
 	eventually(t, "the first question", func() bool { return k.remote.gemini.questions() == 1 })
@@ -243,7 +265,7 @@ func TestTheAssistantAsksBeforeItStopsCooking(t *testing.T) {
 
 func TestAFailedMessageStaysInTheContext(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 500})
+	k.remote.gemini.set("", down(500))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "log a croissant for me")
 	k.waitForMessage(t, "to 101: Sorry, that did not work: ")
