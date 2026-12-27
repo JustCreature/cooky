@@ -89,6 +89,17 @@ func TestGroceriesFromPhotos(t *testing.T) {
 	}
 }
 
+func TestBarcodeAndLabelOfTheSamePackage(t *testing.T) {
+	k := start(t)
+	label := strings.Replace(milk, "Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", 1)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`,`+tomatoes+`]}`) // Gemini lists it again
+	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "3", "", misoCode)
+	k.waitForMessage(t, "In the fridge now")
+	k.expectLevels(t, "one package", "Misopaste (Arche) have, 300 g; Tomaten have")
+}
+
 func TestPhotosWithoutExplanationAreAskedAbout(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)

@@ -8,6 +8,8 @@ import (
 	"image"
 	"log/slog"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
@@ -109,7 +111,20 @@ func (s *Groceries) recognise(ctx context.Context, photos [][]byte) ([]grocery, 
 		return found, nil
 	}
 	seen, err := s.look(ctx, open, found)
+	seen = slices.DeleteFunc(seen, func(g grocery) bool { // the label of a package whose barcode is on another photo
+		return slices.ContainsFunc(found, func(f grocery) bool { return sameWords(f.Draft.Name, g.Draft.Name) })
+	})
 	return append(found, seen...), err
+}
+
+// sameWords compares names without the order of their words: "Choc & Choc (Milka)" is "Milka Choc & Choc".
+func sameWords(a, b string) bool {
+	words := func(name string) []string {
+		list := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		slices.Sort(list)
+		return list
+	}
+	return slices.Equal(words(a), words(b))
 }
 
 // look asks Gemini about the photos without a known barcode.
