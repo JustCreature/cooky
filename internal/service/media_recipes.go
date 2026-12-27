@@ -172,7 +172,7 @@ func (s *MediaRecipes) watch(ctx context.Context, drop domain.MediaDrop) (domain
 
 // FromFiles writes a recipe from photos or a video that somebody sent to the chat. The caller waits for it.
 func (s *MediaRecipes) FromFiles(ctx context.Context, wish string, files []domain.ChatFile) (domain.Recipe, error) {
-	attachments, err := attach(files)
+	attachments, _, err := attach(files)
 	if err != nil {
 		return domain.Recipe{}, err
 	}

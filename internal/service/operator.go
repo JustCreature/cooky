@@ -172,11 +172,11 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 		return answer, err
 	}
 	loaded, looked := contextSize, false
-	attachments, err := attach(r.Files)
+	attachments, photos, err := attach(r.Files)
 	if err != nil {
 		return answer, err
 	}
-	files := s.describe(ctx, r.Files)
+	files := s.describe(ctx, r.Files, photos)
 	question, err := s.question(ctx, r, loaded, files)
 	if err != nil {
 		return answer, err
@@ -220,10 +220,10 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 			if err != nil {
 				return answer, err
 			}
-			if attachments, err = attach(all); err != nil {
+			if attachments, photos, err = attach(all); err != nil {
 				return answer, err
 			}
-			files = s.describe(ctx, all)
+			files = s.describe(ctx, all, photos)
 		}
 		if more {
 			loaded = min(plan.ReadMessages, mostContext)

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,9 +51,14 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var photos sync.Map // by barcode, because drawing them takes time and all tests need the same ones
+
 // photo is a JPEG of 1200x900 pixels, with a barcode when digits are given.
 func photo(t *testing.T, digits string) []byte {
 	t.Helper()
+	if known, ok := photos.Load(digits); ok {
+		return bytes.Clone(known.([]byte)) // some tests damage it
+	}
 	img := image.NewRGBA(image.Rect(0, 0, 1200, 900))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	if digits != "" {
@@ -66,6 +72,7 @@ func photo(t *testing.T, digits string) []byte {
 	if err := jpeg.Encode(&out, img, nil); err != nil {
 		t.Fatal(err)
 	}
+	photos.Store(digits, bytes.Clone(out.Bytes()))
 	return out.Bytes()
 }
 
