@@ -10,6 +10,7 @@ import { Sheet } from "../ui/Sheet";
 import { showError, showToast } from "../ui/toast";
 import { useBusy } from "../ui/useBusy";
 import { Talk } from "../voice/Talk";
+import { place } from "./tabs";
 
 /** For everything about the app that does not work well. It is only stored, to plan work from it later. */
 export function FeedbackButton() {
@@ -41,7 +42,7 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
     }
   };
   const save = async () => {
-    await unwrap(api.POST("/api/feedback", { body: { text, page: window.location.hash || undefined } }));
+    await unwrap(api.POST("/api/feedback", { body: { text, page: place() || undefined } }));
     showToast("Stored, thank you");
     onClose();
   };

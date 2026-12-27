@@ -139,6 +139,7 @@ func startAlone(t *testing.T, files ...file) kitchen {
 	cfg.PublicURL = "https://kitchen.example"
 	cfg.CalendarURLs = []string{external.URL + "/secret/basic.ics", external.URL + "/missing.ics", external.URL + "/partner/basic.ics"}
 	cfg.GeminiFastModels, cfg.GeminiDecisionModels, cfg.GeminiSpeechModels, cfg.GeminiLiveModels = []string{"fast"}, []string{"decide"}, []string{"speech"}, []string{"talker"}
+	cfg.GeminiListeningModels = []string{"listener"}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())
 	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)

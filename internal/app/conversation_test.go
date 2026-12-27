@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -62,9 +61,9 @@ func (l *geminiLine) hear(kind string) string {
 }
 
 // converse opens a conversation. It returns the connection and the status of the server.
-func (k kitchen) converse(t *testing.T, first, origin string) (*websocket.Conn, int) {
+func (k kitchen) converse(t *testing.T, always bool, origin string) (*websocket.Conn, int) {
 	t.Helper()
-	address := strings.Replace(k.URL, "http", "ws", 1) + "/api/voice/live?text=" + url.QueryEscape(first)
+	address := strings.Replace(k.URL, "http", "ws", 1) + fmt.Sprintf("/api/voice/live?always=%v", always)
 	conn, res, err := websocket.DefaultDialer.DialContext(t.Context(), address, http.Header{"Origin": {origin}})
 	if res == nil {
 		t.Fatal(err)
@@ -127,7 +126,7 @@ func TestAConversationUsesTheKitchen(t *testing.T) {
 			`{"serverContent":{"inputTranscription":{"text":"Danke"}}}`, `{"toolCall":{"functionCalls":[{"id":"3","name":"goodbye","args":{}}]}}`,
 			`{"serverContent":{"outputTranscription":{"text":"Tschüss!"}}}`)
 	})
-	conn, _ := k.converse(t, "", k.URL)
+	conn, _ := k.converse(t, false, k.URL)
 	if err := conn.WriteMessage(websocket.BinaryMessage, []byte{1, 2, 3, 4}); err != nil {
 		t.Fatal(err)
 	}
@@ -140,18 +139,83 @@ func TestAConversationUsesTheKitchen(t *testing.T) {
 	}
 }
 
-func TestATimerDoesNotWaitForTheConversation(t *testing.T) {
+func TestTheNextConversationKnowsTheLastOne(t *testing.T) {
 	k := start(t)
-	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	answers := true
+	var setups []string
 	k.remote.live = talker(t, func(gemini *geminiLine) {
-		if told := gemini.hear("realtimeInput"); !strings.Contains(told, "has done that already") || !strings.Contains(told, "Step 2: Simmer broth") {
-			t.Errorf("told = %s, want the result", told)
+		setups = append(setups, gemini.setup)
+		gemini.send(`{"serverContent":{"inputTranscription":{"text":"Is there "}}}`, `{"serverContent":{"inputTranscription":{"text":"any milk?"}}}`)
+		if answers {
+			gemini.send(`{"serverContent":{"outputTranscription":{"text":"Yes, a liter."}}}`)
 		}
 		gemini.send(`{"toolCall":{"functionCalls":[{"id":"1","name":"goodbye","args":{}}]}}`)
 	})
-	conn, _ := k.converse(t, "next step", k.URL)
-	if got := happenings(t, conn); got != "heard next step\nready\nend" {
-		t.Errorf("events = %q", got)
+	listen := func(always bool) (setup string) {
+		t.Helper()
+		conn, _ := k.converse(t, always, k.URL)
+		if got := happenings(t, conn); !strings.HasSuffix(got, "end") {
+			t.Errorf("events = %s", got)
+		}
+		return strings.ReplaceAll(setups[len(setups)-1], `\n`, "\n")
+	}
+	const before = "They: Is there any milk?\nYou: Yes, a liter."
+	if setup := listen(false); strings.Contains(setup, before) || strings.Contains(setup, "always on") || !strings.Contains(setup, "models/talker") {
+		t.Errorf("after a tap = %s", setup)
+	}
+	answers = false
+	if setup := listen(true); !strings.Contains(setup, before) || !strings.Contains(setup, "always on") || !strings.Contains(setup, "models/listener") {
+		t.Errorf("always on = %s, want the last conversation, the rules and another model", setup)
+	}
+	k.clock.Advance(4 * time.Minute) // nobody was meant in the second one, so the first one is still the last
+	if setup := listen(true); !strings.Contains(setup, before) {
+		t.Error("the last conversation was forgotten")
+	}
+	k.clock.Advance(2 * time.Minute)
+	if setup := listen(true); strings.Contains(setup, before) {
+		t.Error("Gemini gets a conversation of six minutes ago")
+	}
+}
+
+// Two people talk in the kitchen, and the model often has something to say to that.
+func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
+	k := start(t)
+	for heard, who := range map[string]string{"your mother": "private talk", "the salt": "private talk", "need butter": "an order", "any milk": "an order", "your day": "private talk"} {
+		k.remote.gemini.pick(heard, who)
+	}
+	heard := func(text string) string {
+		return fmt.Sprintf(`{"serverContent":{"inputTranscription":{"text":%q}}}`, text)
+	}
+	said := func(text string) string {
+		return fmt.Sprintf(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAAA"}}]},"outputTranscription":{"text":%q}}}`, text)
+	}
+	const finished = `{"serverContent":{"turnComplete":true}}`
+	butter := func(id string) string {
+		return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"shopping","text":"We need butter","language":"en"}}]}}`
+	}
+	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[{"name":"Butter","quantity":"","store_category":"dairy"}],"stock":[]}`)
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished,
+			said("I can only talk."), heard("Pass me the salt!"), finished, // the words come after the answer
+			heard("And the salt mill."), butter("1")) // nobody has asked for that
+		if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Nothing was done") {
+			t.Errorf("answer = %s", answer)
+		}
+		gemini.send(finished, heard("We need "), heard("butter."), butter("2"), said("One moment."), finished, heard("How was your day?"))
+		if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Butter") {
+			t.Errorf("answer = %s", answer)
+		}
+		gemini.send(said("Butter is on the list."), finished, // people talk about something else by now, but want to know that
+			heard("How was your day?"), said("Busy!"), finished, heard("Is there any milk?"), said("Yes."), finished,
+			`{"toolCall":{"functionCalls":[{"id":"3","name":"goodbye","args":{}}]}}`)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	want := "ready\nheard We need butter.\nsaid One moment.\nsound 3\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nheard Is there any milk?\nsaid Yes.\nsound 3\nfinished\nend"
+	if got := happenings(t, conn); got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
+	}
+	if list := call[[]domain.ShoppingItem](t, k, http.MethodGet, "/api/shopping", nil); len(list) != 1 {
+		t.Errorf("shopping list = %+v, want only the butter, and once", list)
 	}
 }
 
@@ -163,7 +227,7 @@ func TestWorkGoesOnAfterHangingUp(t *testing.T) {
 	})
 	k.operate(plan(t, "Logged.", 0, `POST /api/macros/diary {"date":"2026-12-25","person":"person1","meal":"snack","name":"Croissant","macros":{"kcal":230,"protein":5,"fat":12,"carbs":26}}`))
 	k.remote.gemini.gate = make(chan struct{})
-	conn, _ := k.converse(t, "", k.URL)
+	conn, _ := k.converse(t, false, k.URL)
 	eventually(t, "the assistant thinks", func() bool { return k.remote.gemini.waiting.Load() == 1 })
 	_ = conn.Close()
 	time.Sleep(50 * time.Millisecond) // the server has noticed
@@ -175,20 +239,11 @@ func TestWorkGoesOnAfterHangingUp(t *testing.T) {
 
 func TestWhenGeminiCannotTalk(t *testing.T) {
 	k := start(t)
-	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
-	for first, want := range map[string]string{
-		"":          "unavailable",
-		"next step": "heard next step\nanswered Step 2: Simmer broth. Add stock and miso.", // and only one step further
-	} {
-		conn, _ := k.converse(t, first, k.URL)
-		if got := happenings(t, conn); got != want {
-			t.Errorf("%q = %q, want %q", first, got, want)
-		}
+	conn, _ := k.converse(t, true, k.URL)
+	if got := happenings(t, conn); got != "unavailable" {
+		t.Errorf("events = %q", got)
 	}
-	if _, status := k.converse(t, "next step", "https://evil.example"); status != http.StatusForbidden {
+	if _, status := k.converse(t, false, "https://evil.example"); status != http.StatusForbidden {
 		t.Errorf("another website = %d, want 403", status)
-	}
-	if done := k.active(t).Session.Timers; done[0].Status != domain.TimerDone || done[1].Status == domain.TimerDone {
-		t.Errorf("timers = %+v, want one step done", done)
 	}
 }

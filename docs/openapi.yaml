@@ -2158,10 +2158,6 @@ components:
     VoiceEvent:
       additionalProperties: false
       properties:
-        language:
-          examples:
-            - en
-          type: string
         text:
           type: string
         type:
@@ -2172,7 +2168,6 @@ components:
             - interrupted
             - finished
             - end
-            - answered
             - unavailable
           type: string
       required:
@@ -4924,19 +4919,16 @@ paths:
         - Voice
   /api/voice/live:
     get:
-      description: "Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. Text messages from the server are JSON like {\"type\":\"said\",\"text\":\"Two minutes\"}. The types are ready, heard, said, interrupted, finished, end, answered (read the text aloud, Gemini cannot talk) and unavailable (record a sentence for POST /api/voice instead)."
+      description: "Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. Text messages from the server are JSON like {\"type\":\"said\",\"text\":\"Two minutes\"}. The types are ready, heard, said, interrupted, finished, end, and unavailable (Gemini cannot talk, so record a sentence for POST /api/voice instead)."
       operationId: converse
       parameters:
-        - description: What was said together with the wake word
+        - description: The microphone is always on, so Gemini only answers when it is meant
           explode: false
           in: query
-          name: text
+          name: always
           schema:
-            description: What was said together with the wake word
-            examples:
-              - how long is left
-            maxLength: 1000
-            type: string
+            description: The microphone is always on, so Gemini only answers when it is meant
+            type: boolean
       responses:
         "101":
           content:

@@ -1193,7 +1193,7 @@ export interface paths {
         };
         /**
          * Talk with the kitchen (WebSocket)
-         * @description Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. Text messages from the server are JSON like {"type":"said","text":"Two minutes"}. The types are ready, heard, said, interrupted, finished, end, answered (read the text aloud, Gemini cannot talk) and unavailable (record a sentence for POST /api/voice instead).
+         * @description Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. Text messages from the server are JSON like {"type":"said","text":"Two minutes"}. The types are ready, heard, said, interrupted, finished, end, and unavailable (Gemini cannot talk, so record a sentence for POST /api/voice instead).
          */
         get: operations["converse"];
         put?: never;
@@ -2224,11 +2224,9 @@ export interface components {
             version: string;
         };
         VoiceEvent: {
-            /** @example en */
-            language?: string;
             text?: string;
             /** @enum {string} */
-            type: "ready" | "heard" | "said" | "interrupted" | "finished" | "end" | "answered" | "unavailable";
+            type: "ready" | "heard" | "said" | "interrupted" | "finished" | "end" | "unavailable";
         };
         VoiceInputBody: {
             /** @description WAV recording, base64 encoded; used when there is no text */
@@ -5881,8 +5879,8 @@ export interface operations {
     converse: {
         parameters: {
             query?: {
-                /** @description What was said together with the wake word */
-                text?: string;
+                /** @description The microphone is always on, so Gemini only answers when it is meant */
+                always?: boolean;
             };
             header?: never;
             path?: never;

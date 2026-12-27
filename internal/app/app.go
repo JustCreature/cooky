@@ -74,7 +74,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	hurried := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 3 * time.Second, Timeout: 30 * time.Second}) // out loud
 	quick := g.For(gemini.Task{Models: cfg.GeminiFastModels, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
 	speech := g.For(gemini.Task{Models: cfg.GeminiSpeechModels, Patience: 5 * time.Second, Timeout: 15 * time.Second})
-	live := g.For(gemini.Task{Models: cfg.GeminiLiveModels})
+	live, listening := g.For(gemini.Task{Models: cfg.GeminiLiveModels}), g.For(gemini.Task{Models: cfg.GeminiListeningModels})
 	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.GeminiDecisionModels, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
 	matcher := service.NewMatcher(judge)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
@@ -100,7 +100,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator, live, ctx.Done()), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
 	})
 
 	var notify func(context.Context, string) error
