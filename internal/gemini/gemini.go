@@ -55,29 +55,15 @@ type Attachment struct {
 
 // JSON asks for an answer that follows the JSON schema and decodes it into out.
 func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out any, attachments ...Attachment) error {
-	parts := make([]*genai.Part, 0, len(attachments)+1)
-	for _, a := range attachments {
-		if a.URL != "" {
-			parts = append(parts, &genai.Part{FileData: &genai.FileData{FileURI: a.URL}})
-			continue
-		}
-		parts = append(parts, genai.NewPartFromBytes(a.Data, a.MIME))
-	}
-	parts = append(parts, genai.NewPartFromText(prompt))
-	text, err := c.generate(ctx, []*genai.Content{genai.NewContentFromParts(parts, genai.RoleUser)}, &genai.GenerateContentConfig{
-		SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
-		ResponseMIMEType:   "application/json",
-		ResponseJsonSchema: schema,
-	})
-	if err != nil {
-		return err
-	}
-	return decode(text, out)
+	return c.Converse(ctx, system, []domain.ChatMessage{{Role: domain.ChatUser, Text: prompt}}, schema, out, attachments...)
 }
 
-// Converse continues a conversation with an answer that follows the JSON schema, and decodes it into out.
-func (c *Client) Converse(ctx context.Context, system string, messages []domain.ChatMessage, schema, out any) error {
-	text, err := c.generate(ctx, conversation(messages), &genai.GenerateContentConfig{
+// Converse continues a conversation with an answer that follows the JSON schema, and decodes it into out. The attachments
+// belong to the first message.
+func (c *Client) Converse(ctx context.Context, system string, messages []domain.ChatMessage, schema, out any, attachments ...Attachment) error {
+	contents := conversation(messages)
+	contents[0].Parts = append(attached(attachments), contents[0].Parts...)
+	text, err := c.generate(ctx, contents, &genai.GenerateContentConfig{
 		SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
 		ResponseMIMEType:   "application/json",
 		ResponseJsonSchema: schema,
@@ -93,6 +79,18 @@ func (c *Client) Chat(ctx context.Context, system string, messages []domain.Chat
 	return c.generate(ctx, conversation(messages), &genai.GenerateContentConfig{
 		SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
 	})
+}
+
+func attached(attachments []Attachment) []*genai.Part {
+	parts := make([]*genai.Part, 0, len(attachments)+1)
+	for _, a := range attachments {
+		if a.URL != "" {
+			parts = append(parts, &genai.Part{FileData: &genai.FileData{FileURI: a.URL}})
+			continue
+		}
+		parts = append(parts, genai.NewPartFromBytes(a.Data, a.MIME))
+	}
+	return parts
 }
 
 func conversation(messages []domain.ChatMessage) []*genai.Content {

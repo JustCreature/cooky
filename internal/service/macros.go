@@ -80,15 +80,20 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 		err = s.fromRecipe(ctx, &entry, n)
 	default:
 		entry.Name = strings.TrimSpace(n.Name)
-		if n.Source == domain.SourceEstimate && n.Confidence == nil {
-			return entry, fmt.Errorf("%w: an estimate needs a confidence from 0 to 100", domain.ErrInvalid)
+		if n.Source != "" && n.Source != domain.SourceManual && n.Confidence == nil {
+			return entry, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", domain.ErrInvalid)
 		}
-		if entry.Name == "" || n.Macros == nil {
-			return entry, fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories", domain.ErrInvalid)
+		if entry.Name == "" || (n.Macros == nil) == (n.Per100 == nil) {
+			return entry, fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories, either of all of it or per 100 g", domain.ErrInvalid)
 		}
-		entry.Macros, entry.Origin = *n.Macros, domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
-		if n.Percent != nil {
+		entry.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
+		switch {
+		case n.Per100 != nil:
+			err = fromTable(&entry, n)
+		case n.Percent != nil:
 			entry.Macros, entry.Amount = n.Macros.Times(*n.Percent/100), number(*n.Percent)+"%"
+		default:
+			entry.Macros = *n.Macros
 		}
 	}
 	if err != nil {
@@ -103,15 +108,12 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	if err != nil {
 		return err
 	}
-	if n.Amount <= 0 {
-		return fmt.Errorf("%w: how much did you eat?", domain.ErrInvalid)
+	amount, err := eaten(n)
+	if err != nil {
+		return err
 	}
 	if !product.HasNutrition() {
 		return fmt.Errorf("%w: add the nutrition of %s in the fridge first", domain.ErrInvalid, product.Name)
-	}
-	amount := n.Amount
-	if n.Percent != nil {
-		amount *= *n.Percent / 100
 	}
 	grams, ok := product.Grams(amount, n.Unit)
 	if !ok {
@@ -120,6 +122,31 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	entry.Name, entry.ProductID, entry.Eaten = product.Name, &product.ID, grams
 	entry.Amount, entry.Macros, entry.Origin = number(amount)+" "+n.Unit, product.In(grams), product.Origin
 	return nil
+}
+
+// fromTable calculates food that is not in the fridge from its values per 100 g.
+func fromTable(entry *domain.MacroEntry, n domain.NewEntry) error {
+	amount, err := eaten(n)
+	if err != nil {
+		return err
+	}
+	grams, ok := domain.ProductDraft{}.Grams(amount, n.Unit)
+	if !ok {
+		return fmt.Errorf("%w: with values per 100 g, the amount must be in g or ml", domain.ErrInvalid)
+	}
+	entry.Macros, entry.Amount = n.Per100.Times(grams/100), number(amount)+" "+n.Unit
+	return nil
+}
+
+// eaten is the part of an amount that one person ate.
+func eaten(n domain.NewEntry) (float64, error) {
+	if n.Amount <= 0 {
+		return 0, fmt.Errorf("%w: how much did you eat?", domain.ErrInvalid)
+	}
+	if n.Percent == nil {
+		return n.Amount, nil
+	}
+	return n.Amount * *n.Percent / 100, nil
 }
 
 func (s *Macros) fromRecipe(ctx context.Context, entry *domain.MacroEntry, n domain.NewEntry) error {

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -42,9 +43,14 @@ The products of the household:
 Keep the language of the message. When it refers to earlier messages, "text" must make sense without them.`
 
 	photoRules = `
-The person has sent %d photos with this message or right before it, and we do not know yet what they show. One more kind is possible:
-- "groceries": they say or confirm that the photos show food or other products for the fridge, for example "yes" or "add these". "text" is empty.
-When they also report what they bought or did not get, the kind is "shopping".`
+The person has sent %d photos or videos with this message or right before it, and nobody has said yet what they are for. You cannot see them.
+"about_photos" is true when the message is about them. One more kind is possible:
+- "groceries": the photos show what they bought or have at home, and it belongs into the fridge. They say so, or confirm it, for example "add these",
+  "I have this in the fridge", or "yes" when they were asked whether to put it into the fridge. "text" is empty.
+When they also report what they bought or did not get, the kind is "shopping". When they want to cook what the photos show, or a recipe from them,
+the kind is "recipe". What somebody ate or drank is "other", also when the photos show packages.`
+
+	onlyPhotos = `(This message has no text, only the photos. When the earlier messages do not say what they are for, the kind is "other".)`
 
 	chatRules = " You are the sous-chef during cooking. Hands are messy and time is short: " +
 		"answer in at most four short sentences of plain text without Markdown, in the language of the question."
@@ -140,14 +146,14 @@ func (s *Assistant) recipeRules(ctx context.Context) (string, error) {
 }
 
 // Understand finds out what a chat message asks for. The history helps with messages such as "that one, too", and
-// photos says how many photos wait for an explanation.
+// photos says how many photos wait for an explanation. A message with photos needs no text.
 func (s *Assistant) Understand(ctx context.Context, message string, history []domain.SaidMessage, photos int) (domain.Intent, error) {
 	var intent domain.Intent
 	rules, kinds := intentRules, []string{
 		domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentIdeas, domain.IntentPlan, domain.IntentOther,
 	}
 	if photos > 0 {
-		rules, kinds = rules+fmt.Sprintf(photoRules, photos), append(kinds, domain.IntentGroceries)
+		rules, kinds, message = rules+fmt.Sprintf(photoRules, photos), append(kinds, domain.IntentGroceries), cmp.Or(message, onlyPhotos)
 	}
 	if len(history) > 0 {
 		var earlier strings.Builder
@@ -160,7 +166,8 @@ func (s *Assistant) Understand(ctx context.Context, message string, history []do
 	err := s.quick.JSON(ctx, rules, message, object(map[string]any{
 		"kind": choice(kinds...),
 		"text": text(), "max_minutes": map[string]any{"type": "integer"}, "from_fridge": map[string]any{"type": "boolean"},
-	}, "kind", "text", "max_minutes", "from_fridge"), &intent)
+		"about_photos": map[string]any{"type": "boolean"},
+	}, "kind", "text", "max_minutes", "from_fridge", "about_photos"), &intent)
 	return intent, err
 }
 

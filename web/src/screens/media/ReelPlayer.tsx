@@ -77,7 +77,7 @@ function NotPlayable({ drop }: { drop: Drop }) {
       {drop.download === "queued" && <Text role="status" aria-label="Download" style={styles.note}>Downloading the reel…</Text>}
       {drop.download === "failed" && (
         <>
-          <Text style={styles.note}>The reel could not be downloaded. Try again, or save the video on your phone and send it to the Telegram bot.</Text>
+          <Text style={styles.note}>The reel could not be downloaded. Try again. For the recipe alone, save the video on your phone and send it to the Telegram bot with “I want to cook this”.</Text>
           <Button label="Try again" onPress={retry} />
         </>
       )}

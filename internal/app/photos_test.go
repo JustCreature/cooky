@@ -1,0 +1,151 @@
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const (
+	lookFirst = `{"calls":[],"final":false,"look":true,"read_messages":0,"reply":""}`
+	jpegData  = `"mimeType":"image/jpeg"`
+)
+
+// seen returns the last question to the assistant, without the backslashes of JSON inside JSON.
+func (k kitchen) seen() string {
+	return strings.ReplaceAll(k.remote.gemini.askedAbout(operatorQuestion), `\`, "")
+}
+
+// ate is a call that logs some grams of food with 400 kcal per 100 g.
+func ate(person, name string, grams int, rest string) string {
+	return fmt.Sprintf(`POST /api/macros/diary {"date":"%s","person":"%s","meal":"breakfast","name":"%s","amount":%d,"per_100g":{"kcal":400,"protein":10,"fat":10,"carbs":10},"source":"label","confidence":95%s}`,
+		today, person, name, grams, rest)
+}
+
+// A breakfast ended up on the Media tab, and then the bot could not see its photos.
+func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	half := `,"percent":50`
+	k.operate(plan(t, "Logged: 350 kcal of cookies and a latte for each of you.", 0,
+		ate("me", "Cookies", 175, half), ate("wife", "Cookies", 175, half), ate("me", "Latte", 330, ""), ate("wife", "Latte", 330, "")))
+	k.photograph(t, "Me and my wife ate this and split it 50/50, and drank a latte with 330 g of milk each", "7", "", misoCode, "")
+	k.waitForMessage(t, "to 101: Logged: 350 kcal of cookies and a latte for each of you.")
+
+	if got := k.diary(t); got != "me breakfast Cookies 87.5 g 350\nwife breakfast Cookies 87.5 g 350\nme breakfast Latte 330 g 1320\nwife breakfast Latte 330 g 1320" {
+		t.Errorf("diary = %s", got)
+	}
+	if e := k.entries(t)[0]; e.Source != "label" || sure(e.Origin) != 95 {
+		t.Errorf("source = %+v, want the label", e.Origin)
+	}
+	asked := k.seen()
+	if n := strings.Count(asked, jpegData); n != 3 {
+		t.Errorf("the assistant saw %d photos, want 3", n)
+	}
+	for _, want := range []string{
+		`"number":1,"kind":"photo"`, "drank a latte", // what was sent
+		`"number":2,"kind":"photo","at":"2026-12-25 `, `"barcode":"` + misoCode + `","product":{"name":"Misopaste (Arche)","source":"off","confidence":95,"per_100g":{"kcal":198`,
+	} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the assistant was not told %s", want)
+		}
+	}
+	if drops, stock, files := k.media(t), k.stocked(t), k.files(); len(drops) != 0 || stock != "" || files != 0 {
+		t.Errorf("media = %+v, fridge = %q, %d files, want nothing", drops, stock, files)
+	}
+}
+
+func TestTheAssistantLooksAtEarlierPhotos(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.operate(plan(t, "Nice cookies!", 0), lookFirst, plan(t, "Logged the cookies.", 0, ate("me", "Cookies", 175, "")),
+		lookFirst, plan(t, "The latest ones show milk.", 0), plan(t, "Hello!", 0))
+	k.photograph(t, "we ate this", "", "", "")
+	k.waitForMessage(t, "to 101: Nice cookies!")
+	k.remote.telegram.receive(partnerA, "You should have added that to the macros")
+	k.waitForMessage(t, "to 101: Logged the cookies.")
+	if got := k.diary(t); got != "me breakfast Cookies 175 g 700" {
+		t.Errorf("diary = %s", got)
+	}
+	if asked := k.seen(); strings.Count(asked, jpegData) != 2 || !strings.Contains(asked, `"text":"we ate this"`) || !strings.Contains(asked, `"text":"[2 photos] we ate this"`) {
+		t.Error("the assistant did not get the photos from before with their text")
+	}
+
+	// They are explained now, but the assistant can still look at them, together with new ones.
+	k.photograph(t, "and what is this?", "", "")
+	k.waitForMessage(t, "to 101: The latest ones show milk.")
+	if !strings.Contains(k.remote.gemini.askedAbout("Classify a message"), "has sent 1 photos") {
+		t.Error("photos that are in the diary still wait for an explanation")
+	}
+	if asked := k.seen(); strings.Count(asked, jpegData) != 3 || !strings.Contains(asked, `"number":3,"kind":"photo"`) {
+		t.Error("the assistant did not get all three photos")
+	}
+	k.remote.telegram.receive(partnerB, "hi") // photos of the other person are nobody's business
+	k.waitForMessage(t, "to 102: Hello!")
+	if asked := k.seen(); strings.Contains(asked, jpegData) {
+		t.Error("the assistant got photos without asking for them")
+	}
+}
+
+func TestRecipesFromPhotosAndVideos(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(ramenJSON(t), nil)
+	k.remote.gemini.when("Classify a message", `{"kind":"recipe","text":"cook the soup on the photo","about_photos":true}`)
+	k.runJobs(t)
+	video := map[string]any{"file_id": "video", "mime_type": "video/mp4", "file_size": 100, "thumbnail": map[string]any{"file_id": "photo"}}
+	for i, sent := range []struct{ caption, mime, wish string }{
+		{"I want to cook this", "image/jpeg", "cook the soup on the photo"},
+		{"/cook the soup", "image/jpeg", "wants: the soup"},
+		{"/cook the soup", "video/mp4", "wants: the soup"},
+	} {
+		if sent.mime == "video/mp4" {
+			k.remote.telegram.send(partnerA, map[string]any{"caption": sent.caption, "video": video})
+		} else {
+			k.photograph(t, sent.caption, "", "")
+		}
+		eventually(t, "the recipe", func() bool {
+			return strings.Count(k.remote.telegram.messages(), "Spicy Miso Ramen is on the kitchen screen") == i+1
+		})
+		if asked := k.remote.gemini.askedAbout("recipe that the attached photos or video show"); !strings.Contains(asked, sent.mime) || !strings.Contains(asked, sent.wish) {
+			t.Errorf("%s: Gemini did not get the file and the wish", sent.caption)
+		}
+	}
+	if drops := k.media(t); len(drops) != 0 || k.files() != 0 {
+		t.Errorf("media = %+v with %d files", drops, k.files())
+	}
+	if recipe := call[domain.Recipe](t, k, http.MethodGet, "/api/recipes/3", nil); recipe.SourceType != "telegram" {
+		t.Errorf("source = %q", recipe.SourceType)
+	}
+}
+
+func TestOnlyLinksGoToTheMediaTab(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.operate(plan(t, "A cooking video. Shall I write the recipe?", 0))
+	video := func(file map[string]any) map[string]any { return map[string]any{"video": file} }
+	k.remote.telegram.send(partnerA, video(map[string]any{"file_id": "video", "mime_type": "video/mp4"}))
+	k.waitForMessage(t, "to 101: A cooking video. Shall I write the recipe?")
+	if asked := k.seen(); !strings.Contains(asked, `"mimeType":"video/mp4"`) || !strings.Contains(asked, `"kind":"video"`) || !strings.Contains(asked, "The message has no text") {
+		t.Error("the assistant did not see the video")
+	}
+	k.remote.telegram.send(partnerA, video(map[string]any{"file_id": "video", "file_size": 30 << 20}))
+	k.waitForMessage(t, "Telegram bots can only receive files up to 20 MB")
+	k.remote.telegram.send(partnerB, video(map[string]any{"file_id": k.remote.addPhoto(make([]byte, 15<<20)), "mime_type": "video/mp4"}))
+	k.waitForMessage(t, "to 102: Sorry, that did not work: invalid: this is too much to look at, I can watch videos up to 14 MB")
+	k.remote.telegram.receive(partnerA, "/media")
+	k.waitForMessage(t, "to 101: Only links go to the Media tab")
+	k.photograph(t, "/media Our trip", "7", "", "")
+	eventually(t, "one answer for the album", func() bool { return strings.Count(k.remote.telegram.messages(), "Only links go to the Media tab") == 2 })
+	if drops := k.media(t); len(drops) != 0 || k.files() != 0 {
+		t.Fatalf("media = %+v with %d files, want nothing without a link", drops, k.files())
+	}
+
+	k.photograph(t, "We should cook this https://youtu.be/dQw4w9WgXcQ", "", "")
+	k.waitForMessage(t, "to 101: Miso Ramen · J-Kitchen is on the Media tab.")
+	if drops := k.media(t); len(drops) != 1 || drops[0].Platform != "youtube" || drops[0].Caption != "We should cook this" {
+		t.Errorf("media = %+v, want the link", drops)
+	}
+}

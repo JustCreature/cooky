@@ -280,41 +280,6 @@ func TestFailedDownloadCanBeRetried(t *testing.T) {
 	}
 }
 
-func TestVideoAndScreenshotFromTelegram(t *testing.T) {
-	k := start(t)
-	k.remote.gemini.set(ramenJSON(t), nil)
-	k.runJobs(t)
-	k.remote.telegram.send(partnerB, map[string]any{
-		"caption": "Matcha tiramisu", "video": map[string]any{"file_id": "video", "mime_type": "video/mp4", "file_size": 100, "thumbnail": map[string]any{"file_id": "photo"}},
-	})
-	k.waitForMessage(t, "to 102: Matcha tiramisu is on the Media tab.")
-	k.remote.telegram.send(partnerB, map[string]any{
-		"caption": "Garlic confit\n1 kg garlic", "photo": []any{map[string]any{"file_id": "small"}, map[string]any{"file_id": "photo"}},
-	})
-	k.waitForMessage(t, "to 102: Garlic confit is on the Media tab.")
-	k.remote.telegram.send(partnerB, map[string]any{"video": map[string]any{"file_id": "video", "file_size": 30 << 20}})
-	k.waitForMessage(t, "up to 20 MB")
-	k.remote.telegram.send(partnerA, map[string]any{ // Telegram did not tell the size
-		"video": map[string]any{"file_id": "huge", "thumbnail": map[string]any{"file_id": "photo"}},
-	})
-	k.waitForMessage(t, "to 101: Sorry, that did not work: save video: invalid: Telegram bots can only receive files up to 20 MB")
-	if n := k.files(); n != 3 {
-		t.Errorf("%d files, want one video and two pictures", n)
-	}
-
-	drops := k.media(t)
-	if len(drops) != 2 || drops[0].HasVideo || !drops[1].HasVideo || drops[0].Thumbnail == "" || drops[1].Thumbnail == "" {
-		t.Fatalf("drops = %+v", drops)
-	}
-	if _, video := k.send(t, http.MethodGet, fmt.Sprintf("/api/media/%d/video", drops[1].ID), nil); string(video) != "telegram video" {
-		t.Errorf("video = %q", video)
-	}
-	k.recipeFrom(t, drops[0].ID)
-	if !strings.Contains(k.remote.gemini.asked, "image/jpeg") || !strings.Contains(k.remote.gemini.asked, "1 kg garlic") {
-		t.Error("Gemini did not get the screenshot and its caption")
-	}
-}
-
 func TestOtherLinksAreRefused(t *testing.T) {
 	k := start(t)
 	for _, link := range []string{

@@ -68,7 +68,7 @@ func TestTheAssistantUsesTheApp(t *testing.T) {
 	}
 	asked := strings.ReplaceAll(k.remote.gemini.askedAbout(operatorQuestion), `\`, "") // JSON inside JSON
 	for _, want := range []string{
-		"POST /api/macros/diary: Log a product",               // it knows the endpoints
+		"POST /api/macros/diary: Log what somebody ate",       // it knows the endpoints
 		"PATCH /api/macros/diary/{id}: Correct a diary entry", // also new ones
 		`You talk with "wife", whose first name is Alex`,
 		"It is Friday, 2026-12-25",
@@ -76,7 +76,8 @@ func TestTheAssistantUsesTheApp(t *testing.T) {
 		"GET /api/fridge/productsnStatus 200: []",
 		`GET /api/shopping: [{"id":1,"name":"Milk"`, // what the app shows
 		"GET /api/secretnStatus 404: there is no such endpoint",
-		"POST /api/macros/diarynStatus 422",
+		"POST /api/macros/diary {}nStatus 422",
+		"2 of 3 calls did not succeed and changed nothing",
 	} {
 		if !strings.Contains(asked, want) {
 			t.Errorf("Gemini was not told %s", want)

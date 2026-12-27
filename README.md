@@ -31,6 +31,11 @@ something, and answers ordinary questions, too. "We split a big döner 50/50" lo
 **Privacy:** for this, the last 500 messages of each chat are stored in the database, which is part of the backups. With every message, Gemini
 gets the last ones, the fridge, the shopping list, today's calendar and today's food diary.
 
+Send photos or a video and say what they are for. The assistant looks at them together with your text and the conversation: "We ate this for
+breakfast, 50/50" goes into the diary with the values from the barcode or the nutrition table, "I want to cook this" becomes a recipe, and
+"What is that?" gets an answer. It can also look at what you sent in the last half hour, so "you should have added that" works. When it does
+not know what photos are for, it asks. Only links of YouTube videos and Instagram reels go to the Media tab. Videos can have up to 14 MB.
+
 After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
 messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up
 barcodes in Open Food Facts, lets Gemini read the table or estimate, and puts everything into the fridge. For half an hour after a

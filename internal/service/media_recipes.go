@@ -170,6 +170,17 @@ func (s *MediaRecipes) watch(ctx context.Context, drop domain.MediaDrop) (domain
 	return s.assistant.write(ctx, s.video, request, domain.RecipeDraft{SourceType: drop.Platform, SourceURL: drop.URL}, video...)
 }
 
+// FromFiles writes a recipe from photos or a video that somebody sent to the chat. The caller waits for it.
+func (s *MediaRecipes) FromFiles(ctx context.Context, wish string, files []domain.ChatFile) (domain.Recipe, error) {
+	attachments, err := attach(files)
+	if err != nil {
+		return domain.Recipe{}, err
+	}
+	request := "Write down the recipe that the attached photos or video show. When they show only a dish, write the recipe of this dish." +
+		"\nThis is what the person wants: " + wish
+	return s.assistant.write(ctx, s.video, request, domain.RecipeDraft{SourceType: "telegram"}, attachments...)
+}
+
 // sendable returns the path of the video, if there is one that is small enough for Gemini. It fails when there is
 // nothing to read a recipe from. It does not open the video, which can have many megabytes.
 func (s *MediaRecipes) sendable(ctx context.Context, drop domain.MediaDrop) (string, error) {

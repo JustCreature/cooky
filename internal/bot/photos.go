@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,106 +15,156 @@ import (
 	"github.com/JustCreature/cooky/internal/telegram"
 )
 
-// shoppingTime is how long after a purchase photos without a text still show groceries, and how long the bot
-// remembers photos that it has asked about.
-const shoppingTime = 30 * time.Minute
+// keepTime is how long after a purchase photos without a text still show groceries, and how long the bot remembers photos and
+// videos.
+const keepTime = 30 * time.Minute
 
-// purchase is what the bot remembers about the shopping of a chat. It is lost when the app restarts.
-type purchase struct {
-	until   time.Time          // photos without a text belong to it
-	waiting []telegram.Message // photos of which the bot does not know yet what they are
-	asked   time.Time
+// mostFiles is how many photos and videos the assistant looks at together.
+const mostFiles = 10
+
+// shared is what the bot remembers about the shopping and the files of a chat. It is lost when the app restarts.
+type shared struct {
+	shopping time.Time // until then, photos without a text show what was bought
+	files    []*chatFile
 }
 
-func (b *Bot) purchaseOf(chatID int64) purchase {
-	return b.changePurchase(chatID, func(*purchase) {})
+// chatFile is a message with a photo or a video.
+type chatFile struct {
+	telegram.Message
+	at   time.Time
+	done bool // it did what the person wanted. Until then, it is not clear what it is for
 }
 
-// changePurchase changes what the bot remembers about a chat, without the photos that nobody has explained in time.
-func (b *Bot) changePurchase(chatID int64, change func(*purchase)) purchase {
+// change changes what the bot remembers about a chat, without the files that are too old.
+func (b *Bot) change(chatID int64, change func(*shared)) shared {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	p := b.purchases[chatID]
-	if b.now().Sub(p.asked) > shoppingTime {
-		p.waiting = nil
+	s := b.chats[chatID]
+	s.files = slices.DeleteFunc(slices.Clone(s.files), func(f *chatFile) bool { return b.now().Sub(f.at) > keepTime })
+	change(&s)
+	b.chats[chatID] = s
+	return s
+}
+
+// keep remembers new files. They stay open until something has been done with them.
+func (b *Bot) keep(chatID int64, messages []telegram.Message) []*chatFile {
+	files := make([]*chatFile, len(messages))
+	for i, m := range messages {
+		files[i] = &chatFile{Message: m, at: b.now()}
 	}
-	change(&p)
-	b.purchases[chatID] = p
-	return p
+	b.change(chatID, func(s *shared) { s.files = append(s.files, files...) })
+	return files
 }
 
-// shopped makes the photos of the next half hour groceries.
+// open returns the files of a chat of which nobody has said yet what they are for.
+func (b *Bot) open(chatID int64) []*chatFile {
+	var open []*chatFile
+	b.change(chatID, func(s *shared) {
+		for _, f := range s.files {
+			if !f.done {
+				open = append(open, f)
+			}
+		}
+	})
+	return open
+}
+
+// settle remembers that files have done what the person wanted.
+func (b *Bot) settle(files []*chatFile) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, f := range files {
+		f.done = true
+	}
+}
+
+// shopped makes the photos of the next half hour groceries, unless the conversation turns to something else.
 func (b *Bot) shopped(chatID int64) {
-	b.changePurchase(chatID, func(p *purchase) { p.until = b.now().Add(shoppingTime) })
+	b.change(chatID, func(s *shared) { s.shopping = b.now().Add(keepTime) })
 }
 
-// keep stores photos until the person says what they are, together with others that already wait for that.
-func (b *Bot) keep(chatID int64, messages []telegram.Message) {
-	b.changePurchase(chatID, func(p *purchase) { p.waiting, p.asked = append(p.waiting, messages...), b.now() })
-}
+const onlyLinks = "Only links go to the Media tab: send me the link of a YouTube video or an Instagram reel. " +
+	"Photos and videos I look at myself, so tell me what to do with them."
 
-// takeWaiting returns the photos that the bot has asked about, once.
-func (b *Bot) takeWaiting(chatID int64) []telegram.Message {
-	var waiting []telegram.Message
-	b.changePurchase(chatID, func(p *purchase) { waiting, p.waiting = p.waiting, nil })
-	return waiting
-}
-
-const askAboutPhotos = "Are these groceries? Answer “yes” and I put them into the fridge. Send /media to see them on the Media tab instead."
-
-// sortPhotos finds out what photos show: groceries for the fridge, or screenshots for the Media tab.
-func (b *Bot) sortPhotos(ctx context.Context, messages []telegram.Message) (string, error) {
-	chatID := messages[0].Chat.ID
-	command, caption := "", ""
-	for _, m := range messages {
-		first, rest := splitCommand(m.Caption)
-		command, caption = cmp.Or(command, first), cmp.Or(caption, rest)
+// sortFiles finds out what photos and videos are for. Purchases go into the fridge, a recipe can come from what they show, and
+// for everything else the assistant looks at them.
+func (b *Bot) sortFiles(ctx context.Context, t *turn) (string, error) {
+	chatID := t.message.Chat.ID
+	files := b.keep(chatID, t.photos.messages)
+	command, caption, video := "", "", false
+	for _, f := range files {
+		first, rest := splitCommand(f.Caption)
+		command, caption, video = cmp.Or(command, first), cmp.Or(caption, rest), video || f.Video != nil
 	}
 	link, _ := service.FindLink(caption)
 	switch {
 	case command == "/fridge":
-		return b.putAway(ctx, chatID, messages)
-	case link != "" || command == "/media":
-		return b.addPictures(ctx, messages)
-	case caption == "" && b.now().Before(b.purchaseOf(chatID).until):
-		return b.putAway(ctx, chatID, messages)
-	case caption == "":
-		b.keep(chatID, messages)
-		return askAboutPhotos, nil
+		return b.putAway(ctx, chatID, files)
+	case command == "/media" && link == "":
+		return onlyLinks, nil
+	case command == "/cook":
+		return b.cook(ctx, t, caption, files)
+	case command != "" && command != "/media":
+		return b.ask(ctx, t.message, command+" "+caption, files)
+	case link != "":
+		b.settle(files)
+		return b.addLink(ctx, t.message, caption)
+	case caption == "" && !video && b.now().Before(b.change(chatID, func(*shared) {}).shopping):
+		return b.putAway(ctx, chatID, files)
 	}
 	history, err := b.operator.History(ctx, chatID)
 	if err != nil {
 		return "", err
 	}
-	intent, err := b.assistant.Understand(ctx, caption, history, len(messages))
+	intent, err := b.assistant.Understand(ctx, caption, history, len(files))
 	if err != nil {
-		b.keep(chatID, messages)
-		return "", fmt.Errorf("%w. Send /fridge for groceries, or /media for the Media tab, and I use these photos", err)
+		return "", fmt.Errorf("%w. Then tell me again what to do with these photos, or send /fridge for groceries", err)
 	}
 	switch intent.Kind {
 	case domain.IntentShopping:
-		return b.updateShopping(ctx, chatID, caption, messages)
+		return b.updateShopping(ctx, chatID, caption, files)
 	case domain.IntentGroceries:
-		return b.putAway(ctx, chatID, messages)
+		return b.putAway(ctx, chatID, files)
+	case domain.IntentRecipe:
+		return b.cook(ctx, t, cmp.Or(intent.Text, caption), files)
 	}
-	return b.addPictures(ctx, messages)
+	return b.ask(ctx, t.message, caption, files)
+}
+
+// ask lets the assistant answer. It sees the files of the message, and can look at the ones before it.
+func (b *Bot) ask(ctx context.Context, m telegram.Message, text string, files []*chatFile) (string, error) {
+	known := b.change(m.Chat.ID, func(s *shared) { s.shopping = time.Time{} }).files // photos that come now belong to this conversation
+	earlier := slices.DeleteFunc(slices.Clone(known), func(f *chatFile) bool { return slices.Contains(files, f) })
+	attached, err := b.download(ctx, files)
+	if err != nil {
+		return "", err
+	}
+	answer, err := b.operator.Reply(ctx, service.Request{
+		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Manual: help, Files: attached,
+		Earlier: func(ctx context.Context) ([]domain.ChatFile, error) {
+			return b.download(ctx, earlier[max(0, len(earlier)+len(attached)-mostFiles):])
+		},
+	})
+	if answer.UsedFiles {
+		b.settle(known)
+	}
+	return answer.Text, err
 }
 
 // updateShopping applies a report about the shopping, and then puts the groceries on the photos into the fridge.
-func (b *Bot) updateShopping(ctx context.Context, chatID int64, text string, messages []telegram.Message) (string, error) {
+func (b *Bot) updateShopping(ctx context.Context, chatID int64, text string, files []*chatFile) (string, error) {
 	update, err := b.assistant.UpdateShopping(ctx, text)
 	if err != nil {
-		b.keep(chatID, messages)
 		return "", err
 	}
-	if len(messages) == 0 {
+	if len(files) == 0 {
 		if len(update.Bought) == 0 {
 			return summary(update), nil
 		}
 		b.shopped(chatID)
 		return summary(update) + "\n\nSend me photos of what you bought, and I add the nutrition.", nil
 	}
-	report, err := b.putAway(ctx, chatID, messages)
+	report, err := b.putAway(ctx, chatID, files)
 	if err != nil {
 		return "", err
 	}
@@ -124,12 +175,14 @@ func (b *Bot) updateShopping(ctx context.Context, chatID int64, text string, mes
 }
 
 // putAway puts the groceries on some photos into the fridge.
-func (b *Bot) putAway(ctx context.Context, chatID int64, messages []telegram.Message) (string, error) {
-	pictures := make([][]byte, 0, len(messages))
-	for _, m := range messages {
-		picture, err := b.picture(ctx, m.Photo[len(m.Photo)-1])
+func (b *Bot) putAway(ctx context.Context, chatID int64, files []*chatFile) (string, error) {
+	pictures := make([][]byte, 0, len(files))
+	for _, f := range files {
+		if f.Video != nil {
+			return "", fmt.Errorf("%w: I can read groceries only from photos, not from a video", domain.ErrInvalid)
+		}
+		picture, err := b.read(ctx, f.Photo[len(f.Photo)-1])
 		if err != nil {
-			b.keep(chatID, messages)
 			return "", err
 		}
 		pictures = append(pictures, picture)
@@ -137,12 +190,12 @@ func (b *Bot) putAway(ctx context.Context, chatID int64, messages []telegram.Mes
 	b.shopped(chatID)
 	done, err := b.groceries.PutAway(ctx, pictures)
 	if errors.Is(err, domain.ErrUnavailable) {
-		b.keep(chatID, messages)
 		err = fmt.Errorf("%w. Send /fridge to try these photos again", err)
 	}
 	if err != nil {
 		return "", err
 	}
+	b.settle(files)
 	return describeGroceries(done), nil
 }
 
@@ -185,29 +238,35 @@ func describeOrigin(o domain.Origin) string {
 	return fmt.Sprintf("%s, %d%% sure", name, *o.Confidence)
 }
 
-// addPictures puts screenshots on the Media tab.
-func (b *Bot) addPictures(ctx context.Context, messages []telegram.Message) (string, error) {
-	replies := make([]string, 0, len(messages))
-	for _, m := range messages {
-		_, m.Caption = splitCommand(m.Caption)
-		reply, err := b.receive(ctx, m)
-		if err != nil {
-			return "", err
+// download gets files from Telegram.
+func (b *Bot) download(ctx context.Context, files []*chatFile) ([]domain.ChatFile, error) {
+	var loaded []domain.ChatFile
+	for _, f := range files {
+		sent := domain.ChatFile{At: f.at, Text: f.Caption, MIME: "image/jpeg"}
+		var file telegram.File
+		if f.Video != nil {
+			file, sent.MIME = f.Video.File, cmp.Or(f.Video.MIME, "video/mp4")
+		} else {
+			file = f.Photo[len(f.Photo)-1]
 		}
-		replies = append(replies, reply)
+		var err error
+		if sent.Data, err = b.read(ctx, file); err != nil {
+			return nil, err
+		}
+		loaded = append(loaded, sent)
 	}
-	return strings.Join(replies, "\n"), nil
+	return loaded, nil
 }
 
-func (b *Bot) picture(ctx context.Context, f telegram.File) ([]byte, error) {
+func (b *Bot) read(ctx context.Context, f telegram.File) ([]byte, error) {
 	file, err := b.telegram.Download(ctx, f)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	picture, err := io.ReadAll(file)
+	data, err := io.ReadAll(file)
 	if err != nil {
-		return nil, fmt.Errorf("read picture: %w", err)
+		return nil, fmt.Errorf("read file: %w", err)
 	}
-	return picture, nil
+	return data, nil
 }

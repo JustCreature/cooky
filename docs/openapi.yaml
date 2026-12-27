@@ -700,7 +700,7 @@ components:
         title:
           type: string
         url:
-          description: Missing when the video itself was sent
+          description: "Missing only for old entries: before, a video could be sent without a link"
           type: string
         video_id:
           description: For the YouTube player
@@ -765,13 +765,13 @@ components:
       additionalProperties: false
       properties:
         amount:
-          description: With product_id. Together with percent, the amount that people share
+          description: With product_id or per_100g. Together with percent, the amount that people share
           format: double
           maximum: 10000
           minimum: 0
           type: number
         confidence:
-          description: "With source estimate: how sure the estimate is, in percent"
+          description: How sure the values are, in percent. Required unless the source is manual
           format: int64
           maximum: 100
           minimum: 0
@@ -793,6 +793,9 @@ components:
           description: For food that is neither a product nor a recipe. Short and without its parts, such as Döner
           maxLength: 120
           type: string
+        per_100g:
+          $ref: "#/components/schemas/Macros"
+          description: "With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten"
         percent:
           description: The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros
           exclusiveMinimum: 0
@@ -813,10 +816,12 @@ components:
           type: integer
         source:
           default: manual
-          description: "With macros: typed by a person or estimated by an AI"
+          description: "With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"
           enum:
             - manual
             - estimate
+            - label
+            - "off"
           type: string
         unit:
           default: g
@@ -2485,7 +2490,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Add a product, or restock the one that already has this name: the quantity, or one package, is added to it"
+      summary: "Add a product that is at home, or restock the one that already has this name: the quantity, or one package, is added to it. Not for what somebody ate, the diary needs no product"
       tags:
         - Fridge
   /api/fridge/products/{id}:
@@ -2953,7 +2958,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Log a product, which also takes it out of the fridge, a part of a recipe, or anything else by hand. Returns the entry with its calories
+      summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. Returns the entry with its calories"
       tags:
         - Macros
   /api/macros/diary/{id}:

@@ -93,15 +93,16 @@ type NewEntry struct {
 	Person    string   `json:"person" enum:"me,wife"`
 	Meal      string   `json:"meal" enum:"breakfast,lunch,dinner,snack"`
 	ProductID int64    `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
-	Amount    float64  `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id. Together with percent, the amount that people share"`
+	Amount    float64  `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id or per_100g. Together with percent, the amount that people share"`
 	Unit      string   `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
 	RecipeID  int64    `json:"recipe_id,omitempty"`
 	Percent   *float64 `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros"`
 	Name      string   `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
 	Macros    *Macros  `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
+	Per100    *Macros  `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten"`
 	// Products and recipes bring their own origin.
-	Source     string `json:"source,omitempty" enum:"manual,estimate" default:"manual" doc:"With macros: typed by a person or estimated by an AI"`
-	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"With source estimate: how sure the estimate is, in percent"`
+	Source     string `json:"source,omitempty" enum:"manual,estimate,label,off" default:"manual" doc:"With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"`
+	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure the values are, in percent. Required unless the source is manual"`
 }
 
 // EntryChange corrects a diary entry. What is missing stays as it was.

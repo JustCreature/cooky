@@ -106,8 +106,9 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 	case voiceAnswer:
 		reply.Text, reply.Language = strings.TrimSpace(wish.Text), spokenIn(wish.Language)
 	case voiceApp:
-		reply.Text, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Spoken: true})
-		reply.Language = spokenIn(wish.Language)
+		var answer Answer
+		answer, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Spoken: true})
+		reply.Text, reply.Language = answer.Text, spokenIn(wish.Language)
 	case voiceNothing:
 		reply.Text = l.say("Sorry, I did not understand that.")
 	case voiceShopping:
