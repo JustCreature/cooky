@@ -28,8 +28,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Food leaves the fridge in two places: `Cooking.Finish` and logging a product in the diary. A diary entry remembers how much was eaten
   and how much of that the fridge had (`eaten_grams`, `taken_grams`), so removing it or changing its portion (`times`) puts the right amount
   back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.
-- What somebody ate from a package is a product of the fridge: a new one is out, a known one loses what was eaten (`Scanner.Package`,
-  `Fridge.Remember`). The app decides, not Gemini, that a barcode goes before the nutrition table. Dishes and estimates stay in the diary.
+- What somebody ate from a package is a product of the fridge: of a new one, the rest is there (`ProductDraft.Opened`), or it is out when nobody
+  knows what a package holds. A known one loses what was eaten (`Scanner.Package`, `Fridge.Remember`). The app decides, not Gemini, that a barcode goes before the nutrition table. Dishes and estimates stay in the diary.
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its models (the best first), how much they think, and
   how long somebody waits before the next one is asked as well. Questions with a fixed set of answers go to the `Judge`.
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).

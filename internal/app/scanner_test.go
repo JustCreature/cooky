@@ -31,6 +31,8 @@ const (
 	mysteryCode  = "4012345678918" // Open Food Facts only knows its name
 	unknownCode  = "4012345678925"
 	sizelessCode = "4012345678932" // Open Food Facts knows the nutrition, but not how much is in the package
+	bareCode     = "4012345678949" // Open Food Facts has no picture of it
+	front        = "front"         // a photo that is red and has no barcode
 )
 
 // foodFacts answers like Open Food Facts.
@@ -41,6 +43,8 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 		size = `"product_quantity":"300","product_quantity_unit":"g",`
 	}
 	switch strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v2/product/"), ".json") {
+	case bareCode:
+		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Crackers",`+size+`"nutriments":{"energy-kcal_100g":440,"proteins_100g":10,"fat_100g":12,"carbohydrates_100g":70}}}`)
 	case misoCode:
 		_, _ = fmt.Fprintf(w, `{"status":1,"product":{"product_name":"Miso paste","product_name_de":"Misopaste","brands":"Arche, Other",`+size+`
 			"categories_tags":["en:condiments"],"image_front_url":%q,"nutriments":{"energy-kcal_100g":198,"proteins_100g":12.04,"fat_100g":6,"carbohydrates_100g":26}}}`, picture)
@@ -65,7 +69,11 @@ func photo(t *testing.T, digits string) []byte {
 	}
 	img := image.NewRGBA(image.Rect(0, 0, 1200, 900))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	if digits != "" {
+	switch digits {
+	case "":
+	case front:
+		draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{200, 0, 0, 255}), image.Point{}, draw.Src)
+	default:
 		code, err := oned.NewEAN13Writer().Encode(digits, gozxing.BarcodeFormat_EAN_13, 600, 300, nil)
 		if err != nil {
 			t.Fatal(err)

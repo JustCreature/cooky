@@ -1,7 +1,9 @@
 package app_test
 
 import (
+	"bytes"
 	"fmt"
+	"image"
 	"net/http"
 	"strings"
 	"testing"
@@ -56,6 +58,47 @@ func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
 	}
 	if drops, stock, files := k.media(t), k.stocked(t), k.files(); len(drops) != 0 || stock != "Cookies 400 label 95 out" || files != 0 {
 		t.Errorf("media = %+v, fridge = %q, %d files, want only the package that they can buy again", drops, stock, files)
+	}
+}
+
+// isRed reports whether a product shows the photo of its front.
+func (k kitchen) isRed(t *testing.T, name string) bool {
+	t.Helper()
+	_, data := k.send(t, http.MethodGet, "/api/uploads/"+k.known(t, name).Image, nil)
+	picture, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("picture of %s: %v", name, err)
+	}
+	r, g, _, _ := picture.At(20, 20).RGBA()
+	return r > 0x8000 && g < 0x4000
+}
+
+func TestTheFridgeShowsTheFrontOfAPackage(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	eaten := func(image string) string {
+		return ate("person1", "Biscuits", 100, `,"barcode":"`+unknownCode+`","image":`+image)
+	}
+	k.operate(plan(t, "Logged.", 0, strings.Replace(eaten(`1`), `"amount":100`, `"amount":0`, 1)), // refused, so its picture goes
+		plan(t, "Logged.", 0, eaten(`1`), strings.Replace(eaten(`7`), "person1", "person2", 1))) // there is no seventh photo
+	k.photograph(t, "We ate this", "8", front, "", unknownCode)
+	k.waitForMessage(t, "to 101: Logged.")
+	if !k.isRed(t, "Biscuits") {
+		t.Error("the picture is not the photo that the assistant has chosen")
+	}
+	if n := k.files(); n != 1 || len(k.entries(t)) != 2 {
+		t.Errorf("%d pictures and %d entries, want 1 and 2", n, len(k.entries(t)))
+	}
+
+	// After shopping, the barcode says everything, but its side of the package is not a nice picture.
+	k.remote.gemini.when(groceriesOf, `{"products":[],"pictures":[{"number":0,"photo":1},{"number":4,"photo":9}]}`)
+	k.photograph(t, "/fridge", "9", bareCode, "", front)
+	k.waitForMessage(t, "In the fridge now")
+	if !k.isRed(t, "Crackers") {
+		t.Error("the picture is not the front of the package")
+	}
+	if asked := k.remote.gemini.askedAbout(groceriesOf); !strings.Contains(strings.ReplaceAll(asked, `\`, ""), `"recognised":[{"number":0,"name":"Crackers"}]`) {
+		t.Error("Gemini was not told which products need a picture")
 	}
 }
 

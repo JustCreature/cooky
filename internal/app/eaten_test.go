@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -222,9 +223,9 @@ func TestPackagesThatSomebodyAteAreInTheFridge(t *testing.T) {
 	if got := k.diary(t); got != want {
 		t.Errorf("diary =\n%s\nwant\n%s", got, want)
 	}
-	k.expectLevels(t, "eaten, and not the döner", "Chips out; Cookies out; Miso out; Oat milk out")
+	k.expectLevels(t, "eaten, and not the döner", "Chips out; Cookies out; Miso have, 200 g; Oat milk out")
 	miso, cookies, oats := k.known(t, "Miso"), k.known(t, "Cookies"), k.known(t, "Oat milk")
-	if miso.Barcode != misoCode || miso.Source != "off" || miso.Kcal != 198 || *miso.Quantity != 0 || miso.Package == nil || *miso.Package != 300 || miso.Image == "" {
+	if miso.Barcode != misoCode || miso.Source != "off" || miso.Kcal != 198 || miso.Package == nil || *miso.Package != 300 || miso.Image == "" {
 		t.Errorf("miso = %+v, want everything from Open Food Facts", miso)
 	}
 	if cookies.Barcode != unknown || cookies.Source != "label" || sure(cookies.Origin) != 90 || cookies.Kcal != 400 || cookies.Category != "bakery" {
@@ -240,6 +241,78 @@ func TestPackagesThatSomebodyAteAreInTheFridge(t *testing.T) {
 	k.expectLevels(t, "as much as was eaten", "Chips out; Cookies out; Miso have, 200 g; Oat milk out")
 	eat("Chips", "", true, nil) // the same name is the same product
 	k.expectLevels(t, "eaten once more", "Chips out; Cookies out; Miso have, 200 g; Oat milk out")
+}
+
+func TestTheRestOfANewPackageStaysInTheFridge(t *testing.T) {
+	k := start(t)
+	half := func(more map[string]any) map[string]any {
+		more["percent"] = 50
+		return more
+	}
+	share := func(name string, more map[string]any) (left string) {
+		t.Helper()
+		for _, person := range []string{"person1", "person2"} {
+			more["person"] = person
+			code, answer := k.eatPackage(t, name, "", true, more)
+			var entry domain.MacroEntry
+			if err := json.Unmarshal([]byte(answer), &entry); code != http.StatusCreated || err != nil {
+				t.Fatalf("%s = %d %s", name, code, answer)
+			}
+			left = entry.Left
+		}
+		return left
+	}
+	for name, eaten := range map[string]struct {
+		body map[string]any
+		left string
+	}{
+		"Milk":     {map[string]any{"amount": 330, "unit": "ml", "whole_package": 1000}, "have, 340 ml"},
+		"Cookies":  {half(map[string]any{"amount": 150, "whole_package": 150}), "out"},
+		"Crisps":   {half(map[string]any{"amount": 450, "whole_package": 300}), "have, 150 g"}, // from two bags
+		"Crackers": {half(map[string]any{"amount": 90, "whole_package": 100}), "low, 10 g"},
+		"Nuts":     {half(map[string]any{"amount": 90}), "out"}, // nobody knows
+	} {
+		if left := share(name, eaten.body); left != eaten.left {
+			t.Errorf("%s: left = %q, want %q", name, left, eaten.left)
+		}
+	}
+	k.expectLevels(t, "the rest", "Cookies out; Crackers low, 10 g; Crisps have, 150 g; Milk have, 340 ml; Nuts out")
+	for _, e := range k.entries(t) {
+		if e.Name == "Milk" && e.Person == "person2" {
+			call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/macros/diary/%d", e.ID), nil)
+		}
+	}
+	if milk := k.known(t, "Milk"); *milk.Quantity != 670 {
+		t.Errorf("milk = %v, want what the other person did not drink after all", *milk.Quantity)
+	}
+}
+
+func TestPicturesOfEatenPackages(t *testing.T) {
+	k := start(t)
+	eat := func(name, barcode string, table bool) string {
+		t.Helper()
+		picture := k.upload(t)
+		if code, answer := k.eatPackage(t, name, barcode, table, map[string]any{"image": picture}); code != http.StatusCreated {
+			t.Fatalf("%s = %d %s", name, code, answer)
+		}
+		return picture
+	}
+	mine := eat("Cookies", unknownCode, true)
+	eat("Cookies", unknownCode, true) // it has one already
+	if p := k.known(t, "Cookies"); p.Image != mine {
+		t.Errorf("cookies = %s, want the first photo %s", p.Image, mine)
+	}
+	if mine = eat("Miso", misoCode, true); k.known(t, "Miso").Image == mine {
+		t.Error("the photo went before the picture of Open Food Facts")
+	}
+	cheese := k.addProduct(t, measured("Cheese", "g", 500, 400)) // typed, without a picture
+	mine = eat("Cheese", "", true)
+	if p := k.known(t, "Cheese"); p.Image != mine || p.Source != cheese.Source || p.Kcal != cheese.Kcal || *p.Quantity != 400 {
+		t.Errorf("cheese = %+v, want only a picture more", p)
+	}
+	if n := k.files(); n != 3 {
+		t.Errorf("%d pictures are stored, want one for each product", n)
+	}
 }
 
 func TestPackagesOfTheFridgeLearnWhatIsMissing(t *testing.T) {

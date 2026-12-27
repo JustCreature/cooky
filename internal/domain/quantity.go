@@ -135,6 +135,16 @@ func (d *ProductDraft) Use(grams float64) (taken float64) {
 	return taken
 }
 
+// Opened returns how much the packages held that somebody ate some grams from. The rest of the last one is still there. It is 0 when
+// nobody knows what a package holds.
+func (d ProductDraft) Opened(grams float64) float64 {
+	amount, ok := d.InUnit(grams, "g")
+	if d.Package == nil || !ok {
+		return 0
+	}
+	return *d.Package * max(1, math.Ceil(hundredths(amount / *d.Package)))
+}
+
 // GiveBack undoes Use, also the level that follows from the quantity. More food never lowers the level.
 func (d *ProductDraft) GiveBack(grams float64) {
 	amount, ok := d.InUnit(grams, "g")

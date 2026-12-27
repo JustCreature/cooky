@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,18 +62,21 @@ How you work:
   with its product_id and an amount. That takes it out of the fridge as well, so do not change its stock, too, and never calculate what is
   left yourself. Only if they say how much is left, log first and set that quantity in a call after it. What they ate somewhere else, such as in a restaurant, never has a product_id.
   What is not in the fridge is logged with "name" and "macros". Never create, scan or restock a product because somebody ate or drank it: the app
-  itself remembers packages in the fridge, as out, so that they can be bought again.
+  itself remembers packages in the fridge, with what is left of them, so that they can be bought again.
   Without a product, estimate the values yourself, with the source "estimate" and your confidence from 0 to 100. Values of a nutrition table on
   a photo have the source "label", and those of "product" in "files" the source and confidence from there. Send both as "per_100g" with the "amount" in g or ml that was
   eaten, which is "whole_package" for a whole package. The app calculates the rest, so never do that yourself. Together with them, send the "category", and the
   "barcode" that "files" has for the product, also when it is on another photo than the table. The app trusts it more than the table. Only use digits
-  from "files". When the fridge has this product under another name, send its product_id as well.
+  from "files". When the fridge has this product under another name, send its product_id as well. Send "whole_package" when "files" has none and
+  the packaging says what it holds, and as "image" the number of the photo that shows the front of the package best. "final" is false for food
+  from photos: the result has what is "left" in the fridge. Say that in the reply, because the person may know better.
   What the person tells you has the source "manual". Keep all other fields as they are when you change something with PUT.
 - Estimate a meal as it is usually served, with everything that belongs to it: a döner is bread, meat, salad and sauce, and a burger has its bun.
   Name these parts in the reply, so that the person can correct you.
 - When people share a dish, log it once for each of them: every time with the macros of the whole dish, and with the "percent" of this person, such
   as 50 and 50. Something from the fridge has its product_id and the whole amount instead of the macros, and something from a photo per_100g
   and the whole amount. The app divides all of them, so never do that yourself. "final" is false then: reply with the calories that the results show.
+  An amount that each of them had, such as "330 g each", is not shared: log all of it for both, without "percent", also when they shared the rest.
 - When only the portion or the split of a diary entry changes, correct it with "times" and without "macros": from 50% to 70% is 1.4.
   "macros" is for values that the person tells you. Food that somebody reports is a new entry, unless they say that the other one was wrong.
 - The app calls the two people person1 and person2. Write their names in the reply, or "you", and never person1 or person2. Somebody who says what
@@ -271,7 +276,7 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 				results, failed = append(results, call.Method+" "+call.Path+"\nNot called, because the change before it was refused."), failed+1
 				continue
 			}
-			result, got := s.run(ctx, r.ChatID, call, allowed)
+			result, got := s.run(ctx, r.ChatID, call, allowed, photos)
 			if results = append(results, result); got != callDone {
 				failed++
 			}
@@ -316,7 +321,7 @@ const (
 )
 
 // run calls one endpoint, describes the result, and says what became of the call.
-func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, allowed []string) (string, outcome) {
+func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, allowed []string, photos []image.Image) (string, outcome) {
 	name := call.Method + " " + call.Path
 	at := slices.IndexFunc(s.api.Endpoints(), func(e domain.Endpoint) bool { return e.Matches(call.Method, call.Path) })
 	if at < 0 {
@@ -328,14 +333,41 @@ func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, all
 		s.mu.Unlock()
 		return name + "\nNot done yet. Tell the person what exactly will be lost and ask for a yes. Call it again after their answer.", callWaits
 	}
-	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(call.body()))
+	body, picture := s.withPicture(ctx, call.body(), photos)
+	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(body))
 	slog.InfoContext(ctx, "the assistant used the app", "call", call.Method+" "+s.api.Endpoints()[at].Path, "status", status)
 	got := callDone
 	if status < 200 || status >= 300 {
+		s.scanner.uploads.Remove(ctx, picture)
 		slog.WarnContext(ctx, "the app refused what the assistant wanted", "call", name, "why", cut(answer))
 		name, got = name+" "+call.body(), callRefused // several calls may only differ in the body
 	}
 	return fmt.Sprintf("%s\nStatus %d: %s", name, status, cut(answer)), got
+}
+
+// withPicture replaces the number of a photo, which is all that the assistant knows, with the name of a stored copy.
+func (s *Operator) withPicture(ctx context.Context, body string, photos []image.Image) (changed, picture string) {
+	var fields map[string]any
+	if json.Unmarshal([]byte(body), &fields) != nil || fields["image"] == nil {
+		return body, ""
+	}
+	wanted := fmt.Sprint(fields["image"])
+	if uploadName.MatchString(wanted) { // the product has it already
+		return body, ""
+	}
+	delete(fields, "image")
+	if number, err := strconv.Atoi(wanted); err == nil && number > 0 && number <= len(photos) && photos[number-1] != nil {
+		if picture, err = s.scanner.uploads.saveImage(photos[number-1]); err != nil {
+			slog.WarnContext(ctx, "saving a product picture failed", "err", err)
+		} else {
+			fields["image"] = picture
+		}
+	}
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return body, picture
+	}
+	return string(raw), picture
 }
 
 func cut(answer []byte) string {

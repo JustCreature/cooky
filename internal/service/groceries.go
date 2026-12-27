@@ -22,7 +22,8 @@ const (
 	groceryRules = `These photos show groceries that a household has just bought. List every food or household product on them.
 - Several photos can show the same product, for example its front and its nutrition table: list it once and use all of them.
 - "photo" is the number of the photo that shows it best, starting with 0. "alone" is true when that photo shows no other product.
-- Leave out the products under "recognised": other photos have already shown their barcode.
+- Leave out the products under "recognised": other photos have already shown their barcode. Only when a photo shows the front of such a package,
+  and no other product, it belongs into "pictures", with the "number" of the product and of the "photo".
 - "name" is the product name with the brand in brackets, as the packaging says it. Loose food has a simple name in %s, such as the one for tomatoes.
 - "barcode" has the digits printed under the barcode, or the ones given for that photo. It is empty when you cannot read all of them.
 - Give nutrition per 100 g or 100 ml, never per portion. Convert kJ to kcal if kcal is missing.
@@ -143,10 +144,14 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 		Barcode string `json:"barcode"`
 		Name    string `json:"name,omitempty"`
 	}
+	type product struct {
+		Number int    `json:"number"`
+		Name   string `json:"name"`
+	}
 	question := struct {
-		Barcodes   []note   `json:"barcodes"`
-		Recognised []string `json:"recognised"`
-	}{Barcodes: []note{}, Recognised: []string{}}
+		Barcodes   []note    `json:"barcodes"`
+		Recognised []product `json:"recognised"`
+	}{Barcodes: []note{}, Recognised: []product{}}
 	attachments := make([]gemini.Attachment, 0, len(photos))
 	for i, photo := range photos {
 		small, err := images.JPEG(photo.Image, readable)
@@ -158,8 +163,8 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 			question.Barcodes = append(question.Barcodes, note{i, photo.barcode, photo.name})
 		}
 	}
-	for _, g := range found {
-		question.Recognised = append(question.Recognised, g.Draft.Name)
+	for i, g := range found {
+		question.Recognised = append(question.Recognised, product{i, g.Draft.Name})
 	}
 	raw, err := json.Marshal(question)
 	if err != nil {
@@ -171,17 +176,27 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 			Photo int  `json:"photo"`
 			Alone bool `json:"alone"`
 		} `json:"products"`
+		Pictures []struct{ Number, Photo int } `json:"pictures"`
 	}
 	properties, required := productSchema()
 	properties["photo"], properties["alone"] = map[string]any{"type": "integer"}, map[string]any{"type": "boolean"}
 	properties["quantity"] = map[string]any{"type": "number"}
-	schema := object(map[string]any{"products": list(object(properties, append(required, "photo", "alone", "quantity")...))}, "products")
+	number := map[string]any{"type": "integer"}
+	schema := object(map[string]any{
+		"products": list(object(properties, append(required, "photo", "alone", "quantity")...)),
+		"pictures": list(object(map[string]any{"number": number, "photo": number}, "number", "photo")),
+	}, "products", "pictures")
 	language, err := s.scanner.settings.language(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.gemini.JSON(ctx, fmt.Sprintf(groceryRules, language), string(raw), schema, &answer, attachments...); err != nil {
 		return nil, err
+	}
+	for _, p := range answer.Pictures { // nicer than the side with the barcode
+		if p.Number >= 0 && p.Number < len(found) && p.Photo >= 0 && p.Photo < len(photos) {
+			found[p.Number].picture = photos[p.Photo].Image
+		}
 	}
 	var seen []grocery
 	for _, p := range answer.Products {

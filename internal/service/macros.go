@@ -105,7 +105,7 @@ func (s *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal
 }
 
 // Log adds food to the diary. A product goes out of the fridge, as much as was eaten. A part of a recipe does not: cooking has used its
-// ingredients. A package that the fridge does not know yet is there afterwards, as out, because people may buy it again.
+// ingredients. A package that the fridge does not know yet is there afterwards, with what is left of it, because people may buy it again.
 // It returns what is in the diary now, because the app calculates the values of a portion.
 func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry, error) {
 	entry := domain.MacroEntry{Date: n.Date, Person: n.Person, Meal: n.Meal}
@@ -143,8 +143,13 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 	if err != nil {
 		return entry, err
 	}
-	entry.ID, err = s.repo.Add(ctx, entry)
-	return entry, s.changed(err)
+	if entry.ID, err = s.repo.Add(ctx, entry); s.changed(err) != nil || entry.ProductID == nil {
+		return entry, err
+	}
+	if product, err := s.products.Get(ctx, *entry.ProductID); err == nil {
+		entry.Left = product.Level()
+	}
+	return entry, nil
 }
 
 func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n domain.NewEntry) error {
@@ -171,7 +176,8 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 
 // fromPackage returns the product of the fridge that a package belongs to. It checks the request first, because the fridge remembers the package.
 func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, error) {
-	if _, err := eaten(n); err != nil {
+	grams, err := eaten(domain.NewEntry{Amount: n.Amount}) // by all who share it
+	if err != nil {
 		return 0, err
 	}
 	known, err := s.scanner.Known(ctx, n.ProductID, n.Barcode)
@@ -185,7 +191,12 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 	if fresh && n.Source == domain.SourceFacts && n.Barcode == "" {
 		return 0, fmt.Errorf("%w: values from Open Food Facts need the barcode, too", domain.ErrInvalid)
 	}
-	seen := domain.ScanResult{Draft: domain.ProductDraft{Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g"}}
+	seen := domain.ScanResult{Draft: domain.ProductDraft{
+		Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g", Image: n.Image,
+	}}
+	if n.Package > 0 && n.Unit != "pcs" {
+		seen.Draft.Package = &n.Package
+	}
 	if n.Unit == "ml" {
 		seen.Draft.DefaultUnit = n.Unit
 	}
@@ -196,7 +207,7 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		seen.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
 		seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = n.Per100.Kcal, n.Per100.Protein, n.Per100.Fat, n.Per100.Carbs
 	}
-	product, err := s.scanner.Package(ctx, known, seen)
+	product, err := s.scanner.Package(ctx, known, seen, grams)
 	return product.ID, err
 }
 
