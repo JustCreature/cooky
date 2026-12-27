@@ -174,3 +174,133 @@ func TestAnotherPortionKeepsTheSource(t *testing.T) {
 		}
 	}
 }
+
+// eatPackage logs 100 g of something with a barcode, a nutrition table with 400 kcal per 100 g, or both.
+func (k kitchen) eatPackage(t *testing.T, name, barcode string, table bool, more map[string]any) (int, string) {
+	t.Helper()
+	body := map[string]any{"date": today, "person": "person1", "meal": "snack", "name": name, "amount": 100}
+	if barcode != "" {
+		body["barcode"] = barcode
+	}
+	if table {
+		body["per_100g"], body["source"], body["confidence"] = map[string]any{"kcal": 400, "protein": 10, "fat": 10, "carbs": 60}, "label", 90
+	}
+	for key, value := range more {
+		body[key] = value
+	}
+	code, answer := k.send(t, http.MethodPost, "/api/macros/diary", body)
+	return code, string(answer)
+}
+
+func (k kitchen) known(t *testing.T, name string) domain.Product {
+	t.Helper()
+	for _, p := range call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil) {
+		if p.Name == name {
+			return p
+		}
+	}
+	t.Fatalf("the fridge does not know %s", name)
+	return domain.Product{}
+}
+
+func TestPackagesThatSomebodyAteAreInTheFridge(t *testing.T) {
+	k := start(t)
+	eat := func(name, barcode string, table bool, more map[string]any) {
+		t.Helper()
+		if code, answer := k.eatPackage(t, name, barcode, table, more); code != http.StatusCreated {
+			t.Fatalf("%s = %d %s", name, code, answer)
+		}
+	}
+	const unknown, half = "4006381333931", 50
+	eat("Miso", misoCode, true, map[string]any{"percent": half}) // both on the photos: the barcode counts
+	eat("Miso", misoCode, true, map[string]any{"percent": half, "person": "person2"})
+	eat("Cookies", unknown, true, map[string]any{"category": "bakery"}) // nobody knows this barcode
+	eat("Oat milk", mysteryCode, true, map[string]any{"unit": "ml"})    // Open Food Facts has only its name
+	eat("Chips", "", true, nil)
+	k.log(t, map[string]any{"name": "Döner", "macros": map[string]any{"kcal": 700, "protein": 35, "fat": 30, "carbs": 70}, "source": "estimate", "confidence": 60})
+	want := "person1 snack Miso 50 g 99\nperson2 snack Miso 50 g 99\nperson1 snack Cookies 100 g 400\nperson1 snack Oat milk 100 ml 400\nperson1 snack Chips 100 g 400\nperson1 lunch Döner  700"
+	if got := k.diary(t); got != want {
+		t.Errorf("diary =\n%s\nwant\n%s", got, want)
+	}
+	k.expectLevels(t, "eaten, and not the döner", "Chips out; Cookies out; Miso out; Oat milk out")
+	miso, cookies, oats := k.known(t, "Miso"), k.known(t, "Cookies"), k.known(t, "Oat milk")
+	if miso.Barcode != misoCode || miso.Source != "off" || miso.Kcal != 198 || *miso.Quantity != 0 || miso.Package == nil || *miso.Package != 300 || miso.Image == "" {
+		t.Errorf("miso = %+v, want everything from Open Food Facts", miso)
+	}
+	if cookies.Barcode != unknown || cookies.Source != "label" || sure(cookies.Origin) != 90 || cookies.Kcal != 400 || cookies.Category != "bakery" {
+		t.Errorf("cookies = %+v, want the values of the table and the barcode", cookies)
+	}
+	if oats.Barcode != mysteryCode || oats.Source != "label" || oats.Category != "dairy" || oats.DefaultUnit != "ml" {
+		t.Errorf("oat milk = %+v", oats)
+	}
+
+	// The next one is bought, and then eaten: that is subtracted.
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", miso.ID), map[string]any{"quantity": 300})
+	eat("Miso soup paste", misoCode, false, nil)
+	k.expectLevels(t, "as much as was eaten", "Chips out; Cookies out; Miso have, 200 g; Oat milk out")
+	eat("Chips", "", true, nil) // the same name is the same product
+	k.expectLevels(t, "eaten once more", "Chips out; Cookies out; Miso have, 200 g; Oat milk out")
+}
+
+func TestPackagesOfTheFridgeLearnWhatIsMissing(t *testing.T) {
+	k := start(t)
+	k.need(t, "Paste")
+	k.buy(t, "Paste") // no nutrition, no barcode
+	paste := k.known(t, "Paste")
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", paste.ID), map[string]any{"quantity": 500})
+	typed := k.addProduct(t, measured("Cheese", "g", 500, 400))
+	if code, answer := k.eatPackage(t, "Miso (Arche)", misoCode, true, map[string]any{"product_id": paste.ID}); code != http.StatusCreated {
+		t.Fatalf("paste = %d %s", code, answer)
+	}
+	if code, answer := k.eatPackage(t, "Cheese", "", true, nil); code != http.StatusCreated {
+		t.Fatalf("cheese = %d %s", code, answer)
+	}
+	k.expectLevels(t, "eaten", "Cheese have, 400 g; Paste have, 400 g")
+	if p := k.known(t, "Paste"); p.Barcode != misoCode || p.Kcal != 198 || p.Source != "off" {
+		t.Errorf("paste = %+v, want what the barcode says", p)
+	}
+	if p := k.known(t, "Cheese"); p.Kcal != typed.Kcal || p.Source != "manual" {
+		t.Errorf("cheese = %+v, want what a person has typed", p)
+	}
+
+	for name, body := range map[string]map[string]any{
+		"no values":                {"barcode": "4006381333931"},
+		"no barcode for them":      {"source": "off", "per_100g": map[string]any{"kcal": 1, "protein": 0, "fat": 0, "carbs": 0}, "confidence": 90},
+		"no confidence":            {"source": "label", "per_100g": map[string]any{"kcal": 1, "protein": 0, "fat": 0, "carbs": 0}},
+		"pieces of what":           {"barcode": misoCode[:12] + "0", "unit": "pcs"},
+		"more than 100 g in 100 g": {"source": "label", "per_100g": map[string]any{"kcal": 1, "protein": 60, "fat": 60, "carbs": 0}, "confidence": 90},
+		"no amount":                {"barcode": misoCode, "amount": 0},
+	} {
+		if code, answer := k.eatPackage(t, "Tea", "", false, body); code != 422 {
+			t.Errorf("%s = %d %s, want 422", name, code, answer)
+		}
+	}
+	per100 := map[string]any{"kcal": 1, "protein": 0, "fat": 0, "carbs": 0} // the assistant copies more than it has to
+	if code, answer := k.eatPackage(t, "", "", false, map[string]any{"product_id": typed.ID, "amount": 50, "source": "off", "per_100g": per100}); code != http.StatusCreated || !strings.Contains(answer, `"kcal":72`) {
+		t.Errorf("a known product with values = %d %s, want its own values", code, answer)
+	}
+	k.remote.down.Store(true) // the table is good enough then
+	if code, answer := k.eatPackage(t, "Tea", "4006381333931", true, nil); code != http.StatusCreated {
+		t.Errorf("without a network = %d %s", code, answer)
+	}
+	k.expectLevels(t, "nothing else was added", "Cheese have, 350 g; Paste have, 400 g; Tea out")
+}
+
+// Once, the assistant forgot the date of an entry. The stock was set in the meantime, and then the food was subtracted from it.
+func TestNothingIsChangedAfterARefusedCall(t *testing.T) {
+	k := start(t)
+	gouda := k.addProduct(t, measured("Gouda", "g", 300, 400))
+	k.runJobs(t)
+	eat := fmt.Sprintf(`POST /api/macros/diary {"product_id":%d,"amount":30`, gouda.ID)
+	left := fmt.Sprintf(`PATCH /api/fridge/products/%d/stock {"quantity":200}`, gouda.ID)
+	k.operate(plan(t, "Logged, 200 g are left.", 0, eat+"}", left, "GET /api/shopping"),
+		plan(t, "Logged, 200 g are left.", 0, eat+`,"date":"`+today+`","person":"person1","meal":"snack"}`, left))
+	k.remote.telegram.receive(partnerA, "I had 30 g of gouda, 200 g are left now")
+	k.waitForMessage(t, "to 101: Logged, 200 g are left.")
+	k.expectLevels(t, "what the person has said", "Gouda have, 200 g")
+	for _, want := range []string{"/stocknNot called, because the change before it was refused.", "2 of 3 calls did not succeed", "GET /api/shoppingnStatus 200"} {
+		if !strings.Contains(k.seen(), want) {
+			t.Errorf("the assistant was not told %q", want)
+		}
+	}
+}

@@ -857,6 +857,21 @@ components:
           maximum: 10000
           minimum: 0
           type: number
+        barcode:
+          description: Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode
+          pattern: ^[0-9]{8,14}$
+          type: string
+        category:
+          description: Of a package, for the fridge
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
         confidence:
           description: How sure the values are, in percent. Required unless the source is manual
           format: int64
@@ -882,7 +897,7 @@ components:
           type: string
         per_100g:
           $ref: "#/components/schemas/Macros"
-          description: "With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten"
+          description: "With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"
         percent:
           description: The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros
           exclusiveMinimum: 0
@@ -3066,7 +3081,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. Returns the entry with its calories"
+      summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards as out. Returns the entry with its calories"
       tags:
         - Macros
   /api/macros/diary/{id}:

@@ -449,7 +449,7 @@ export interface paths {
         /** Everything the household ate on a day */
         get: operations["get-diary"];
         put?: never;
-        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. Returns the entry with its calories */
+        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards as out. Returns the entry with its calories */
         post: operations["log-food"];
         delete?: never;
         options?: never;
@@ -1542,6 +1542,13 @@ export interface components {
              * @description With product_id or per_100g. Together with percent, the amount that people share
              */
             amount?: number;
+            /** @description Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode */
+            barcode?: string;
+            /**
+             * @description Of a package, for the fridge
+             * @enum {string}
+             */
+            category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /**
              * Format: int64
              * @description How sure the values are, in percent. Required unless the source is manual
@@ -1555,7 +1562,7 @@ export interface components {
             meal: "breakfast" | "lunch" | "dinner" | "snack";
             /** @description For food that is neither a product nor a recipe. Short and without its parts, such as Döner */
             name?: string;
-            /** @description With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten */
+            /** @description With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge */
             per_100g?: components["schemas"]["Macros"];
             /**
              * Format: double

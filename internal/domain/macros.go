@@ -92,10 +92,17 @@ type NewEntry struct {
 	Percent   *float64 `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros"`
 	Name      string   `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
 	Macros    *Macros  `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
-	Per100    *Macros  `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten"`
+	Per100    *Macros  `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"`
+	Barcode   string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode"`
+	Category  string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other" doc:"Of a package, for the fridge"`
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate,label,off" default:"manual" doc:"With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure the values are, in percent. Required unless the source is manual"`
+}
+
+// Packaged reports whether the food came from a package that people can buy again: somebody has seen its barcode or its nutrition table.
+func (n NewEntry) Packaged() bool {
+	return n.Barcode != "" || n.Per100 != nil && (n.Source == SourceLabel || n.Source == SourceFacts)
 }
 
 // EntryChange corrects a diary entry. What is missing stays as it was.
