@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,10 +38,9 @@ type Music struct {
 
 // NewMusic returns a Music service.
 func NewMusic(client *spotify.Client, hub *events.Hub) *Music {
-	return &Music{
-		spotify: client, hub: hub, wake: make(chan struct{}, 1),
-		state: domain.Music{Configured: client.ClientID != "", Connected: client.ClientID != "" && client.SignedIn()},
-	}
+	s := &Music{spotify: client, hub: hub, wake: make(chan struct{}, 1), state: domain.Music{Configured: client.ClientID != ""}}
+	s.takeAccounts()
+	return s
 }
 
 // State returns what plays, as far as the server knows.
@@ -54,7 +55,7 @@ func (s *Music) update(change func(*domain.Music)) {
 	s.mu.Lock()
 	before := s.state
 	change(&s.state)
-	changed := s.state != before
+	changed := !reflect.DeepEqual(s.state, before)
 	s.mu.Unlock()
 	if changed {
 		s.hub.Publish(TopicMusic)
@@ -75,28 +76,41 @@ func (s *Music) FinishLogin(ctx context.Context, state, code, refusal string) er
 		s.spotify.CancelLogin(state)
 		return nil
 	}
-	undo, err := s.spotify.FinishLogin(ctx, state, code)
-	if err != nil {
-		return err
-	}
-	// Signing in works with every account. Only a request shows whether Spotify lets it use the app.
-	if _, err := s.spotify.Playback(ctx); errors.Is(err, spotify.ErrUnknownAccount) {
-		return errors.Join(err, undo())
-	}
-	s.update(func(m *domain.Music) { m.Connected = true })
-	s.refreshSoon()
-	return nil
+	return s.changed(s.spotify.FinishLogin(ctx, state, code))
 }
 
-// Disconnect forgets the Spotify account.
-func (s *Music) Disconnect() error {
-	err := s.spotify.SignOut()
-	s.signedOut()
+// UseAccount lets another account play that has signed in before.
+func (s *Music) UseAccount(id string) error { return s.changed(s.spotify.Use(id)) }
+
+// ForgetAccount removes an account. When it was the one that plays, nobody is connected until someone chooses another one.
+func (s *Music) ForgetAccount(id string) error { return s.changed(s.spotify.Forget(id)) }
+
+func (s *Music) changed(err error) error {
+	if err == nil {
+		s.takeAccounts()
+		s.refreshSoon()
+	}
 	return err
 }
 
-func (s *Music) signedOut() {
-	s.update(func(m *domain.Music) { *m = domain.Music{Configured: m.Configured} })
+// takeAccounts shows who has signed in. What another account played is no longer true.
+func (s *Music) takeAccounts() {
+	accounts := s.spotify.Accounts()
+	s.update(func(m *domain.Music) {
+		before := active(*m)
+		if m.Accounts = accounts; active(*m) != before {
+			*m = domain.Music{Configured: m.Configured, Accounts: accounts}
+		}
+		m.Connected = m.Configured && active(*m) != ""
+	})
+}
+
+// active is the id of the account that plays, if any.
+func active(m domain.Music) string {
+	if at := slices.IndexFunc(m.Accounts, func(a domain.MusicAccount) bool { return a.Active }); at >= 0 {
+		return m.Accounts[at].ID
+	}
+	return ""
 }
 
 // Music commands.
@@ -148,8 +162,11 @@ func (s *Music) do(err error, after func(*domain.Music)) error {
 }
 
 func (s *Music) check(err error) error {
-	if errors.Is(err, spotify.ErrSignedOut) {
-		s.signedOut()
+	switch {
+	case errors.Is(err, spotify.ErrSignedOut):
+		s.takeAccounts()
+	case errors.Is(err, spotify.ErrUnknownAccount): // removed from the dashboard since the sign-in
+		s.update(func(m *domain.Music) { m.Problem = "Spotify refuses this account" })
 	}
 	return err
 }
@@ -185,6 +202,7 @@ func (s *Music) Run(ctx context.Context) {
 
 // refresh asks Spotify what plays and returns how long to wait until the next time.
 func (s *Music) refresh(ctx context.Context) time.Duration {
+	account := active(s.State())
 	now, err := s.spotify.Playback(ctx)
 	if s.check(err) != nil {
 		var limit *spotify.LimitError
@@ -198,8 +216,8 @@ func (s *Music) refresh(ctx context.Context) time.Duration {
 		return pollIdle
 	}
 	s.update(func(m *domain.Music) {
-		if m.Connected { // nobody signed out meanwhile
-			now.Configured, now.Connected = true, true
+		if m.Connected && active(*m) == account { // nobody has chosen another one meanwhile
+			now.Configured, now.Connected, now.Accounts = true, true, m.Accounts
 			*m = now.Music
 		}
 	})

@@ -1,5 +1,15 @@
 components:
   schemas:
+    AccountInputBody:
+      additionalProperties: false
+      properties:
+        id:
+          maxLength: 200
+          minLength: 1
+          type: string
+      required:
+        - id
+      type: object
     ActiveOutputBody:
       additionalProperties: false
       properties:
@@ -737,6 +747,11 @@ components:
     Music:
       additionalProperties: false
       properties:
+        accounts:
+          description: Everyone who has signed in to Spotify here
+          items:
+            $ref: "#/components/schemas/MusicAccount"
+          type: array
         artist:
           type: string
         artwork:
@@ -750,6 +765,9 @@ components:
           type: boolean
         playing:
           type: boolean
+        problem:
+          description: Why Spotify refuses the account that is connected
+          type: string
         speaker:
           $ref: "#/components/schemas/Speaker"
         title:
@@ -760,6 +778,28 @@ components:
         - connected
         - playing
         - speaker
+        - accounts
+      type: object
+    MusicAccount:
+      additionalProperties: false
+      properties:
+        active:
+          description: This account plays now. At most one does
+          type: boolean
+        expired:
+          description: The person has to sign in again, which Spotify wants after six months
+          type: boolean
+        id:
+          type: string
+        name:
+          examples:
+            - Alex
+          type: string
+      required:
+        - id
+        - name
+        - active
+        - expired
       type: object
     NewEntry:
       additionalProperties: false
@@ -3423,7 +3463,80 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: What plays on Spotify
+      summary: What plays on Spotify, and the accounts that have signed in
+      tags:
+        - Music
+  /api/music/account:
+    put:
+      operationId: choose-music-account
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Play with another Spotify account that has signed in here before. GET /api/music lists them
+      tags:
+        - Music
+  /api/music/accounts/{id}:
+    delete:
+      operationId: forget-music-account
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 200
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Forget a Spotify account
       tags:
         - Music
   /api/music/callback:
@@ -3462,21 +3575,6 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Spotify returns here after the sign-in
-      tags:
-        - Music
-  /api/music/connection:
-    delete:
-      operationId: disconnect-music
-      responses:
-        "204":
-          description: No Content
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ErrorModel"
-          description: Error
-      summary: Forget the Spotify account
       tags:
         - Music
   /api/music/control/{command}:
@@ -3545,7 +3643,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
-      summary: Open the Spotify sign-in page
+      summary: Open the Spotify page where somebody signs in, also another person
       tags:
         - Music
   /api/music/speaker:

@@ -6,15 +6,17 @@ import { Button, Note } from "../ui/controls";
 import { Sheet } from "../ui/Sheet";
 import { showError } from "../ui/toast";
 
-export function SpeakerSheet({ onClose }: { onClose: () => void }) {
+interface SpeakerSheetProps {
+  /** Who is connected. */
+  account?: string;
+  onAccounts: () => void;
+  onClose: () => void;
+}
+
+export function SpeakerSheet({ account = "", onAccounts, onClose }: SpeakerSheetProps) {
   const { data, error } = useData("speakers", () => unwrap(api.GET("/api/music/speakers")));
   const choose = (id: string) => {
     change("music", api.PUT("/api/music/speaker", { body: { id } }))
-      .then(onClose)
-      .catch(showError);
-  };
-  const disconnect = () => {
-    change("music", api.DELETE("/api/music/connection"))
       .then(onClose)
       .catch(showError);
   };
@@ -33,7 +35,7 @@ export function SpeakerSheet({ onClose }: { onClose: () => void }) {
         />
       ))}
       <View style={styles.footer}>
-        <Button label="Disconnect Spotify" kind="danger" onPress={disconnect} />
+        <Button label={`Account: ${account}`} name="Spotify accounts" icon="person" onPress={onAccounts} />
       </View>
     </Sheet>
   );

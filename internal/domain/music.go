@@ -9,6 +9,17 @@ type Music struct {
 	Artist     string  `json:"artist,omitempty"`
 	Artwork    string  `json:"artwork,omitempty" format:"uri"`
 	Speaker    Speaker `json:"speaker"`
+	Problem    string  `json:"problem,omitempty" doc:"Why Spotify refuses the account that is connected"`
+
+	Accounts []MusicAccount `json:"accounts" nullable:"false" doc:"Everyone who has signed in to Spotify here"`
+}
+
+// MusicAccount is the Spotify account of a person.
+type MusicAccount struct {
+	ID      string `json:"id"`
+	Name    string `json:"name" example:"Alex"`
+	Active  bool   `json:"active" doc:"This account plays now. At most one does"`
+	Expired bool   `json:"expired" doc:"The person has to sign in again, which Spotify wants after six months"`
 }
 
 // Speaker is a device that Spotify can play on.

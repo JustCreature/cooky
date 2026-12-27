@@ -29,18 +29,18 @@ func (e *LimitError) Error() string {
 // Unwrap lets endpoints answer that the service is unavailable.
 func (e *LimitError) Unwrap() error { return domain.ErrUnavailable }
 
-// Client talks to Spotify for one account.
+// Client talks to Spotify for the accounts of the household, one at a time.
 type Client struct {
 	HTTP        *http.Client
 	AccountsURL string
 	APIURL      string
 	ClientID    string
 	RedirectURL string // must be registered in the Spotify dashboard
-	File        string // where the sign-in is stored
+	File        string // where the sign-ins are stored
 	Now         func() time.Time
 
 	mu           sync.Mutex
-	token        *token
+	stored       *signIns // nil until it was read
 	logins       map[string]login
 	limitedUntil time.Time // no requests before this moment
 }
@@ -173,7 +173,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, out any) e
 		if err != nil {
 			return err
 		}
-		status, err := c.request(ctx, access, method, path, body, out)
+		status, err := c.request(ctx, access, method, "/v1/me/player"+path, body, out)
 		if status == http.StatusUnauthorized && rejected == "" {
 			rejected = access // revoked early: get a new one, once
 			continue
@@ -196,7 +196,7 @@ func (c *Client) request(ctx context.Context, access, method, path string, body,
 			return 0, err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.APIURL+"/v1/me/player"+path, &payload)
+	req, err := http.NewRequestWithContext(ctx, method, c.APIURL+path, &payload)
 	if err != nil {
 		return 0, err
 	}
@@ -241,7 +241,7 @@ func (c *Client) request(ctx context.Context, access, method, path string, body,
 		problem.Error.Message = strings.TrimSpace(string(answer)) // some refusals are plain text
 	}
 	switch {
-	case strings.Contains(problem.Error.Message, "may not be registered"):
+	case res.StatusCode == http.StatusForbidden && strings.Contains(problem.Error.Message, "registered"): // "The user is not registered for this application"
 		return res.StatusCode, ErrUnknownAccount
 	case problem.Error.Reason == "NO_ACTIVE_DEVICE":
 		return res.StatusCode, fmt.Errorf("%w: choose a speaker first", domain.ErrConflict)

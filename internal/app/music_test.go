@@ -17,13 +17,14 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// spotifyFake plays both the sign-in server and the player of Spotify.
+// spotifyFake plays both the sign-in server and the player of Spotify. The code "good" belongs to Alex, "sam" to Sam.
 type spotifyFake struct {
 	mu        sync.Mutex
-	stranger  bool   // the account is not registered in the dashboard
-	challenge string // from the sign-in page
-	tokens    int    // number of tokens given out; only the newest pair is valid
-	expired   bool   // the sign-in is older than six months
+	challenge string         // from the sign-in page
+	tokens    int            // number of tokens given out
+	newest    map[string]int // of each person; only this pair is valid
+	stranger  string         // this person is not registered in the dashboard
+	expired   bool           // the sign-in is older than six months
 	limited   bool
 	idle      bool // no speaker is active
 	playing   bool
@@ -42,36 +43,59 @@ func (f *spotifyFake) set(change func(*spotifyFake)) {
 func (f *spotifyFake) signIn(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	valid := r.FormValue("client_id") == "client"
+	person := ""
 	switch r.FormValue("grant_type") {
 	case "authorization_code":
 		sum := sha256.Sum256([]byte(r.FormValue("code_verifier")))
-		valid = valid && r.FormValue("code") == "good" && base64.RawURLEncoding.EncodeToString(sum[:]) == f.challenge
+		if base64.RawURLEncoding.EncodeToString(sum[:]) == f.challenge {
+			person = map[string]string{"good": "Alex", "sam": "Sam"}[r.FormValue("code")]
+		}
 	case "refresh_token":
-		valid = valid && !f.expired && r.FormValue("refresh_token") == fmt.Sprint("refresh-", f.tokens)
+		if !f.expired {
+			person = f.owner("refresh", r.FormValue("refresh_token"))
+		}
 	}
-	if !valid {
+	if person == "" || r.FormValue("client_id") != "client" {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
 		return
 	}
 	f.tokens++
+	if f.newest == nil {
+		f.newest = map[string]int{}
+	}
+	f.newest[person] = f.tokens
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"access_token": fmt.Sprint("access-", f.tokens), "refresh_token": fmt.Sprint("refresh-", f.tokens), "expires_in": 3600,
+		"access_token": fmt.Sprintf("access-%s-%d", person, f.tokens), "refresh_token": fmt.Sprintf("refresh-%s-%d", person, f.tokens), "expires_in": 3600,
 	})
+}
+
+// owner says whose token this is. It is empty when the token is not valid.
+func (f *spotifyFake) owner(kind, token string) string {
+	for person, n := range f.newest {
+		if token == fmt.Sprintf("%s-%s-%d", kind, person, n) {
+			return person
+		}
+	}
+	return ""
 }
 
 func (f *spotifyFake) player(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if r.Header.Get("Authorization") != fmt.Sprint("Bearer access-", f.tokens) {
+	person := f.owner("access", strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if person == "" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	f.requests++
-	if f.stranger {
+	if f.stranger == person { // the documentation has another text than the server
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte("Check settings on https://developer.spotify.com/dashboard, the user may not be registered."))
+		_, _ = w.Write([]byte("The user is not registered for this application. Please check your settings on https://developer.spotify.com/dashboard."))
+		return
+	}
+	if r.URL.Path == "/v1/me" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"account_id": "id-" + person, "id": "old-" + person, "display_name": person})
 		return
 	}
 	if f.limited {
@@ -97,7 +121,7 @@ func (f *spotifyFake) player(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"is_playing": f.playing, "progress_ms": 1000, "device": device(f.speaker),
 			"item": map[string]any{
-				"name": fmt.Sprint("Track ", f.track), "duration_ms": 200_000,
+				"name": strings.TrimSuffix(fmt.Sprintf("Track %d of %s", f.track, person), " of Alex"), "duration_ms": 200_000,
 				"artists": []any{map[string]any{"name": "Nina"}, map[string]any{"name": "Simone"}},
 				"album":   map[string]any{"images": []any{artwork(640), artwork(300), artwork(64)}},
 			},
@@ -161,7 +185,7 @@ func (k kitchen) connectMusic(t *testing.T) (state string) {
 	t.Cleanup(stop)
 	_, page := k.location(t, "/api/music/login")
 	query := page.Query()
-	if page.Path != "/authorize" || query.Get("redirect_uri") != "https://kitchen.example/api/music/callback" || query.Get("code_challenge_method") != "S256" {
+	if page.Path != "/authorize" || query.Get("redirect_uri") != "https://kitchen.example/api/music/callback" || query.Get("code_challenge_method") != "S256" || query.Get("show_dialog") != "true" {
 		t.Fatalf("sign-in page = %s", page)
 	}
 	k.remote.spotify.set(func(f *spotifyFake) {
@@ -205,8 +229,8 @@ func TestSpotifySignInAndControls(t *testing.T) {
 	call[any](t, k, http.MethodPut, "/api/music/speaker", map[string]any{"id": "ipad"})
 	eventually(t, "the other speaker", func() bool { return k.music(t).Speaker.Name == "Kitchen ipad" })
 
-	call[any](t, k, http.MethodDelete, "/api/music/connection", nil)
-	if m := k.music(t); m.Connected || m.Title != "" {
+	call[any](t, k, http.MethodDelete, "/api/music/accounts/id-Alex", nil)
+	if m := k.music(t); m.Connected || m.Title != "" || len(m.Accounts) != 0 {
 		t.Errorf("after disconnecting = %+v", m)
 	}
 	if _, err := os.Stat(filepath.Join(k.dir, "spotify.json")); !os.IsNotExist(err) {
@@ -235,8 +259,16 @@ func TestSpotifySignInIsRefreshedAndExpires(t *testing.T) {
 	if code, body := k.send(t, http.MethodPost, "/api/music/control/play", nil); code != 409 || !strings.Contains(string(body), "connect Spotify first") {
 		t.Errorf("expired sign-in = %d %s", code, body)
 	}
-	if k.music(t).Connected {
-		t.Error("the screen should offer to connect again")
+	if m := k.music(t); m.Connected || len(m.Accounts) != 1 || !m.Accounts[0].Expired {
+		t.Errorf("music = %+v, the screen should offer to sign in again", m)
+	}
+	if code, _ := k.send(t, http.MethodPut, "/api/music/account", map[string]any{"id": "id-Alex"}); code != 409 {
+		t.Errorf("choosing an expired account = %d, want 409", code)
+	}
+	k.remote.spotify.set(func(f *spotifyFake) { f.expired = false })
+	k.connectMusic(t)
+	if got := k.accounts(t); got != "Alex*" {
+		t.Errorf("accounts = %s, want no second entry", got)
 	}
 }
 
@@ -256,40 +288,95 @@ func TestSpotifyProblems(t *testing.T) {
 	}
 }
 
+// arrive signs in with a code, and expects Spotify to lead back to this address.
+func (k kitchen) arrive(t *testing.T, code, want string) {
+	t.Helper()
+	_, page := k.location(t, "/api/music/login")
+	k.remote.spotify.set(func(f *spotifyFake) { f.challenge = page.Query().Get("code_challenge") })
+	if _, to := k.location(t, "/api/music/callback?code="+code+"&state="+page.Query().Get("state")); to.String() != want {
+		t.Errorf("callback = %s, want %s", to, want)
+	}
+}
+
+// accounts lists the names of the Spotify accounts. The active one has a star.
+func (k kitchen) accounts(t *testing.T) string {
+	t.Helper()
+	var names []string
+	for _, a := range k.music(t).Accounts {
+		if a.Active {
+			a.Name += "*"
+		}
+		names = append(names, a.Name)
+	}
+	return strings.Join(names, " ")
+}
+
+func TestSpotifyAccountsOfTheHousehold(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.connectMusic(t)
+	k.arrive(t, "sam", "/")
+	expect := func(want, title string) {
+		t.Helper()
+		if got := k.accounts(t); got != want {
+			t.Errorf("accounts = %s, want %s", got, want)
+		}
+		eventually(t, title, func() bool { return k.music(t).Title == title })
+	}
+	expect("Alex Sam*", "Track 1 of Sam")
+	use := func(id string) int {
+		code, _ := k.send(t, http.MethodPut, "/api/music/account", map[string]any{"id": id})
+		return code
+	}
+	if code := use("id-Alex"); code != 204 {
+		t.Errorf("choose = %d", code)
+	}
+	expect("Alex* Sam", "Track 1")
+	if code := use("id-Nobody"); code != 404 {
+		t.Errorf("choose a stranger = %d, want 404", code)
+	}
+
+	k.clock.Advance(2 * time.Hour) // the tokens of both are refreshed on their own
+	call[any](t, k, http.MethodPost, "/api/music/control/play", nil)
+	use("id-Sam")
+	call[any](t, k, http.MethodPost, "/api/music/control/next", nil)
+	expect("Alex Sam*", "Track 2 of Sam")
+
+	call[any](t, k, http.MethodDelete, "/api/music/accounts/id-Alex", nil)
+	expect("Sam*", "Track 2 of Sam")
+	call[any](t, k, http.MethodDelete, "/api/music/accounts/id-Sam", nil)
+	expect("", "")
+	if k.music(t).Connected {
+		t.Error("still connected")
+	}
+}
+
 func TestSpotifyAccountsMustBeRegistered(t *testing.T) {
 	k := start(t)
+	k.runJobs(t)
 	_, stop := k.hub.Subscribe()
 	defer stop()
-	arrive := func(want string, connected bool) {
-		t.Helper()
-		_, page := k.location(t, "/api/music/login")
-		k.remote.spotify.set(func(f *spotifyFake) { f.challenge = page.Query().Get("code_challenge") })
-		if _, to := k.location(t, "/api/music/callback?code=good&state="+page.Query().Get("state")); to.String() != want {
-			t.Errorf("callback = %s, want %s", to, want)
-		}
-		if got := k.music(t).Connected; got != connected {
-			t.Errorf("connected = %v, want %v", got, connected)
-		}
+	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = "Sam" })
+	k.arrive(t, "sam", "/?music=unknown")
+	if m := k.music(t); m.Connected || len(m.Accounts) != 0 {
+		t.Errorf("after the refusal = %+v", m)
 	}
-	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = true })
-	arrive("/?music=unknown", false)
-	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = false })
-	arrive("/", true)
+	k.arrive(t, "good", "/")
+	k.arrive(t, "sam", "/?music=unknown")
+	if got := k.accounts(t); got != "Alex*" {
+		t.Errorf("accounts = %s, want the one from before", got)
+	}
 
-	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = true }) // removed from the dashboard later
+	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = "Alex" }) // removed from the dashboard later
 	if code, body := k.send(t, http.MethodPost, "/api/music/control/play", nil); code != 409 || !strings.Contains(string(body), "User Management") {
 		t.Errorf("refused later = %d %s, want the reason", code, body)
 	}
-
-	// The account from before stays connected.
-	before, err := os.ReadFile(filepath.Join(k.dir, "spotify.json"))
-	if err != nil {
-		t.Fatal(err)
+	if m := k.music(t); m.Problem == "" {
+		t.Errorf("music = %+v, want the problem", m)
 	}
-	arrive("/?music=unknown", true)
-	if after, _ := os.ReadFile(filepath.Join(k.dir, "spotify.json")); string(after) != string(before) {
-		t.Error("the refused account replaced the one before")
-	}
+	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = "" })
+	call[any](t, k, http.MethodPost, "/api/music/control/play", nil)
+	eventually(t, "no more problem", func() bool { return k.music(t).Problem == "" })
 }
 
 func TestSpotifyLimitIsKept(t *testing.T) {

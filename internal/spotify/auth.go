@@ -1,6 +1,7 @@
 package spotify
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -33,11 +34,19 @@ var ErrSignedOut = fmt.Errorf("%w: connect Spotify first", domain.ErrConflict)
 // ErrUnknownAccount means that the owner of the client id has not added this account. Signing in works all the same, but no request.
 var ErrUnknownAccount = fmt.Errorf("%w: Spotify does not let this account use Kitchen Hub yet, add it in the Spotify dashboard under User Management", domain.ErrConflict)
 
-// token is stored in a file of its own and not in the database, because the database is copied to cloud backups.
-type token struct {
+// account is a person who has signed in.
+type account struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
 	Access  string    `json:"access_token"`
-	Refresh string    `json:"refresh_token"`
+	Refresh string    `json:"refresh_token"` // empty when the person has to sign in again
 	Expires time.Time `json:"expires"`
+}
+
+// signIns are stored in a file of their own and not in the database, because the database is copied to cloud backups.
+type signIns struct {
+	Active   string    `json:"active"` // the id of the account that plays, if any
+	Accounts []account `json:"accounts"`
 }
 
 type login struct {
@@ -68,37 +77,55 @@ func (c *Client) LoginURL() string {
 	sum := sha256.Sum256([]byte(verifier))
 	return c.AccountsURL + "/authorize?" + url.Values{
 		"client_id": {c.ClientID}, "response_type": {"code"}, "redirect_uri": {c.RedirectURL}, "scope": {scopes}, "state": {state},
+		"show_dialog":           {"true"}, // or Spotify silently takes the account that the browser used last
 		"code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])},
 	}.Encode()
 }
 
-// FinishLogin exchanges the code that Spotify sent back. Every state works only once. The new account replaces the one before,
-// unless undo is called.
-func (c *Client) FinishLogin(ctx context.Context, state, code string) (undo func() error, err error) {
+// FinishLogin exchanges the code that Spotify sent back, and remembers whose account it is. That account plays from now on. Every
+// state works only once.
+func (c *Client) FinishLogin(ctx context.Context, state, code string) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	l, ok := c.logins[state]
 	delete(c.logins, state)
+	c.mu.Unlock()
 	if !ok || c.Now().After(l.expires) {
-		return nil, fmt.Errorf("%w: this sign-in is too old, please start again", domain.ErrInvalid)
+		return fmt.Errorf("%w: this sign-in is too old, please start again", domain.ErrInvalid)
 	}
 	if code == "" {
-		return nil, fmt.Errorf("%w: Spotify sent no code", domain.ErrInvalid)
+		return fmt.Errorf("%w: Spotify sent no code", domain.ErrInvalid)
 	}
-	_ = c.load() // nobody may be signed in
-	before := c.token
-	undo = func() error {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if before == nil {
-			return c.forget()
-		}
-		c.token = before
-		return c.save()
-	}
-	return undo, c.exchange(ctx, url.Values{
+	fresh, err := c.exchange(ctx, url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.RedirectURL}, "code_verifier": {l.verifier},
 	})
+	if err != nil {
+		return err
+	}
+	// Signing in works with every account. This first request shows whether Spotify lets it use the app.
+	var profile struct {
+		AccountID string `json:"account_id"` // never changes, other than the id
+		ID        string `json:"id"`
+		Name      string `json:"display_name"` // may be null
+	}
+	if _, err := c.request(ctx, fresh.Access, http.MethodGet, "/v1/me", nil, &profile); err != nil {
+		return err
+	}
+	fresh.ID, fresh.Name = cmp.Or(profile.AccountID, profile.ID), cmp.Or(strings.TrimSpace(profile.Name), "Spotify account")
+	if fresh.ID == "" {
+		return fmt.Errorf("%w: Spotify did not say whose account this is", domain.ErrUnavailable)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.load(); err != nil {
+		return err
+	}
+	if known := c.find(fresh.ID); known != nil {
+		*known = fresh
+	} else {
+		c.stored.Accounts = append(c.stored.Accounts, fresh)
+	}
+	c.stored.Active = fresh.ID
+	return c.save()
 }
 
 // CancelLogin forgets a sign-in that the person refused.
@@ -108,47 +135,96 @@ func (c *Client) CancelLogin(state string) {
 	delete(c.logins, state)
 }
 
-// SignedIn tells whether there is a stored sign-in.
-func (c *Client) SignedIn() bool {
+// Accounts lists everyone who has signed in, in the order of their first time.
+func (c *Client) Accounts() []domain.MusicAccount {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.load() == nil
+	list := []domain.MusicAccount{}
+	if c.load() != nil {
+		return list
+	}
+	for _, a := range c.stored.Accounts {
+		list = append(list, domain.MusicAccount{ID: a.ID, Name: a.Name, Active: a.ID == c.stored.Active, Expired: a.Refresh == ""})
+	}
+	return list
 }
 
-// SignOut forgets the sign-in.
-func (c *Client) SignOut() error {
+// Use lets another account play that has signed in before.
+func (c *Client) Use(id string) error {
+	return c.change(id, func(a *account) error {
+		if a.Refresh == "" {
+			return ErrSignedOut
+		}
+		c.stored.Active = id
+		return nil
+	})
+}
+
+// Forget removes an account.
+func (c *Client) Forget(id string) error {
+	return c.change(id, func(*account) error {
+		c.stored.Accounts = slices.DeleteFunc(c.stored.Accounts, func(a account) bool { return a.ID == id })
+		if c.stored.Active == id {
+			c.stored.Active = ""
+		}
+		return nil
+	})
+}
+
+func (c *Client) change(id string, change func(*account) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.forget()
+	if err := c.load(); err != nil {
+		return err
+	}
+	a := c.find(id)
+	if a == nil {
+		return domain.ErrNotFound
+	}
+	if err := change(a); err != nil {
+		return err
+	}
+	return c.save()
 }
 
-// access returns a valid access token. Refreshing happens under the lock, because Spotify may replace the refresh token.
+// access returns a valid access token of the active account. Refreshing happens under the lock, because Spotify may replace the
+// refresh token.
 func (c *Client) access(ctx context.Context, rejected string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.load(); err != nil {
 		return "", err
 	}
-	if c.token.Access != rejected && c.Now().Before(c.token.Expires.Add(-expiryMargin)) {
-		return c.token.Access, nil
+	a := c.find(c.stored.Active)
+	if a == nil {
+		return "", ErrSignedOut
 	}
-	if err := c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {c.token.Refresh}}); err != nil {
+	if a.Access != rejected && c.Now().Before(a.Expires.Add(-expiryMargin)) {
+		return a.Access, nil
+	}
+	fresh, err := c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.Refresh}})
+	if errors.Is(err, ErrSignedOut) { // the account stays in the list, so that signing in again is one tap
+		a.Access, a.Refresh, c.stored.Active = "", "", ""
+		return "", errors.Join(err, c.save())
+	}
+	if err != nil {
 		return "", err
 	}
-	return c.token.Access, nil
+	a.Access, a.Refresh, a.Expires = fresh.Access, cmp.Or(fresh.Refresh, a.Refresh), fresh.Expires
+	return a.Access, c.save()
 }
 
-// exchange must be called with the lock held, like everything below.
-func (c *Client) exchange(ctx context.Context, form url.Values) error {
+// exchange gets new tokens. They do not say whose they are.
+func (c *Client) exchange(ctx context.Context, form url.Values) (account, error) {
 	form.Set("client_id", c.ClientID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.AccountsURL+"/api/token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return err
+		return account{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("spotify sign-in: %w", err)
+		return account{}, fmt.Errorf("spotify sign-in: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	var answer struct {
@@ -159,54 +235,52 @@ func (c *Client) exchange(ctx context.Context, form url.Values) error {
 	}
 	err = json.NewDecoder(res.Body).Decode(&answer)
 	if answer.Error == "invalid_grant" {
-		return errors.Join(ErrSignedOut, c.forget())
+		return account{}, ErrSignedOut
 	}
 	if err != nil || res.StatusCode != http.StatusOK || answer.Access == "" {
-		return fmt.Errorf("spotify sign-in: %s %s", res.Status, answer.Error)
+		return account{}, fmt.Errorf("spotify sign-in: %s %s", res.Status, answer.Error)
 	}
-	next := token{Access: answer.Access, Refresh: answer.Refresh, Expires: c.Now().Add(time.Duration(answer.Seconds) * time.Second)}
-	if next.Refresh == "" && c.token != nil {
-		next.Refresh = c.token.Refresh
+	return account{Access: answer.Access, Refresh: answer.Refresh, Expires: c.Now().Add(time.Duration(answer.Seconds) * time.Second)}, nil
+}
+
+// find must be called with the lock held and after load, like everything below.
+func (c *Client) find(id string) *account {
+	at := slices.IndexFunc(c.stored.Accounts, func(a account) bool { return a.ID == id })
+	if at < 0 {
+		return nil
 	}
-	c.token = &next
-	return c.save()
+	return &c.stored.Accounts[at]
 }
 
 func (c *Client) load() error {
-	if c.token != nil {
+	if c.stored != nil {
 		return nil
 	}
 	data, err := os.ReadFile(c.File)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ErrSignedOut
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read spotify sign-ins: %w", err)
 	}
-	if err != nil {
-		return fmt.Errorf("read spotify sign-in: %w", err)
+	c.stored = &signIns{}
+	if err == nil && json.Unmarshal(data, c.stored) != nil {
+		c.stored = &signIns{} // people can sign in again
 	}
-	var stored token
-	if err := json.Unmarshal(data, &stored); err != nil || stored.Refresh == "" {
-		return ErrSignedOut
-	}
-	c.token = &stored
 	return nil
 }
 
 func (c *Client) save() error {
-	data, err := json.Marshal(c.token) //nolint:gosec // it is written to a private file
+	if len(c.stored.Accounts) == 0 {
+		if err := os.Remove(c.File); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove spotify sign-ins: %w", err)
+		}
+		return nil
+	}
+	data, err := json.Marshal(c.stored) //nolint:gosec // it is written to a private file
 	if err != nil {
 		return err
 	}
 	// Write and rename, so that a power cut cannot leave half a file.
 	if err := os.WriteFile(c.File+".tmp", data, 0o600); err != nil {
-		return fmt.Errorf("save spotify sign-in: %w", err)
+		return fmt.Errorf("save spotify sign-ins: %w", err)
 	}
 	return os.Rename(c.File+".tmp", c.File)
-}
-
-func (c *Client) forget() error {
-	c.token = nil
-	if err := os.Remove(c.File); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove spotify sign-in: %w", err)
-	}
-	return nil
 }

@@ -58,9 +58,10 @@ You need Spotify Premium.
 
 Spotify only lets accounts use your app that you have added. You as its owner are always allowed. For everybody else, also members of your family
 plan, open the app in the dashboard and add their name and the email address of their Spotify account under *User Management*, up to five people.
-Then they can press *Connect Spotify* with the same client id. Kitchen Hub is connected with one account at a time, the last one.
+Everybody uses the same client id. Kitchen Hub remembers who has signed in: tap the cover in the top bar to choose who plays, to add an account, or
+to forget one. One account plays at a time.
 
-Spotify ends the sign-in after six months; then press the button again. The sign-in is stored in
+Spotify ends a sign-in after six months; then choose the account again. The sign-ins are stored in
 `data/spotify.json`, which is not part of the backups.
 
 ## Recipes

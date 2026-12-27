@@ -90,11 +90,19 @@ createServer((req, res) => {
     res.setHeader("Content-Type", "image/webp");
     res.end(pixel);
   } else if (pathname === "/authorize") {
-    res.statusCode = 302;
-    res.setHeader("Location", `${searchParams.get("redirect_uri")}?code=good&state=${searchParams.get("state")}`);
-    res.end();
+    // Without show_dialog, Spotify takes the account that the browser used last.
+    const link = (name) => `<a href="${searchParams.get("redirect_uri")}?code=${name}&state=${searchParams.get("state")}">Continue as ${name}</a>`;
+    res.setHeader("Content-Type", "text/html");
+    res.end(searchParams.get("show_dialog") === "true" ? `${link("Alex")} ${link("Sam")}` : "no choice");
   } else if (pathname === "/api/token") {
-    res.end(JSON.stringify({ access_token: "access", refresh_token: "refresh", expires_in: 3600 }));
+    let form = "";
+    req.on("data", (chunk) => (form += chunk)).on("end", () => {
+      const name = new URLSearchParams(form).get("code");
+      res.end(JSON.stringify({ access_token: name, refresh_token: name, expires_in: 3600 }));
+    });
+  } else if (pathname === "/v1/me") {
+    const name = req.headers.authorization.replace("Bearer ", "");
+    res.end(JSON.stringify({ account_id: name, display_name: name }));
   } else if (pathname.startsWith("/v1/me/player")) {
     answerAsSpotify(req, res, url);
   } else if (pathname === "/oembed") {
