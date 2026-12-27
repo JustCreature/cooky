@@ -19,7 +19,8 @@ import (
 const (
 	domainName = "openfoodfacts.org" // pictures are on "images." or "static."
 	maxBytes   = 5 << 20
-	fields     = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,product_quantity,product_quantity_unit"
+	// Without "quantity", the answer has no product_quantity either.
+	fields = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,quantity,product_quantity,product_quantity_unit"
 )
 
 // Client looks up products.
