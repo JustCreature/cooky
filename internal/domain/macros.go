@@ -48,18 +48,11 @@ type Nutrition struct {
 	Missing []string `json:"missing" nullable:"false" doc:"Ingredients without nutrition data; the totals do not include them"`
 }
 
-// Profile is one person of the household with their daily goals.
-type Profile struct {
-	Person      string `json:"person" enum:"me,wife"`
-	DisplayName string `json:"display_name"`
-	Goals       Macros `json:"goals"`
-}
-
 // MacroEntry is one line of the food diary.
 type MacroEntry struct {
 	ID     int64  `json:"id"`
 	Date   string `json:"date" format:"date"`
-	Person string `json:"person" enum:"me,wife"`
+	Person string `json:"person" enum:"person1,person2"`
 	Meal   string `json:"meal" enum:"breakfast,lunch,dinner,snack"`
 	Name   string `json:"name"`
 	Amount string `json:"amount,omitempty" example:"150 g"`
@@ -90,7 +83,7 @@ func (e *MacroEntry) MoveStock(d *ProductDraft, before float64) {
 // NewEntry is a request to log food: a product with an amount, a part of a recipe, or a name with macros.
 type NewEntry struct {
 	Date      string   `json:"date" format:"date"`
-	Person    string   `json:"person" enum:"me,wife"`
+	Person    string   `json:"person" enum:"person1,person2"`
 	Meal      string   `json:"meal" enum:"breakfast,lunch,dinner,snack"`
 	ProductID int64    `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
 	Amount    float64  `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id or per_100g. Together with percent, the amount that people share"`
@@ -108,7 +101,7 @@ type NewEntry struct {
 // EntryChange corrects a diary entry. What is missing stays as it was.
 type EntryChange struct {
 	Date   string   `json:"date,omitempty" format:"date"`
-	Person string   `json:"person,omitempty" enum:"me,wife"`
+	Person string   `json:"person,omitempty" enum:"person1,person2"`
 	Meal   string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
 	Name   string   `json:"name,omitempty" maxLength:"120"`
 	Amount *string  `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
@@ -119,7 +112,7 @@ type EntryChange struct {
 // DayTotal sums up what one person ate on one day.
 type DayTotal struct {
 	Date   string `json:"date" format:"date"`
-	Person string `json:"person" enum:"me,wife"`
+	Person string `json:"person" enum:"person1,person2"`
 	Macros
 	Origin
 }

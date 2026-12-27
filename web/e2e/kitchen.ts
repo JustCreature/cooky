@@ -10,6 +10,10 @@ export async function emptyKitchen(request: APIRequestContext) {
     await Promise.all(items.map(({ id }) => request.delete(`${path}/${id}`)));
   }
   await request.put("/api/settings", { data: { language: "en" } });
+  for (const person of ["person1", "person2"]) {
+    await request.put(`/api/household/${person}/name`, { data: { name: "" } });
+    await request.put(`/api/household/${person}/goals`, { data: { by: "calories", kcal: 2000 } });
+  }
   const totals = await request.get(`/api/macros/totals?from=${day(-200)}&to=${day(1)}`);
   for (const date of new Set(((await totals.json()) as { date: string }[]).map((day) => day.date))) {
     const entries = (await (await request.get(`/api/macros/diary?date=${date}`)).json()) as { id: number }[];

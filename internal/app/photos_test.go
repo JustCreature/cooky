@@ -31,11 +31,11 @@ func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
 	k.runJobs(t)
 	half := `,"percent":50`
 	k.operate(plan(t, "Logged: 350 kcal of cookies and a latte for each of you.", 0,
-		ate("me", "Cookies", 175, half), ate("wife", "Cookies", 175, half), ate("me", "Latte", 330, ""), ate("wife", "Latte", 330, "")))
+		ate("person1", "Cookies", 175, half), ate("person2", "Cookies", 175, half), ate("person1", "Latte", 330, ""), ate("person2", "Latte", 330, "")))
 	k.photograph(t, "Me and my wife ate this and split it 50/50, and drank a latte with 330 g of milk each", "7", "", misoCode, "")
 	k.waitForMessage(t, "to 101: Logged: 350 kcal of cookies and a latte for each of you.")
 
-	if got := k.diary(t); got != "me breakfast Cookies 87.5 g 350\nwife breakfast Cookies 87.5 g 350\nme breakfast Latte 330 g 1320\nwife breakfast Latte 330 g 1320" {
+	if got := k.diary(t); got != "person1 breakfast Cookies 87.5 g 350\nperson2 breakfast Cookies 87.5 g 350\nperson1 breakfast Latte 330 g 1320\nperson2 breakfast Latte 330 g 1320" {
 		t.Errorf("diary = %s", got)
 	}
 	if e := k.entries(t)[0]; e.Source != "label" || sure(e.Origin) != 95 {
@@ -61,13 +61,13 @@ func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
 func TestTheAssistantLooksAtEarlierPhotos(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
-	k.operate(plan(t, "Nice cookies!", 0), lookFirst, plan(t, "Logged the cookies.", 0, ate("me", "Cookies", 175, "")),
+	k.operate(plan(t, "Nice cookies!", 0), lookFirst, plan(t, "Logged the cookies.", 0, ate("person1", "Cookies", 175, "")),
 		lookFirst, plan(t, "The latest ones show milk.", 0), plan(t, "Hello!", 0))
 	k.photograph(t, "we ate this", "", "", "")
 	k.waitForMessage(t, "to 101: Nice cookies!")
 	k.remote.telegram.receive(partnerA, "You should have added that to the macros")
 	k.waitForMessage(t, "to 101: Logged the cookies.")
-	if got := k.diary(t); got != "me breakfast Cookies 175 g 700" {
+	if got := k.diary(t); got != "person1 breakfast Cookies 175 g 700" {
 		t.Errorf("diary = %s", got)
 	}
 	if asked := k.seen(); strings.Count(asked, jpegData) != 2 || !strings.Contains(asked, `"text":"we ate this"`) || !strings.Contains(asked, `"text":"[2 photos] we ate this"`) {

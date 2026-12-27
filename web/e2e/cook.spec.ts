@@ -151,8 +151,8 @@ test("logs the finished meal for both people and updates the fridge", async ({ p
   await expect(page.getByText("Total 1400 kcal")).toBeVisible();
 
   await page.getByRole("button", { name: "Finish" }).click();
-  await page.getByLabel("Share of You in percent").fill("60");
-  await expect(page.getByText("You 60% (840 kcal)")).toBeVisible();
+  await page.getByLabel("Share of Person 1 in percent").fill("60");
+  await expect(page.getByText("Person 1 60% (840 kcal)")).toBeVisible();
   await page.getByRole("radio", { name: "Dinner" }).click();
   await page.getByRole("button", { name: "Finish & log meal" }).click();
 

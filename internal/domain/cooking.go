@@ -66,9 +66,9 @@ type Used struct {
 
 // MealLog says who ate how much of the finished dish.
 type MealLog struct {
-	Date      string `json:"date" format:"date"`
-	Meal      string `json:"meal" enum:"breakfast,lunch,dinner,snack"`
-	MePercent int    `json:"me_percent" minimum:"0" maximum:"100" doc:"The rest goes to the other person"`
+	Date    string `json:"date" format:"date"`
+	Meal    string `json:"meal" enum:"breakfast,lunch,dinner,snack"`
+	Percent int    `json:"person1_percent" minimum:"0" maximum:"100" doc:"What person1 ate. The rest goes to person2"`
 }
 
 // Timer tracks one step of a session. A running timer that passes EndsAt keeps running,

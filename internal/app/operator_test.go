@@ -58,19 +58,19 @@ func TestTheAssistantUsesTheApp(t *testing.T) {
 
 	k.operate(
 		plan(t, "", 0, "GET /api/fridge/products", "GET /api/secret", "POST /api/macros/diary {}"),
-		plan(t, "", 0, `POST /api/macros/diary {"date":"`+today+`","person":"wife","meal":"lunch","name":"Döner","macros":{"kcal":650,"protein":35,"fat":28,"carbs":60},"source":"estimate","confidence":55}`),
+		plan(t, "", 0, `POST /api/macros/diary {"date":"`+today+`","person":"person2","meal":"lunch","name":"Döner","macros":{"kcal":650,"protein":35,"fat":28,"carbs":60},"source":"estimate","confidence":55}`),
 		plan(t, "Logged: Döner, about 650 kcal.", 0),
 	)
 	k.remote.telegram.receive(partnerB, "I had a döner for lunch")
 	k.waitForMessage(t, "to 102: Logged: Döner, about 650 kcal.")
-	if got := k.diary(t); got != "wife lunch Döner  650" {
+	if got := k.diary(t); got != "person2 lunch Döner  650" {
 		t.Errorf("diary = %q", got)
 	}
 	asked := strings.ReplaceAll(k.remote.gemini.askedAbout(operatorQuestion), `\`, "") // JSON inside JSON
 	for _, want := range []string{
 		"POST /api/macros/diary: Log what somebody ate",       // it knows the endpoints
 		"PATCH /api/macros/diary/{id}: Correct a diary entry", // also new ones
-		`You talk with "wife", whose first name is Alex`,
+		`You talk with "person2", whose first name is Alex`,
 		"It is Friday, 2026-12-25",
 		`"from":"you","text":"Shopping list:n• Milk`, // the message before
 		"GET /api/fridge/productsnStatus 200: []",

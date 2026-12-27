@@ -11,6 +11,7 @@ import { AddFoodSheet, type Meal } from "./AddFoodSheet";
 import { DiaryCard } from "./DiaryCard";
 import { GoalsSheet } from "./GoalsSheet";
 import { MonthCard } from "./MonthCard";
+import { NamesCard } from "./NamesCard";
 import { monthPeriod, type Person, trendPeriod } from "./stats";
 import { SummaryCard } from "./SummaryCard";
 import { TrendCard } from "./TrendCard";
@@ -21,7 +22,7 @@ export function MacrosScreen() {
   const [chosen, setChosen] = useState<string>();
   const date = chosen ?? today; // follows midnight until someone picks a day
   const [month, setMonth] = useState(`${today.slice(0, 7)}-01`);
-  const [who, setWho] = useState<Person | "both">("me");
+  const [who, setWho] = useState<Person | "both">("person1");
   const [adding, setAdding] = useState<Meal>();
   const [editingGoals, setEditingGoals] = useState(false);
 
@@ -51,9 +52,10 @@ export function MacrosScreen() {
           value={who}
           onChange={setWho}
         />
-        <Button label="Goals" onPress={() => setEditingGoals(true)} />
+        <Button label="Names & goals" icon="person" onPress={() => setEditingGoals(true)} />
       </View>
       {problem}
+      {people.some(({ has_name }) => !has_name) && <NamesCard people={people} />}
       <View style={[styles.columns, roomy && styles.row]}>
         <View style={[styles.column, roomy && styles.side]}>
           <MonthCard month={month} date={date} today={today} people={shown} totals={totals} onMonth={setMonth} onDate={choose} />
@@ -70,7 +72,7 @@ export function MacrosScreen() {
           <DiaryCard date={date} people={shown} everyone={people} entries={entries} onAdd={setAdding} />
         </View>
       </View>
-      {adding && <AddFoodSheet date={date} meal={adding} people={people} person={who === "both" ? "me" : who} onClose={() => setAdding(undefined)} />}
+      {adding && <AddFoodSheet date={date} meal={adding} people={people} person={who === "both" ? "person1" : who} onClose={() => setAdding(undefined)} />}
       {editingGoals && <GoalsSheet people={people} onClose={() => setEditingGoals(false)} />}
     </View>
   );

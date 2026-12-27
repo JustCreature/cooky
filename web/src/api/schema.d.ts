@@ -395,7 +395,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Both people with their daily goals */
+        /** Both people with their names and daily goals */
         get: operations["list-profiles"];
         put?: never;
         post?: never;
@@ -405,7 +405,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/household/{person}": {
+    "/api/household/{person}/goals": {
         parameters: {
             query?: never;
             header?: never;
@@ -413,8 +413,25 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change a name and daily goals */
-        put: operations["update-profile"];
+        /** Set the daily goal of a person: either calories, or grams of protein, fat and carbs */
+        put: operations["set-goals"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/household/{person}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what the app calls a person */
+        put: operations["set-name"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1236,7 +1253,7 @@ export interface components {
             /** Format: double */
             kcal: number;
             /** @enum {string} */
-            person: "me" | "wife";
+            person: "person1" | "person2";
             /** Format: double */
             protein: number;
             /** @enum {string} */
@@ -1253,7 +1270,7 @@ export interface components {
             meal?: "breakfast" | "lunch" | "dinner" | "snack";
             name?: string;
             /** @enum {string} */
-            person?: "me" | "wife";
+            person?: "person1" | "person2";
             /**
              * Format: double
              * @description For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros
@@ -1323,6 +1340,33 @@ export interface components {
             /** @example I want to cook ramen */
             wish: string;
         };
+        Goals: {
+            /**
+             * @description calories: only kcal is a goal. macros: the grams are the goal, and the app calculates kcal from them
+             * @enum {string}
+             */
+            by: "calories" | "macros";
+            /**
+             * Format: double
+             * @description In grams, only when by is macros
+             */
+            carbs?: number;
+            /**
+             * Format: double
+             * @description In grams, only when by is macros
+             */
+            fat?: number;
+            /**
+             * Format: double
+             * @description Send 0 when by is macros
+             */
+            kcal: number;
+            /**
+             * Format: double
+             * @description In grams, only when by is macros
+             */
+            protein?: number;
+        };
         HealthOutputBody: {
             /** @enum {string} */
             status: "ok";
@@ -1390,7 +1434,7 @@ export interface components {
             meal: "breakfast" | "lunch" | "dinner" | "snack";
             name: string;
             /** @enum {string} */
-            person: "me" | "wife";
+            person: "person1" | "person2";
             /** Format: double */
             protein: number;
             /** @enum {string} */
@@ -1409,13 +1453,13 @@ export interface components {
         MealLog: {
             /** Format: date */
             date: string;
-            /**
-             * Format: int64
-             * @description The rest goes to the other person
-             */
-            me_percent: number;
             /** @enum {string} */
             meal: "breakfast" | "lunch" | "dinner" | "snack";
+            /**
+             * Format: int64
+             * @description What person1 ate. The rest goes to person2
+             */
+            person1_percent: number;
         };
         MediaDrop: {
             caption?: string;
@@ -1488,6 +1532,10 @@ export interface components {
             /** @example Alex */
             name: string;
         };
+        NameInputBody: {
+            /** @description An empty one forgets the name */
+            name: string;
+        };
         NewEntry: {
             /**
              * Format: double
@@ -1515,7 +1563,7 @@ export interface components {
              */
             percent?: number;
             /** @enum {string} */
-            person: "me" | "wife";
+            person: "person1" | "person2";
             /**
              * Format: int64
              * @description Something from the fridge. The amount goes out of the fridge, too
@@ -1686,14 +1734,12 @@ export interface components {
             stock_status: "have" | "low" | "out";
         };
         Profile: {
+            /** @description Person 1 or Person 2 as long as has_name is false */
             display_name: string;
-            goals: components["schemas"]["Macros"];
+            goals: components["schemas"]["Goals"];
+            has_name: boolean;
             /** @enum {string} */
-            person: "me" | "wife";
-        };
-        ProfileInputBody: {
-            display_name: string;
-            goals: components["schemas"]["Macros"];
+            person: "person1" | "person2";
         };
         Recipe: {
             /** Format: int64 */
@@ -3232,18 +3278,51 @@ export interface operations {
             };
         };
     };
-    "update-profile": {
+    "set-goals": {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                person: "me" | "wife";
+                person: "person1" | "person2";
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProfileInputBody"];
+                "application/json": components["schemas"]["Goals"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person: "person1" | "person2";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameInputBody"];
             };
         };
         responses: {

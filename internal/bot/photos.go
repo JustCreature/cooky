@@ -22,10 +22,11 @@ const keepTime = 30 * time.Minute
 // mostFiles is how many photos and videos the assistant looks at together.
 const mostFiles = 10
 
-// shared is what the bot remembers about the shopping and the files of a chat. It is lost when the app restarts.
+// shared is what the bot remembers about a chat. It is lost when the app restarts.
 type shared struct {
 	shopping time.Time // until then, photos without a text show what was bought
 	files    []*chatFile
+	naming   bool // the last message of the bot asks for a name
 }
 
 // chatFile is a message with a photo or a video.

@@ -186,3 +186,29 @@ func TestOldRecipesArePlannedWhileTheirGoodsAreOnTheList(t *testing.T) {
 		}
 	}
 }
+
+// Before migration 016, the people were called "me" and "wife", and had goals for calories and grams at once.
+func TestOldPeopleKeepTheirDiaryAndCalories(t *testing.T) {
+	conn := open(t, oldDatabase(t, 15, `
+		UPDATE household_profiles SET kcal_goal = 1500 WHERE person = 'me';
+		UPDATE household_profiles SET kcal_goal = 1200, display_name = 'Sam' WHERE person = 'wife';
+		INSERT INTO fridge_products (id, name) VALUES (7, 'Cheese');
+		INSERT INTO macro_logs (id, log_date, person, meal_type, entry_name, product_id, grams_or_portion, kcal, protein, fat, carbs, logged_at, source, confidence, taken_grams, eaten_grams) VALUES
+			(3, '2026-12-25', 'wife', 'lunch', 'Cheese', 7, '50 g', 1, 2, 3, 4, '2026-12-25 12:00:00', 'off', 95, 30, 50), (5, '2026-12-26', 'me', 'snack', 'Tea', NULL, NULL, 0, 0, 0, 0, '2026-12-26 12:00:00', 'manual', NULL, 0, 0);`))
+	for query, want := range map[string]string{
+		"SELECT group_concat(concat_ws(' ', person, display_name, name_asked, goal_by, kcal_goal, protein_goal_g, fat_goal_g, carbs_goal_g), ', ' ORDER BY person) FROM household_profiles":                                                                                                 "person1  0 calories 1500 0 0 0, person2 Sam 0 calories 1200 0 0 0",
+		"SELECT group_concat(concat_ws(' ', id, log_date, person, meal_type, entry_name, coalesce(product_id, '-'), coalesce(grams_or_portion, '-'), kcal, protein, fat, carbs, logged_at, source, coalesce(confidence, '-'), taken_grams, eaten_grams), ', ' ORDER BY id) FROM macro_logs": "3 2026-12-25 person2 lunch Cheese 7 50 g 1.0 2.0 3.0 4.0 2026-12-25 12:00:00 off 95 30.0 50.0, 5 2026-12-26 person1 snack Tea - - 0.0 0.0 0.0 0.0 2026-12-26 12:00:00 manual - 0.0 0.0",
+		"SELECT count(*) FROM sqlite_master WHERE name = 'idx_macro_logs_date_person' OR name LIKE 'new%'":                                                                                                                                                                                  "1",
+	} {
+		var got string
+		if err := conn.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", query, got, err, want)
+		}
+	}
+	if _, err := conn.ExecContext(t.Context(), "DELETE FROM fridge_products"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, conn, "SELECT count(*) FROM macro_logs WHERE product_id IS NULL"); n != 2 {
+		t.Errorf("%d entries without a product, want 2", n)
+	}
+}

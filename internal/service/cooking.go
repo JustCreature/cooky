@@ -192,7 +192,7 @@ func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, er
 	for _, share := range []struct {
 		person  string
 		percent int
-	}{{"me", meal.MePercent}, {"wife", 100 - meal.MePercent}} {
+	}{{domain.People[0], meal.Percent}, {domain.People[1], 100 - meal.Percent}} {
 		if share.percent <= 0 {
 			continue
 		}
