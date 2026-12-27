@@ -92,8 +92,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, settings, hub, ctx.Done())
 	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, settings, ctx.Done())
 	mediaRecipes := service.NewMediaRecipes(assistant, media, video)
-	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, hub)
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads, settings, fridge)
+	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, scanner, hub)
 
 	feedback := service.NewFeedback(repo.NewFeedback(db), quick, now)
 

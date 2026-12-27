@@ -39,6 +39,10 @@ breakfast, 50/50" goes into the diary with the values from the barcode or the nu
 "What is that?" gets an answer. It can also look at what you sent in the last half hour, so "you should have added that" works. When it does
 not know what photos are for, it asks. Only links of YouTube videos and Instagram reels go to the Media tab. Videos can have up to 14 MB.
 
+A barcode always goes before the nutrition table: the bot looks it up in your fridge, then in Open Food Facts, and uses the table only when
+neither knows it. What you ate from a package is subtracted from the fridge, if the fridge knows how much there was. A package that it did not know
+is there afterwards as *Out*, so that you find it and can buy it again. Dishes without a package, like a döner, are only in the diary.
+
 After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
 messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up
 barcodes in Open Food Facts, lets Gemini read the table or estimate, and puts everything into the fridge. For half an hour after a

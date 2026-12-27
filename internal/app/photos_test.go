@@ -31,11 +31,12 @@ func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
 	k.runJobs(t)
 	half := `,"percent":50`
 	k.operate(plan(t, "Logged: 350 kcal of cookies and a latte for each of you.", 0,
-		ate("person1", "Cookies", 175, half), ate("person2", "Cookies", 175, half), ate("person1", "Latte", 330, ""), ate("person2", "Latte", 330, "")))
+		ate("person1", "Cookies", 175, half), ate("person2", "Cookies", 175, half),
+		`POST /api/macros/diary {"date":"`+today+`","person":"person1","meal":"breakfast","name":"Latte","macros":{"kcal":200,"protein":10,"fat":8,"carbs":16},"source":"estimate","confidence":80}`))
 	k.photograph(t, "Me and my wife ate this and split it 50/50, and drank a latte with 330 g of milk each", "7", "", misoCode, "")
 	k.waitForMessage(t, "to 101: Logged: 350 kcal of cookies and a latte for each of you.")
 
-	if got := k.diary(t); got != "person1 breakfast Cookies 87.5 g 350\nperson2 breakfast Cookies 87.5 g 350\nperson1 breakfast Latte 330 g 1320\nperson2 breakfast Latte 330 g 1320" {
+	if got := k.diary(t); got != "person1 breakfast Cookies 87.5 g 350\nperson2 breakfast Cookies 87.5 g 350\nperson1 breakfast Latte  200" {
 		t.Errorf("diary = %s", got)
 	}
 	if e := k.entries(t)[0]; e.Source != "label" || sure(e.Origin) != 95 {
@@ -53,8 +54,8 @@ func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
 			t.Errorf("the assistant was not told %s", want)
 		}
 	}
-	if drops, stock, files := k.media(t), k.stocked(t), k.files(); len(drops) != 0 || stock != "" || files != 0 {
-		t.Errorf("media = %+v, fridge = %q, %d files, want nothing", drops, stock, files)
+	if drops, stock, files := k.media(t), k.stocked(t), k.files(); len(drops) != 0 || stock != "Cookies 400 label 95 out" || files != 0 {
+		t.Errorf("media = %+v, fridge = %q, %d files, want only the package that they can buy again", drops, stock, files)
 	}
 }
 

@@ -23,12 +23,13 @@ type Macros struct {
 	repo     *repo.Macros
 	products *repo.Products
 	recipes  *Recipes
+	scanner  *Scanner
 	hub      *events.Hub
 }
 
 // NewMacros returns a Macros service.
-func NewMacros(r *repo.Macros, products *repo.Products, recipes *Recipes, hub *events.Hub) *Macros {
-	return &Macros{repo: r, products: products, recipes: recipes, hub: hub}
+func NewMacros(r *repo.Macros, products *repo.Products, recipes *Recipes, scanner *Scanner, hub *events.Hub) *Macros {
+	return &Macros{repo: r, products: products, recipes: recipes, scanner: scanner, hub: hub}
 }
 
 // Profiles returns both people with their goals.
@@ -103,12 +104,17 @@ func (s *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal
 	return s.repo.Totals(ctx, from, to)
 }
 
-// Log adds food to the diary. A product goes out of the fridge. A part of a recipe does not: cooking has used its ingredients.
+// Log adds food to the diary. A product goes out of the fridge, as much as was eaten. A part of a recipe does not: cooking has used its
+// ingredients. A package that the fridge does not know yet is there afterwards, as out, because people may buy it again.
 // It returns what is in the diary now, because the app calculates the values of a portion.
 func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry, error) {
 	entry := domain.MacroEntry{Date: n.Date, Person: n.Person, Meal: n.Meal}
 	var err error
 	switch {
+	case n.Packaged():
+		if n.ProductID, err = s.fromPackage(ctx, n); err == nil {
+			err = s.fromProduct(ctx, &entry, n)
+		}
 	case n.ProductID != 0:
 		err = s.fromProduct(ctx, &entry, n)
 	case n.RecipeID != 0:
@@ -157,6 +163,33 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	entry.Name, entry.ProductID, entry.Eaten = product.Name, &product.ID, grams
 	entry.Amount, entry.Macros, entry.Origin = number(amount)+" "+n.Unit, product.In(grams), product.Origin
 	return nil
+}
+
+// fromPackage returns the product of the fridge that a package belongs to. It checks the request first, because the fridge remembers the package.
+func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, error) {
+	if _, err := eaten(n); err != nil {
+		return 0, err
+	}
+	fresh := n.ProductID == 0 // otherwise the fridge probably knows the values already
+	if fresh && n.Unit != "g" && n.Unit != "ml" {
+		return 0, fmt.Errorf("%w: from a package that is not in the fridge, the amount must be in g or ml", domain.ErrInvalid)
+	}
+	if fresh && n.Source == domain.SourceFacts && n.Barcode == "" {
+		return 0, fmt.Errorf("%w: values from Open Food Facts need the barcode, too", domain.ErrInvalid)
+	}
+	seen := domain.ScanResult{ProductID: n.ProductID, Draft: domain.ProductDraft{Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g"}}
+	if n.Unit == "ml" {
+		seen.Draft.DefaultUnit = n.Unit
+	}
+	if n.Per100 != nil {
+		if fresh && n.Source != domain.SourceManual && n.Confidence == nil {
+			return 0, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", domain.ErrInvalid)
+		}
+		seen.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
+		seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = n.Per100.Kcal, n.Per100.Protein, n.Per100.Fat, n.Per100.Carbs
+	}
+	product, err := s.scanner.Package(ctx, seen)
+	return product.ID, err
 }
 
 // fromTable calculates food that is not in the fridge from its values per 100 g.

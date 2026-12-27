@@ -82,6 +82,68 @@ func (s *Scanner) Barcode(ctx context.Context, barcode string) (domain.ScanResul
 	return found, err
 }
 
+// Package finds the product that somebody ate from a package, and makes sure that the fridge knows it. What the barcode says
+// goes before what was read from the nutrition table: first our own fridge, then Open Food Facts. The product is the one with the id
+// of seen, if it has one, and the source is empty when nobody has read a table.
+func (s *Scanner) Package(ctx context.Context, seen domain.ScanResult) (domain.Product, error) {
+	var known *domain.Product
+	var err error
+	if seen.ProductID != 0 {
+		known, err = found(s.products.Get(ctx, seen.ProductID))
+		if known == nil && err == nil {
+			err = domain.ErrNotFound
+		}
+	} else if seen.Draft.Barcode != "" {
+		known, err = found(s.products.ByBarcode(ctx, seen.Draft.Barcode))
+	}
+	if err != nil {
+		return domain.Product{}, err
+	}
+	if known != nil && known.HasNutrition() && (known.Barcode != "" || seen.Draft.Barcode == "") {
+		return *known, nil // nothing to learn
+	}
+	if seen.Draft.Barcode != "" {
+		facts, err := s.lookUp(ctx, seen.Draft.Barcode)
+		switch {
+		case err == nil:
+			seen = withFacts(seen, facts)
+		case !errors.Is(err, domain.ErrNotFound):
+			slog.WarnContext(ctx, "product lookup failed, using the nutrition table", "err", err)
+		}
+	}
+	if seen.Source == "" && (known == nil || !known.HasNutrition()) {
+		s.uploads.Remove(ctx, seen.Draft.Image)
+		return domain.Product{}, fmt.Errorf("%w: nobody knows the values of this barcode, so per_100g from the nutrition table is needed", domain.ErrInvalid)
+	}
+	return s.fridge.Remember(ctx, known, seen)
+}
+
+// withFacts prefers Open Food Facts to what was seen on a package, except for its name: that is in the language of the household.
+func withFacts(seen, facts domain.ScanResult) domain.ScanResult {
+	name, read := seen.Draft.Name, seen.Draft
+	seen.Draft, seen.PackageName = facts.Draft, facts.Draft.Name
+	if name != "" {
+		seen.Draft.Name = name
+	}
+	if seen.Draft.Package == nil { // then they do not know the unit either
+		seen.Draft.DefaultUnit = read.DefaultUnit
+	}
+	if facts.Source == domain.SourceFacts && facts.Draft.Protein+facts.Draft.Fat+facts.Draft.Carbs <= mostPer100 {
+		seen.Origin = facts.Origin
+		return seen
+	}
+	seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = read.Kcal, read.Protein, read.Fat, read.Carbs // volunteers entered only the name, or nonsense
+	return seen
+}
+
+// found turns "not found" into nil.
+func found(product domain.Product, err error) (*domain.Product, error) {
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	return &product, err
+}
+
 // bought turns what was recognised into what the fridge has with it: one package more. It is a suggestion and stores nothing.
 func (s *Scanner) bought(ctx context.Context, seen domain.ScanResult) (domain.ScanResult, error) {
 	if seen.ProductID == 0 {

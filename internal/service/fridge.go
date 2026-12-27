@@ -34,6 +34,9 @@ type Fridge struct {
 // samePurchase is how long after a check mark a photo or a scan of the product still belongs to the same purchase.
 const samePurchase = 30 * time.Minute
 
+// mostPer100 is how many grams of protein, fat and carbs 100 g can contain on a label, which has rounded numbers.
+const mostPer100 = 101
+
 // matchTime is how long someone who ticks something off may have to wait for Gemini.
 const matchTime = 6 * time.Second
 
@@ -127,9 +130,51 @@ func (s *Fridge) replacedChecks(ctx context.Context, id int64) error {
 	return s.shopping.ForgetCounted(ctx, id, s.now().Add(-samePurchase))
 }
 
-// refreshed is a product with what is newly known about it, and with the bought quantity of the draft, or one package.
-// The name stays, because recipes use it.
-func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.ProductDraft, domain.Origin) {
+// Remember makes sure that the fridge knows a product that somebody ate from its package, so that people find it and can buy it again.
+// A new one is out. One that is there keeps its stock and its name, and learns the rest. Known is nil when only the name may match.
+func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domain.ScanResult) (domain.Product, error) {
+	s.adding.Lock()
+	defer s.adding.Unlock()
+	d := seen.Draft
+	if known == nil {
+		products, err := s.products.List(ctx)
+		if err != nil {
+			return domain.Product{}, err
+		}
+		if known = findSame(products, d); known == nil && d.Barcode != "" { // somebody else may have been faster
+			if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.Barcode == d.Barcode }); at >= 0 {
+				known = &products[at]
+			}
+		}
+	}
+	if known != nil {
+		draft, origin := informed(*known, d, seen.Origin)
+		if err := s.UpdateProduct(ctx, known.ID, draft, origin, seen.PackageName); err != nil {
+			return *known, err
+		}
+		if d.Image != draft.Image { // it has a picture already
+			s.uploads.Remove(ctx, d.Image)
+		}
+		return s.products.Get(ctx, known.ID)
+	}
+	d.StockStatus, d.Quantity = domain.StockOut, new(float64)
+	d, err := s.checked(ctx, d, 0)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	id, err := s.products.Create(ctx, d, rated(d, seen.Origin))
+	if err == nil && seen.PackageName != "" && !sameName(seen.PackageName, d.Name) {
+		err = s.products.LearnName(ctx, id, seen.PackageName)
+	}
+	if err != nil {
+		return domain.Product{}, err
+	}
+	s.hub.Publish(TopicFridge)
+	return s.products.Get(ctx, id)
+}
+
+// informed is a product with what is newly known about it. Its stock stays, and so does its name, because recipes use it.
+func informed(product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.ProductDraft, domain.Origin) {
 	draft, origin := product.ProductDraft, product.Origin
 	if draft.Barcode == "" {
 		draft.Barcode = d.Barcode
@@ -146,6 +191,12 @@ func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (
 	if size := inUnitOf(draft, d, d.Package); size != nil {
 		draft.Package = size
 	}
+	return draft, origin
+}
+
+// refreshed is a product with what is newly known about it, and with the bought quantity of the draft, or one package.
+func refreshed(product domain.Product, d domain.ProductDraft, o domain.Origin) (domain.ProductDraft, domain.Origin) {
+	draft, origin := informed(product, d, o)
 	if d.StockStatus != domain.StockHave { // not a purchase: somebody says what is left
 		draft.Report(d.StockStatus, inUnitOf(draft, d, d.Quantity))
 		return draft, origin
@@ -232,7 +283,7 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (
 	if d.DefaultUnit == "pcs" && d.GramsPerPiece == nil {
 		return d, fmt.Errorf("%w: enter how much one piece weighs", domain.ErrInvalid)
 	}
-	if d.Protein+d.Fat+d.Carbs > 101 { // labels are rounded
+	if d.Protein+d.Fat+d.Carbs > mostPer100 {
 		return d, fmt.Errorf("%w: 100 g cannot contain more than 100 g of protein, fat and carbs", domain.ErrInvalid)
 	}
 	if d.Barcode != "" {
