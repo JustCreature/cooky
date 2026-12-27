@@ -71,13 +71,14 @@ func TestInstagramExportBecomesMemories(t *testing.T) {
 		"2024-08-07 The day the goose burned down [photo]",
 		"We got lost in Lisbon", // is not held up by the photo that needs Gemini
 	}
-	k.runJobs(t)
-	eventually(t, "the import without Gemini", func() bool { return len(memories()) == len(want) })
+	stop := k.runJobs(t)
+	eventually(t, "the import without Gemini", func() bool { return len(memories()) == len(want) && k.remote.gemini.questions() > 0 })
 	if got := memories(); !slices.Equal(got, want) {
 		t.Errorf("memories =\n%s", strings.Join(got, "\n"))
 	}
 
 	k.remote.gemini.set(`{"text":"A bowl of ramen on a wooden table.","writing":"","date":""}`, nil)
+	stop()
 	k.runJobs(t) // the next round
 	eventually(t, "the photo with hardly any text", func() bool { return len(memories()) == len(want)+1 })
 	if got := memories()[0]; got != "2023-01-06 🍜 yummy / A bowl of ramen on a wooden table. [photo]" {
@@ -124,12 +125,13 @@ func TestPhotosFromIPhonesCanBeConverted(t *testing.T) {
 		"ig/media/posts/202407/1.heic":                  []byte("HEIC"),
 		"zebra.txt":                                     []byte("We saw a zebra"),
 	})
-	k.runJobs(t)
+	stop := k.runJobs(t)
 	eventually(t, "the last file", func() bool { return strings.Contains(k.readFiles(t), "zebra.txt") })
 	if got := k.readFiles(t); got != "ig/media/posts/202407/1.heic zebra.txt" { // reported once
 		t.Errorf("read files = %s", got)
 	}
 	k.library(t, map[string][]byte{"ig/media/posts/202407/1.jpg": photo(t, "")})
+	stop()
 	k.runJobs(t) // the next round
 	eventually(t, "the converted photo", func() bool { return len(k.memories(t)) == 2 })
 	if got := k.memories(t)[0]; got != "2024-07-15 The cat ate the whole cake at once [photo]" {

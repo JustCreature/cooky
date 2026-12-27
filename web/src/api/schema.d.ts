@@ -648,7 +648,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a memory with a photo; without a text, Gemini describes it */
+        /** Add a memory with a photo; without a text, Gemini describes it. When a memory has the same photo, the text is added to that one */
         post: operations["add-photo-memory"];
         delete?: never;
         options?: never;
@@ -1214,6 +1214,11 @@ export interface components {
         AddMemoryInputBody: {
             /** Format: date */
             event_date?: string;
+            /**
+             * @description Who wrote it, when that is known
+             * @enum {string}
+             */
+            person?: "person1" | "person2";
             text: string;
         };
         AddPhotoMemoryInputBody: {
@@ -1281,10 +1286,20 @@ export interface components {
         };
         DailyMemory: {
             /**
+             * @description What the file that it comes from says about its texts
+             * @example Notes from our trips
+             */
+            description?: string;
+            /**
              * Format: date
              * @description When it happened
              */
             event_date?: string;
+            /**
+             * @description The name of the person who wrote it or whose photo it is, when that is known
+             * @example Alex
+             */
+            from?: string;
             /** Format: int64 */
             id: number;
             /** @description Name of an uploaded picture */
@@ -1555,10 +1570,20 @@ export interface components {
         };
         Memory: {
             /**
+             * @description What the file that it comes from says about its texts
+             * @example Notes from our trips
+             */
+            description?: string;
+            /**
              * Format: date
              * @description When it happened
              */
             event_date?: string;
+            /**
+             * @description The name of the person who wrote it or whose photo it is, when that is known
+             * @example Alex
+             */
+            from?: string;
             /** Format: int64 */
             id: number;
             /** @description Name of an uploaded picture */

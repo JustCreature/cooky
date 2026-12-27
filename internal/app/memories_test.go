@@ -280,18 +280,16 @@ func TestUnusableMemoryFilesAreReadOnce(t *testing.T) {
 	}
 	k.touch(t, "huge.jpg", time.Hour)
 	k.touch(t, "half.jpg", time.Second) // still being copied
-	k.runJobs(t)
-	eventually(t, "the last file", func() bool { return strings.HasSuffix(k.readFiles(t), "last.txt") })
-	if got := k.readFiles(t); got != "blank.jpg broken.png empty.txt huge.jpg huge.txt last.txt" {
-		t.Errorf("files that are not read again = %q", got)
-	}
+	stop := k.runJobs(t)
+	eventually(t, "all files", func() bool { return k.readFiles(t) == "blank.jpg broken.png empty.txt huge.jpg huge.txt last.txt" })
 	if n := k.remote.gemini.questions(); n != 1 {
 		t.Errorf("Gemini saw %d photos, want only the blank one", n)
 	}
 
-	k.library(t, map[string][]byte{"later.txt": []byte("The cactus died")})
-	k.runJobs(t) // the next round
-	eventually(t, "the later file", func() bool { return strings.Contains(k.readFiles(t), "later.txt") })
+	k.library(t, map[string][]byte{"later.txt": []byte("The cactus died"), "later.png": []byte("x")})
+	stop()
+	k.runJobs(t)                                                                                           // the next round
+	eventually(t, "the later files", func() bool { return strings.Contains(k.readFiles(t), "later.png") }) // photos come last
 	if n := k.remote.gemini.questions(); n != 1 {
 		t.Errorf("Gemini was asked again about the blank photo")
 	}
@@ -304,9 +302,10 @@ func TestPhotosWaitForGemini(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set("", down(503))
 	k.library(t, map[string][]byte{"beach.jpg": photo(t, "")})
-	k.runJobs(t)
+	stop := k.runJobs(t)
 	eventually(t, "the first try", func() bool { return k.remote.gemini.questions() == 1 })
 	k.remote.gemini.set(`{"text":"Sand everywhere","writing":"","date":""}`, nil)
+	stop()
 	k.runJobs(t) // the next round
 	eventually(t, "the photo", func() bool { return k.readFiles(t) == "beach.jpg" })
 }

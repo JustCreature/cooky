@@ -228,7 +228,7 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	case command == "/task" && text != "":
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
-		return b.remember(ctx, text)
+		return b.remember(ctx, m, text)
 	case command == "/name":
 		return b.setName(ctx, m, text)
 	case command == "/list" && text != "":
@@ -310,8 +310,8 @@ func (b *Bot) person(id int64) string {
 	return ""
 }
 
-func (b *Bot) remember(ctx context.Context, note string) (string, error) {
-	if _, err := b.memories.Add(ctx, domain.Memory{Text: note}); err != nil {
+func (b *Bot) remember(ctx context.Context, m telegram.Message, note string) (string, error) {
+	if _, err := b.memories.Add(ctx, domain.Memory{Text: note, Person: b.person(m.From.ID)}); err != nil {
 		return "", err
 	}
 	return "I will remember that.", nil
@@ -372,7 +372,7 @@ func (b *Bot) store(ctx context.Context, m telegram.Message) (string, error) {
 	if command == "/aisle" {
 		return b.addAisle(ctx, text, picture)
 	}
-	if _, err := b.memories.AddPhoto(ctx, domain.Memory{Text: text}, picture); err != nil {
+	if _, err := b.memories.AddPhoto(ctx, domain.Memory{Text: text, Person: b.person(m.From.ID)}, picture); err != nil {
 		return "", err
 	}
 	return "I will remember that.", nil

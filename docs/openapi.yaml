@@ -52,6 +52,12 @@ components:
         event_date:
           format: date
           type: string
+        person:
+          description: Who wrote it, when that is known
+          enum:
+            - person1
+            - person2
+          type: string
         text:
           maxLength: 20000
           minLength: 1
@@ -221,9 +227,19 @@ components:
     DailyMemory:
       additionalProperties: false
       properties:
+        description:
+          description: What the file that it comes from says about its texts
+          examples:
+            - Notes from our trips
+          type: string
         event_date:
           description: When it happened
           format: date
+          type: string
+        from:
+          description: The name of the person who wrote it or whose photo it is, when that is known
+          examples:
+            - Alex
           type: string
         id:
           format: int64
@@ -770,9 +786,19 @@ components:
     Memory:
       additionalProperties: false
       properties:
+        description:
+          description: What the file that it comes from says about its texts
+          examples:
+            - Notes from our trips
+          type: string
         event_date:
           description: When it happened
           format: date
+          type: string
+        from:
+          description: The name of the person who wrote it or whose photo it is, when that is known
+          examples:
+            - Alex
           type: string
         id:
           format: int64
@@ -3566,7 +3592,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
-      summary: Add a memory with a photo; without a text, Gemini describes it
+      summary: Add a memory with a photo; without a text, Gemini describes it. When a memory has the same photo, the text is added to that one
       tags:
         - Memories
   /api/memories/today:
