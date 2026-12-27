@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -31,40 +32,41 @@ type fileProduct struct {
 	Package *float64       `json:"whole_package,omitempty"` // in this unit
 }
 
-// attach turns files into what Gemini can see. Photos become smaller, but stay large enough to read small print.
-func attach(files []domain.ChatFile) ([]gemini.Attachment, error) {
-	attachments := make([]gemini.Attachment, 0, len(files))
+// attach turns files into what Gemini can see. Photos become smaller, but stay large enough to read small print. It also returns
+// the decoded photos, with nil for each video.
+func attach(files []domain.ChatFile) ([]gemini.Attachment, []image.Image, error) {
+	attachments, photos := make([]gemini.Attachment, 0, len(files)), make([]image.Image, len(files))
 	size := 0
-	for _, f := range files {
+	for i, f := range files {
 		a := gemini.Attachment{MIME: f.MIME, Data: f.Data}
 		if !f.IsVideo() {
-			img, err := images.DecodePhoto(f.Data)
+			photo, err := images.DecodePhoto(f.Data)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			if a.Data, err = images.JPEG(img, readable); err != nil {
-				return nil, err
+			if a.Data, err = images.JPEG(photo, readable); err != nil {
+				return nil, nil, err
 			}
-			a.MIME = "image/jpeg"
+			a.MIME, photos[i] = "image/jpeg", photo
 		}
 		size += len(a.Data)
 		attachments = append(attachments, a)
 	}
 	if size > gemini.MaxAttachment {
-		return nil, fmt.Errorf("%w: this is too much to look at, I can watch videos up to %d MB", domain.ErrInvalid, gemini.MaxAttachment>>20)
+		return nil, nil, fmt.Errorf("%w: this is too much to look at, I can watch videos up to %d MB", domain.ErrInvalid, gemini.MaxAttachment>>20)
 	}
-	return attachments, nil
+	return attachments, photos, nil
 }
 
 // describe reads the barcodes on photos and looks them up, because that is more reliable than what Gemini sees.
-func (s *Operator) describe(ctx context.Context, files []domain.ChatFile) []fileNote {
+func (s *Operator) describe(ctx context.Context, files []domain.ChatFile, photos []image.Image) []fileNote {
 	notes := make([]fileNote, 0, len(files))
 	for i, f := range files {
 		note := fileNote{Number: i + 1, Kind: "photo", At: f.At.In(s.zone).Format(minutes), Text: f.Text}
 		if f.IsVideo() {
 			note.Kind = "video"
-		} else if img, err := images.DecodePhoto(f.Data); err == nil {
-			note.Barcode = images.Barcode(img)
+		} else {
+			note.Barcode = images.Barcode(photos[i])
 		}
 		if note.Barcode != "" {
 			note.Product = s.product(ctx, note.Barcode)
