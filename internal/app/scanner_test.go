@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,9 +34,13 @@ const (
 // foodFacts answers like Open Food Facts.
 func foodFacts(w http.ResponseWriter, r *http.Request) {
 	picture := "http://" + r.Host + "/images/miso.jpg"
+	size := ""
+	if slices.Contains(strings.Split(r.URL.Query().Get("fields"), ","), "quantity") {
+		size = `"product_quantity":"300","product_quantity_unit":"g",`
+	}
 	switch strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v2/product/"), ".json") {
 	case misoCode:
-		_, _ = fmt.Fprintf(w, `{"status":1,"product":{"product_name":"Miso paste","product_name_de":"Misopaste","brands":"Arche, Other","product_quantity":"300","product_quantity_unit":"g",
+		_, _ = fmt.Fprintf(w, `{"status":1,"product":{"product_name":"Miso paste","product_name_de":"Misopaste","brands":"Arche, Other",`+size+`
 			"categories_tags":["en:condiments"],"image_front_url":%q,"nutriments":{"energy-kcal_100g":198,"proteins_100g":12.04,"fat_100g":6,"carbohydrates_100g":26}}}`, picture)
 	case mysteryCode:
 		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Oat drink","categories_tags":["en:dairies"],"nutriments":{}}}`)
