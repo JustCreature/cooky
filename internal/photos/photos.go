@@ -19,9 +19,9 @@ type Client struct {
 	BaseURL string
 }
 
-// Fetch returns the WebP picture that belongs to seed, sized for the kitchen iPad.
+// Fetch returns the WebP picture that belongs to seed, in the resolution of the kitchen iPad.
 func (c *Client) Fetch(ctx context.Context, seed string) ([]byte, error) {
-	target := c.BaseURL + "/seed/" + url.PathEscape(seed) + "/1280/960.webp"
+	target := c.BaseURL + "/seed/" + url.PathEscape(seed) + "/2048/1536.webp"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err

@@ -49,6 +49,7 @@ type remote struct {
 	down     atomic.Bool
 	weather  atomic.Int32 // number of weather requests
 	pictures atomic.Int32 // number of picture requests
+	pale     atomic.Int32 // so many of the first pictures are black and white
 	refused  atomic.Int32 // number of requests while down
 	gemini   geminiFake
 	telegram telegramFake
@@ -69,9 +70,8 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.weather.Add(1)
 		_, _ = io.WriteString(w, `{"current":{"temperature_2m":7.6,"weather_code":3}}`)
 	case strings.HasPrefix(r.URL.Path, "/seed/"):
-		f.pictures.Add(1)
 		w.Header().Set("Content-Type", "image/webp")
-		_, _ = io.WriteString(w, "picture for "+r.URL.Path)
+		_, _ = w.Write(backdrop(r.URL.Path, f.pictures.Add(1) > f.pale.Load()))
 	case strings.HasPrefix(r.URL.Path, "/api/v2/product/"):
 		foodFacts(w, r)
 	case r.URL.Path == "/secret/basic.ics" && f.calendar.Load():

@@ -41,6 +41,15 @@ messages. Photograph the barcode, the nutrition table, or just the food; several
 barcodes in Open Food Facts, lets Gemini read the table or estimate, and puts everything into the fridge. For half an hour after a
 purchase, photos need no text. `/fridge` as the caption always works.
 
+## The picture of the day
+
+Tap the picture on the Home tab, between the cards, to see it without the app in front of it: only the time, the weather and the memory stay.
+Another tap brings the app back. The picture also comes by itself when nobody has touched the screen for 3 minutes on the Home tab, or for
+15 minutes on another one, and a tap leads back to where you were. It stays away while a dialog is open or a video plays, and on the other
+tabs also while you cook. Black-and-white pictures are skipped.
+
+The app cannot keep the iPad awake. For a screen that is always on, set *Settings → Display & Brightness → Auto-Lock* to *Never*.
+
 ## At the supermarket
 
 Walk through your supermarket once and send the bot one photo per aisle with the caption `/aisle REWE`, or all of them as an

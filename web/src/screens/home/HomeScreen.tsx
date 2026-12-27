@@ -1,4 +1,4 @@
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
@@ -8,14 +8,16 @@ import { clockTime, dayKey, longDate, useMinute } from "../../ui/time";
 import { CalendarCard } from "./CalendarCard";
 import { MemoryCard } from "./MemoryCard";
 import { TasksCard } from "./TasksCard";
+import { useWeather } from "./useWeather";
 
-export function HomeScreen() {
+export function HomeScreen({ onPicture }: { onPicture: () => void }) {
   const compact = useWindowDimensions().width < compactWidth;
   const now = useMinute();
   const { data, error } = useData("home", () => unwrap(api.GET("/api/home")), dayKey(now));
   return (
     <View style={[styles.screen, compact && styles.stacked]}>
-      <View style={compact ? undefined : styles.column}>
+      <Pressable role="button" aria-label="Show the picture" onPress={onPicture} style={StyleSheet.absoluteFill} />
+      <View style={[styles.through, !compact && styles.column]}>
         <Text role="timer" style={[styles.clock, compact && styles.smallClock]}>{clockTime(now)}</Text>
         <View style={styles.meta}>
           <Text style={styles.date}>{longDate(now)}</Text>
@@ -23,7 +25,7 @@ export function HomeScreen() {
         </View>
         {!compact && <View style={styles.memory}><MemoryCard day={dayKey(now)} /></View>}
       </View>
-      <View style={[styles.cards, !compact && styles.column]}>
+      <View style={[styles.through, styles.cards, !compact && styles.column]}>
         {data && <CalendarCard events={data.events} />}
         {data && <TasksCard tasks={data.tasks} />}
         {compact && <MemoryCard day={dayKey(now)} />}
@@ -34,8 +36,7 @@ export function HomeScreen() {
 }
 
 function WeatherChip({ now }: { now: Date }) {
-  const quarterHour = Math.floor(now.getTime() / 900_000);
-  const { data } = useData("weather", () => unwrap(api.GET("/api/home/weather")), quarterHour);
+  const data = useWeather(now);
   if (!data) return null;
   return (
     <View aria-label="Weather" style={styles.weather}>
@@ -49,7 +50,8 @@ const shadow = { textShadow: "0 2px 12px rgba(0, 0, 0, 0.6)" };
 
 const styles = StyleSheet.create({
   screen: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 24, padding: 12 },
-  stacked: { flexDirection: "column", alignItems: "stretch", flexGrow: 0 },
+  stacked: { flexDirection: "column", alignItems: "stretch" },
+  through: { pointerEvents: "box-none" }, // the picture shows between the cards, and can be tapped there
   column: { flex: 1, minWidth: 0 },
   cards: { gap: 14 },
   clock: { color: color.text, fontSize: 132, lineHeight: 140, fontWeight: "700", fontVariant: ["tabular-nums"], ...shadow },
