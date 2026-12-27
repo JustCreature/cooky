@@ -1,3 +1,5 @@
+import { toNumber } from "./pcm";
+
 /** Encodes sound (one channel, values from -1 to 1) as a 16 bit WAV file. */
 export function encodeWav(samples: Float32Array, rate: number): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(44 + samples.length * 2);
@@ -17,6 +19,6 @@ export function encodeWav(samples: Float32Array, rate: number): Uint8Array<Array
   view.setUint16(34, 16, true); // bits per sample
   text(36, "data");
   view.setUint32(40, samples.length * 2, true);
-  samples.forEach((sample, i) => view.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, sample)) * 0x7fff), true));
+  samples.forEach((sample, i) => view.setInt16(44 + i * 2, toNumber(sample), true));
   return bytes;
 }

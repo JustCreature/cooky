@@ -47,6 +47,7 @@ type Config struct {
 	GeminiFastModels     []string // understand short messages and read labels
 	GeminiDecisionModels []string // choose from a fixed set of answers
 	GeminiSpeechModels   []string // write down recordings
+	GeminiLiveModels     []string // have conversations by voice
 
 	TelegramToken   string
 	TelegramUserIDs []int64 // the only people the bot talks to
@@ -80,6 +81,7 @@ func Load() (Config, error) {
 			"gemini-3-flash-preview,gemini-3.6-flash,gemini-3.8-flash,gemini-4-hydrogen,gemini-helium,gemma-4-31b-it,gemma-4-26b-a4b-it")),
 		GeminiDecisionModels: parseList(env("GEMINI_DECISION_MODELS", "gemini-decision-2")),
 		GeminiSpeechModels:   parseList(env("GEMINI_SPEECH_MODELS", "gemini-transcribe-1,gemini-3.5-transcribe")),
+		GeminiLiveModels:     parseList(env("GEMINI_LIVE_MODELS", "gemini-live-1,gemini-4-live,gemini-3.8-live,gemini-3.1-flash-live-preview")),
 		FactsURL:             env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
 		YouTubeURL:           env("YOUTUBE_URL", "https://www.youtube.com"),
 		YTImageURL:           env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),

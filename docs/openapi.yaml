@@ -2061,6 +2061,29 @@ components:
       required:
         - version
       type: object
+    VoiceEvent:
+      additionalProperties: false
+      properties:
+        language:
+          examples:
+            - en
+          type: string
+        text:
+          type: string
+        type:
+          enum:
+            - ready
+            - heard
+            - said
+            - interrupted
+            - finished
+            - end
+            - answered
+            - unavailable
+          type: string
+      required:
+        - type
+      type: object
     VoiceInputBody:
       additionalProperties: false
       properties:
@@ -4735,5 +4758,32 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
       summary: Do what someone said, and answer
+      tags:
+        - Voice
+  /api/voice/live:
+    get:
+      description: "Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. Text messages from the server are JSON like {\"type\":\"said\",\"text\":\"Two minutes\"}. The types are ready, heard, said, interrupted, finished, end, answered (read the text aloud, Gemini cannot talk) and unavailable (record a sentence for POST /api/voice instead)."
+      operationId: converse
+      parameters:
+        - description: What was said together with the wake word
+          explode: false
+          in: query
+          name: text
+          schema:
+            description: What was said together with the wake word
+            examples:
+              - how long is left
+            maxLength: 1000
+            type: string
+      responses:
+        "101":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceEvent"
+          description: A conversation that lasts until nobody says anything
+        "200":
+          description: OK
+      summary: Talk with the kitchen (WebSocket)
       tags:
         - Voice

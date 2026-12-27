@@ -32,6 +32,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   `Fridge.Remember`). The app decides, not Gemini, that a barcode goes before the nutrition table. Dishes and estimates stay in the diary.
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its models (the best first), how much they think, and
   how long somebody waits before the next one is asked as well. Questions with a fixed set of answers go to the `Judge`.
+- Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
+  The wake word stays in the browser. Gemini hears only what is said in a conversation.
 - Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
@@ -61,6 +63,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- The Live API notices the end of a sentence only by the silence after it, so the microphone has to send that, too. And a model that has said goodbye is
+  still speaking: hang up when its sound is over.
 - Never ask Gemini for JSON inside a text field: small models escape it wrongly, and "Döner" became "Dbner". Give the schema a real object.
 - Calls that belong together have an order. When one was refused and the next one still ran, repeating the first subtracted food twice.
 - What only suggests something must not write. A scan forgot what a check mark had counted, before anybody saved it.
@@ -86,4 +90,3 @@ merge or delete stale ones, and move anything longer to `development-approach.md
   for everything at once. What a model does not support (a thinking level, a video mode) is a 400, and never the same for two models.
 - The local shell is zsh with an `rtk` hook that can alter `grep`/`ls` output. In scripts write `${var}:x`, not
   `$var:x`, and use `/usr/bin/grep` or `awk` when the exact output matters.
-- An empty GitHub repo cannot take PRs: `main` needed one empty root commit first.
