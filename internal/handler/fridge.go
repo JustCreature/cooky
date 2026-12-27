@@ -89,7 +89,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 
 	register(api, huma.Operation{
 		OperationID: "create-product", Method: http.MethodPost, Path: "/api/fridge/products", Tags: tags,
-		Summary: "Add a product, or restock the one that already has this name: the quantity, or one package, is added to it", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
+		Summary: "Add a product that is at home, or restock the one that already has this name: the quantity, or one package, is added to it. Not for what somebody ate, the diary needs no product", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
 	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
 		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.origin())
 		return &productOutput{Body: product}, err

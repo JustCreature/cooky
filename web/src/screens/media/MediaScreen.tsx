@@ -47,7 +47,7 @@ export function MediaScreen({ id }: { id?: number }) {
       {error && !data && <Note>Could not load the videos: {error}</Note>}
       {data && !current && (
         <Card>
-          <Note>Nothing here yet. Paste a link above, or send a video or link to the Telegram bot.</Note>
+          <Note>Nothing here yet. Paste a link above, or send one to the Telegram bot.</Note>
         </Card>
       )}
       {current && drops && (

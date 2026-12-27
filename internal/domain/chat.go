@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Chat roles.
 const (
@@ -19,6 +22,17 @@ type SaidMessage struct {
 	ChatMessage
 	At time.Time
 }
+
+// ChatFile is a photo or a video that somebody sent to the chat.
+type ChatFile struct {
+	At   time.Time
+	Text string // sent with it
+	MIME string
+	Data []byte
+}
+
+// IsVideo reports whether it is a video. Everything else is a photo.
+func (f ChatFile) IsVideo() bool { return strings.HasPrefix(f.MIME, "video/") }
 
 // Intent kinds.
 const (
@@ -42,6 +56,9 @@ type Intent struct {
 	// For IntentIdeas.
 	MaxMinutes int  `json:"max_minutes"` // 0 means no limit
 	FromFridge bool `json:"from_fridge"`
+
+	// AboutPhotos says that the message is about photos that nobody has explained yet.
+	AboutPhotos bool `json:"about_photos"`
 }
 
 // ShoppingUpdate says what a chat message changed.

@@ -48,6 +48,13 @@ func (g *geminiFake) when(part, answer string) {
 	g.script[part] = answer
 }
 
+// unplanned ends operate.
+func (g *geminiFake) unplanned() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.reply = nil
+}
+
 // askedAbout returns the last question that contains a text.
 func (g *geminiFake) askedAbout(part string) string {
 	g.mu.Lock()

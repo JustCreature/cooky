@@ -23,6 +23,7 @@ const (
 	longMessage = 2_000           // characters of one message in the context
 	kitchenChat = int64(0)        // what is said to the voice control
 	yesTime     = 5 * time.Minute // after that, a yes may belong to something else
+	minutes     = "2006-01-02 15:04"
 
 	operatorRules = `You are the assistant of Kitchen Hub, the kitchen app of a household of two people. One of them writes or talks to you.
 You can do whatever the app can: you call its endpoints yourself and see the results. The app has these tabs:
@@ -30,7 +31,7 @@ You can do whatever the app can: you call its endpoints yourself and see the res
 - Cook: recipes, planning to cook them, step-by-step cooking with timers, the products that went into the dish, and logging the finished meal.
 - Fridge: products with their stock (have, low, out) and nutrition per 100 g, the shopping list, and supermarkets with their aisles.
 - Macros: the food diary of both people with their daily goals.
-- Media: YouTube videos and Instagram reels. Spotify is in the top bar.
+- Media: YouTube videos and Instagram reels, only from links. Spotify is in the top bar.
 
 How you work:
 - Look first at what the person wants. If the app can do it, put the endpoints to call now into "calls". "body" is a JSON object as text, or empty.
@@ -40,20 +41,33 @@ How you work:
 - If nobody has to call anything, just answer, also questions that have nothing to do with the app.
 - "read_messages" is 0, unless the person asks you to read more of the conversation, for example "read the last 30 messages", or refers to
   something that is not in "history". Then it is the number of messages that you need, and you get them.
+- "files" lists the attached photos and videos, in the order of the attachments. "barcode" and "product" in it come from the app and are more
+  reliable than what you see. In "history", photos are only mentioned, such as "[3 photos]". When the message is about them, "look" is true:
+  then you get the photos and videos of the last half hour. Never ask the person to send or describe again what you can look at.
+- Read photos together with the text and the conversation. Below "we ate this", they show what was eaten, also when it is a package, a nutrition
+  table and a barcode of the same product. Then log it, and everything else that the text says, such as a drink. "This" is all of it: the
+  whole package, or the whole plate. When neither the photos nor "whole_package" say how much that is, log the rest and ask for it. Never guess.
+- Photos of what they bought are put into the fridge by the app, not by you. When nobody has said what photos are for, change nothing: say in a few
+  words what you see, and ask what to do with it, for example put it into the fridge, log it as eaten, or write a recipe.
 - A new recipe is only stored. Plan it (is_planned) when the person wants to cook it, says "plan it", or wants its ingredients on the shopping
   list: that puts everything that is missing there, so do not add the ingredients one by one. Off the plan, they disappear again.
 - Do only what the person asked for. A question gets an answer and never changes or creates anything, also when what they ask about does not exist. If several things fit, ask which one. Never repeat a call that has succeeded.
 - Say that something is done only when its result has a status from 200 to 299. Otherwise say what went wrong.
+- The person reads only the last "reply". It covers everything that was done for the message, also by calls before the last ones, and never
+  announces what comes next.
 - Nutrition: products have values per 100 g, diary entries the values of what was eaten. When somebody ate something from the fridge, log it
   with its product_id and an amount. That takes it out of the fridge as well, so do not change its stock, too. If they say how much is left,
   log first and set that quantity in a call after it. What they ate somewhere else, such as in a restaurant, never has a product_id.
-  Without a product, estimate the values yourself, with the source "estimate" and your confidence from 0 to 100.
+  What is not in the fridge is logged with "name" and "macros". Never create, scan or restock a product because somebody ate or drank it.
+  Without a product, estimate the values yourself, with the source "estimate" and your confidence from 0 to 100. Values of a nutrition table on
+  a photo have the source "label", and those of "product" in "files" the source and confidence from there. Send both as "per_100g" with the "amount" in g or ml that was
+  eaten, which is "whole_package" for a whole package. The app calculates the rest, so never do that yourself.
   What the person tells you has the source "manual". Keep all other fields as they are when you change something with PUT.
 - Estimate a meal as it is usually served, with everything that belongs to it: a döner is bread, meat, salad and sauce, and a burger has its bun.
   Name these parts in the reply, so that the person can correct you.
 - When people share a dish, log it once for each of them: every time with the macros of the whole dish, and with the "percent" of this person, such
-  as 50 and 50. Something from the fridge has its product_id and the whole amount instead of the macros. The app divides both, so never do
-  that yourself. "final" is false then: reply with the calories that the results show.
+  as 50 and 50. Something from the fridge has its product_id and the whole amount instead of the macros, and something from a photo per_100g
+  and the whole amount. The app divides all of them, so never do that yourself. "final" is false then: reply with the calories that the results show.
 - When only the portion or the split of a diary entry changes, correct it with "times" and without "macros": from 50% to 70% is 1.4.
   "macros" is for values that the person tells you. Food that somebody reports is a new entry, unless they say that the other one was wrong.
 - Give numbers when they ask for numbers, also for how sure the values are: the average of the confidences, weighted by the calories.
@@ -74,6 +88,8 @@ type API interface {
 // Operator answers messages that are no simple command. It lets Gemini choose endpoints, and calls them.
 type Operator struct {
 	gemini   *gemini.Client
+	patient  *gemini.Client // for photos and videos
+	scanner  *Scanner
 	api      API
 	macros   *Macros
 	chats    *repo.Chats
@@ -92,9 +108,10 @@ type pending struct {
 	fresh bool // asked in the message that is being answered
 }
 
-// NewOperator returns an Operator service. Someone is waiting for the answer, so g should use fast models.
-func NewOperator(g *gemini.Client, api API, macros *Macros, chats *repo.Chats, settings *Settings, zone *time.Location, now func() time.Time) *Operator {
-	return &Operator{gemini: g, api: api, macros: macros, chats: chats, settings: settings, zone: zone, now: now, unclaimed: map[int64]pending{}}
+// NewOperator returns an Operator service. Someone is waiting for the answer, so g should use fast models. The patient client
+// gets the photos: small models see them, but ignore half of what belongs to them.
+func NewOperator(g, patient *gemini.Client, api API, scanner *Scanner, macros *Macros, chats *repo.Chats, settings *Settings, zone *time.Location, now func() time.Time) *Operator {
+	return &Operator{gemini: g, patient: patient, scanner: scanner, api: api, macros: macros, chats: chats, settings: settings, zone: zone, now: now, unclaimed: map[int64]pending{}}
 }
 
 // Request is a message to the assistant.
@@ -105,6 +122,15 @@ type Request struct {
 	Text   string
 	Spoken bool   // the reply is read aloud
 	Manual string // what else the person can do in this chat
+
+	Files   []domain.ChatFile                                // that belong to the message
+	Earlier func(context.Context) ([]domain.ChatFile, error) // the ones before it. The assistant decides whether it needs them
+}
+
+// Answer is the reply to a Request.
+type Answer struct {
+	Text      string
+	UsedFiles bool // the assistant has seen photos or videos, and changed something in the app
 }
 
 // Remember stores a message and its reply, so that they are context for the next ones. A question from the message
@@ -139,14 +165,21 @@ type operatorCall struct {
 }
 
 // Reply does what a message asks for and answers it.
-func (s *Operator) Reply(ctx context.Context, r Request) (string, error) {
+func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
+	var answer Answer
 	system, err := s.instructions(ctx, r)
 	if err != nil {
-		return "", err
+		return answer, err
 	}
-	question, loaded, err := s.question(ctx, r, contextSize)
+	loaded, looked := contextSize, false
+	attachments, err := attach(r.Files)
 	if err != nil {
-		return "", err
+		return answer, err
+	}
+	files := s.describe(ctx, r.Files)
+	question, err := s.question(ctx, r, loaded, files)
+	if err != nil {
+		return answer, err
 	}
 	s.mu.Lock()
 	var allowed []string
@@ -161,49 +194,85 @@ func (s *Operator) Reply(ctx context.Context, r Request) (string, error) {
 		"calls": list(object(map[string]any{
 			"method": choice("GET", "POST", "PUT", "PATCH", "DELETE"), "path": text(), "body": text(),
 		}, "method", "path", "body")),
-		"final": map[string]any{"type": "boolean"}, "language": text(), "read_messages": map[string]any{"type": "integer"}, "reply": text(),
-	}, "calls", "final", "language", "read_messages", "reply")
+		"final": map[string]any{"type": "boolean"}, "language": text(), "look": map[string]any{"type": "boolean"},
+		"read_messages": map[string]any{"type": "integer"}, "reply": text(),
+	}, "calls", "final", "language", "look", "read_messages", "reply")
 	for range mostRounds {
 		var plan struct {
 			Calls        []operatorCall `json:"calls"`
 			Final        bool           `json:"final"`
 			Language     string         `json:"language"`
+			Look         bool           `json:"look"`
 			ReadMessages int            `json:"read_messages"`
 			Reply        string         `json:"reply"`
 		}
-		if err := s.gemini.Converse(ctx, system, conversation, schema, &plan); err != nil {
-			return "", err
+		client := s.gemini
+		if len(attachments) > 0 {
+			client = s.patient
 		}
-		if wanted := min(plan.ReadMessages, mostContext); wanted > loaded {
-			if question, _, err = s.question(ctx, r, wanted); err != nil {
-				return "", err
+		if err := client.Converse(ctx, system, conversation, schema, &plan, attachments...); err != nil {
+			return answer, err
+		}
+		more, look := min(plan.ReadMessages, mostContext) > loaded, plan.Look && !looked
+		if look {
+			looked = true
+			all, err := r.withEarlier(ctx)
+			if err != nil {
+				return answer, err
 			}
-			conversation[0].Text, loaded = question, wanted
+			if attachments, err = attach(all); err != nil {
+				return answer, err
+			}
+			files = s.describe(ctx, all)
+		}
+		if more {
+			loaded = min(plan.ReadMessages, mostContext)
+		}
+		if more || look {
+			if conversation[0].Text, err = s.question(ctx, r, loaded, files); err != nil {
+				return answer, err
+			}
 			continue
 		}
 		if len(plan.Calls) == 0 {
-			if reply := strings.TrimSpace(plan.Reply); reply != "" {
-				return reply, nil
+			if answer.Text = strings.TrimSpace(plan.Reply); answer.Text != "" {
+				return answer, nil
 			}
-			return "", fmt.Errorf("%w: I have no answer to that, please say it in other words", domain.ErrInvalid)
+			return answer, fmt.Errorf("%w: I have no answer to that, please say it in other words", domain.ErrInvalid)
 		}
 		said, err := json.Marshal(plan)
 		if err != nil {
-			return "", err
+			return answer, err
 		}
-		results, succeeded := make([]string, 0, len(plan.Calls)), true
+		results, failed := make([]string, 0, len(plan.Calls)), 0
 		for _, call := range plan.Calls {
 			result, ok := s.run(ctx, r.ChatID, call, allowed)
-			results, succeeded = append(results, result), succeeded && ok
+			if results = append(results, result); !ok {
+				failed++
+			}
+			answer.UsedFiles = answer.UsedFiles || ok && len(files) > 0 && call.Method != "GET"
 		}
-		if reply := strings.TrimSpace(plan.Reply); plan.Final && succeeded && reply != "" {
-			return reply, nil
+		if answer.Text = strings.TrimSpace(plan.Reply); plan.Final && failed == 0 && answer.Text != "" {
+			return answer, nil
+		}
+		if failed > 0 {
+			results = append(results, fmt.Sprintf("%d of %d calls did not succeed and changed nothing. Correct these and call them again, or say in the reply that they are not done. "+
+				"Do not repeat the others.", failed, len(plan.Calls)))
 		}
 		conversation = append(conversation,
 			domain.ChatMessage{Role: domain.ChatAssistant, Text: string(said)},
 			domain.ChatMessage{Role: domain.ChatUser, Text: "Results from the app, not a message from the person:\n" + strings.Join(results, "\n")})
 	}
-	return "", fmt.Errorf("%w: this needs too many steps, please ask for one thing at a time", domain.ErrInvalid)
+	return answer, fmt.Errorf("%w: this needs too many steps, please ask for one thing at a time", domain.ErrInvalid)
+}
+
+// withEarlier returns the newest files of the chat, the ones of the message last.
+func (r Request) withEarlier(ctx context.Context) ([]domain.ChatFile, error) {
+	if r.Earlier == nil {
+		return r.Files, nil
+	}
+	earlier, err := r.Earlier(ctx)
+	return append(earlier, r.Files...), err
 }
 
 // run calls one endpoint, describes the result, and says whether the call succeeded.
@@ -221,7 +290,10 @@ func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, all
 	}
 	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(call.Body))
 	slog.InfoContext(ctx, "the assistant used the app", "call", call.Method+" "+s.api.Endpoints()[at].Path, "status", status)
-	return fmt.Sprintf("%s\nStatus %d: %s", name, status, cut(answer)), status >= 200 && status < 300
+	if ok = status >= 200 && status < 300; !ok {
+		name += " " + call.Body // several calls may only differ in this
+	}
+	return fmt.Sprintf("%s\nStatus %d: %s", name, status, cut(answer)), ok
 }
 
 func cut(answer []byte) string {
@@ -276,10 +348,10 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 }
 
 // question is the message together with the ones before it.
-func (s *Operator) question(ctx context.Context, r Request, count int) (string, int, error) {
+func (s *Operator) question(ctx context.Context, r Request, count int, files []fileNote) (string, error) {
 	history, err := s.chats.Last(ctx, r.ChatID, count)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	type line struct {
 		At   string `json:"at"`
@@ -287,16 +359,20 @@ func (s *Operator) question(ctx context.Context, r Request, count int) (string, 
 		Text string `json:"text"`
 	}
 	data := struct {
-		History []line `json:"history"`
-		Message string `json:"message"`
-	}{History: []line{}, Message: r.Text}
+		History []line     `json:"history"`
+		Message string     `json:"message"`
+		Files   []fileNote `json:"files"`
+	}{History: []line{}, Message: r.Text, Files: files}
 	for _, m := range history {
 		from := "person"
 		if m.Role == domain.ChatAssistant {
 			from = "you"
 		}
-		data.History = append(data.History, line{m.At.In(s.zone).Format("2006-01-02 15:04"), from, shorten(m.Text, longMessage)})
+		data.History = append(data.History, line{m.At.In(s.zone).Format(minutes), from, shorten(m.Text, longMessage)})
 	}
 	raw, err := json.Marshal(data)
-	return string(raw) + "\n\nAnswer in the language of this message:\n" + r.Text, count, err
+	if r.Text == "" {
+		return string(raw) + "\n\nThe message has no text, only the attached files. Answer in the language of the messages before it.", err
+	}
+	return string(raw) + "\n\nAnswer in the language of this message:\n" + r.Text, err
 }

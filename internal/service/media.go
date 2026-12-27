@@ -149,24 +149,6 @@ func (s *Media) describe(ctx context.Context, drop *domain.MediaDrop) {
 	}
 }
 
-// AddFile saves a video, or a screenshot of one, that was sent directly. Either can be nil.
-func (s *Media) AddFile(ctx context.Context, video io.Reader, picture []byte, caption, sender string) (domain.MediaDrop, error) {
-	drop := domain.MediaDrop{Platform: domain.PlatformInstagram, Title: headline(caption), Caption: caption, Sender: sender, Download: domain.DownloadNone}
-	var err error
-	if video != nil {
-		if drop.Video, err = s.store(video); err != nil {
-			return drop, err
-		}
-	}
-	if len(picture) > 0 {
-		if drop.Thumbnail, err = s.uploads.Save(picture); err != nil {
-			s.removeFiles(ctx, drop)
-			return drop, err
-		}
-	}
-	return s.create(ctx, drop)
-}
-
 // create saves a drop. When that fails, its files are deleted, because nothing refers to them.
 func (s *Media) create(ctx context.Context, drop domain.MediaDrop) (domain.MediaDrop, error) {
 	id, err := s.repo.Create(ctx, drop)

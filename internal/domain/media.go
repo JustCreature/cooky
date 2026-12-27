@@ -22,11 +22,11 @@ const (
 	RecipeFailed = "failed"
 )
 
-// MediaDrop is a video that someone sent to the kitchen.
+// MediaDrop is a link to a video that someone sent to the kitchen.
 type MediaDrop struct {
 	ID          int64     `json:"id"`
 	Platform    string    `json:"platform" enum:"youtube,instagram"`
-	URL         string    `json:"url,omitempty" doc:"Missing when the video itself was sent"`
+	URL         string    `json:"url,omitempty" doc:"Missing only for old entries: before, a video could be sent without a link"`
 	VideoID     string    `json:"video_id,omitempty" doc:"For the YouTube player"`
 	Title       string    `json:"title"`
 	Caption     string    `json:"caption,omitempty"`

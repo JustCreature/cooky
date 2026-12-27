@@ -91,26 +91,24 @@ func TestGroceriesFromPhotos(t *testing.T) {
 
 func TestPhotosWithoutExplanationAreAskedAbout(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
 	k.runJobs(t)
+	k.operate(plan(t, "Tomatoes! Shall I put them into the fridge?", 0))
 	k.photograph(t, "", "", "", "")
-	k.waitForMessage(t, "to 101: Are these groceries?")
+	k.waitForMessage(t, "to 101: Tomatoes! Shall I put them into the fridge?")
 	if got := k.stocked(t); got != "" {
 		t.Errorf("fridge = %s before the answer", got)
 	}
-	k.remote.gemini.when("Classify a message", `{"kind":"groceries","text":""}`)
+	k.remote.gemini.unplanned()
+	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
+	k.remote.gemini.when("Classify a message", `{"kind":"groceries","text":"","about_photos":true}`)
 	k.remote.telegram.receive(partnerA, "yes")
 	k.waitForMessage(t, "• Tomaten: 18 kcal")
-	if !strings.Contains(k.remote.gemini.askedAbout("Classify a message"), "has sent 2 photos") {
-		t.Error("Gemini was not told about the photos")
+	asked := k.remote.gemini.askedAbout("Classify a message")
+	if !strings.Contains(asked, "has sent 2 photos") || !strings.Contains(asked, "user: [2 photos]") || !strings.Contains(asked, "Shall I put them into the fridge?") {
+		t.Error("Gemini was not told about the photos and the question")
 	}
-
-	k.remote.telegram.send(partnerB, map[string]any{"photo": []any{map[string]any{"file_id": "photo"}}}) // the other person has not been shopping
-	k.waitForMessage(t, "to 102: Are these groceries?")
-	k.remote.telegram.receive(partnerB, "/media")
-	k.waitForMessage(t, "is on the Media tab.")
-	k.remote.telegram.receive(partnerB, "/fridge")
-	k.waitForMessage(t, "to 102: Send me photos of what you bought")
+	k.remote.telegram.receive(partnerA, "/fridge") // they are in the fridge now
+	k.waitForMessage(t, "to 101: Send me photos of what you bought")
 }
 
 func TestGroceriesKeepWhatPeopleKnowBetter(t *testing.T) {
@@ -154,33 +152,37 @@ func TestGroceriesWaitWhenGeminiIsBusy(t *testing.T) {
 
 func TestPhotosAreNotLostWhenGeminiIsBusy(t *testing.T) {
 	k := start(t)
+	k.operate(plan(t, "What is it?", 0))
 	k.runJobs(t)
 	k.photograph(t, "", "", "", "") // two photos without a text
-	k.waitForMessage(t, "to 101: Are these groceries?")
+	k.waitForMessage(t, "to 101: What is it?")
 	k.remote.gemini.set("", map[string]int{"fast": 503})
 	k.photograph(t, "what is this?", "", "")
-	k.waitForMessage(t, "Send /fridge for groceries, or /media for the Media tab")
-	k.remote.gemini.set("", nil)
-	k.remote.telegram.receive(partnerA, "/media")
-	eventually(t, "all three pictures", func() bool { return len(k.media(t)) == 3 })
+	k.waitForMessage(t, "please try again in a minute. Then tell me again what to do with these photos, or send /fridge for groceries")
+	k.remote.gemini.unplanned()
+	k.remote.gemini.set(`{"matches":[]}`, nil)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
+	k.remote.telegram.receive(partnerA, "/fridge")
+	k.waitForMessage(t, "• Tomaten: 18 kcal")
+	if n := strings.Count(k.remote.gemini.askedAbout(groceriesOf), `"inlineData"`); n != 3 {
+		t.Errorf("%d photos, want all three", n)
+	}
 }
 
 func TestPhotosThatNobodyExplainsAreForgotten(t *testing.T) {
 	k := start(t)
+	k.operate(plan(t, "What is it?", 0), `{"calls":[],"look":true,"reply":""}`, plan(t, "Which photos?", 0))
 	k.runJobs(t)
 	k.photograph(t, "", "", "")
-	k.waitForMessage(t, "to 101: Are these groceries?")
+	k.waitForMessage(t, "to 101: What is it?")
 	k.clock.Advance(31 * time.Minute)
-	k.remote.telegram.receive(partnerA, "/media")
-	k.waitForMessage(t, "to 101: Hi!") // there is nothing to put on the Media tab
-	k.photograph(t, "/media Our trip", "7", "", "")
-	eventually(t, "the album", func() bool { return len(k.media(t)) == 2 })
-	for _, drop := range k.media(t) {
-		if strings.Contains(drop.Title+drop.Caption, "/media") {
-			t.Errorf("the command is in the title: %+v", drop)
-		}
+	k.remote.telegram.receive(partnerA, "/fridge")
+	k.waitForMessage(t, "to 101: Send me photos of what you bought")
+	k.remote.telegram.receive(partnerA, "log them")
+	k.waitForMessage(t, "to 101: Which photos?")
+	if strings.Contains(k.remote.gemini.askedAbout(operatorQuestion), `"inlineData"`) {
+		t.Error("the assistant still got the old photo")
 	}
-	eventually(t, "the reply", func() bool { return strings.Count(k.remote.telegram.messages(), "is on the Media tab.") == 2 })
 }
 
 func TestAKnownBarcodeWithAnotherNameIsTheSameProduct(t *testing.T) {

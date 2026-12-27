@@ -36,7 +36,7 @@ const (
 // turn is the place of a message, or of some photos, in the queue.
 type turn struct {
 	message telegram.Message
-	photos  *photos // instead of a message
+	photos  *photos // when the message has photos or a video: this and the ones that arrived with it
 	ready   <-chan struct{}
 	done    func() // lets the next message start; may be called more than once
 
@@ -45,21 +45,35 @@ type turn struct {
 
 // String is how the turn appears in the history of the chat.
 func (t *turn) String() string {
-	if t.photos == nil {
-		if m := t.message; m.Video != nil {
-			return strings.TrimSpace("[a video] " + m.Caption)
+	if t.message.Voice != nil {
+		return "[a voice message]"
+	}
+	messages := []telegram.Message{t.message}
+	if t.photos != nil {
+		messages = t.photos.messages
+	}
+	photos, videos, text := 0, 0, ""
+	for _, m := range messages {
+		if m.Video != nil {
+			videos++
 		} else if len(m.Photo) > 0 {
-			return strings.TrimSpace("[a photo] " + m.Caption)
-		} else if m.Voice != nil {
-			return "[a voice message]"
+			photos++
 		}
-		return t.message.Text
+		text = strings.TrimSpace(text + " " + m.Text + m.Caption)
 	}
-	text := fmt.Sprintf("[%d photos]", len(t.photos.messages))
-	for _, m := range t.photos.messages {
-		text = strings.TrimSpace(text + " " + m.Caption)
+	for _, sent := range []struct {
+		n    int
+		kind string
+	}{{videos, "video"}, {photos, "photo"}} {
+		switch sent.n {
+		case 0:
+		case 1:
+			text = "[1 " + sent.kind + "] " + text
+		default:
+			text = fmt.Sprintf("[%d %ss] %s", sent.n, sent.kind, text)
+		}
 	}
-	return text
+	return strings.TrimSpace(text)
 }
 
 // enter gives a message its turn. It returns nil when a photo joins the ones before it.
@@ -89,12 +103,12 @@ func (q *queue) enter(m telegram.Message) *turn {
 	case t.feedback: // a screenshot of the app is neither a purchase nor something for the Media tab
 	case command == "/aisle":
 		lane = aisleLane
-	case len(m.Photo) > 0 && (command == "" || command == "/fridge" || command == "/media"):
+	case (len(m.Photo) > 0 || m.Video != nil) && command != "/memory":
 		if q.photos[chat].join(m) {
 			return nil
 		}
 		t.photos = &photos{messages: []telegram.Message{m}}
-	case command != "" && command != "/fridge" && command != "/media":
+	case command != "" && command != "/fridge":
 		lane = noLane
 	}
 	if lane == chat {
@@ -117,7 +131,7 @@ func isCommand(text string) bool {
 	return command != ""
 }
 
-// photos are messages that arrived together.
+// photos are messages with photos or videos that arrived together.
 type photos struct {
 	mu       sync.Mutex
 	messages []telegram.Message

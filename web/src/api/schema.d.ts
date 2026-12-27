@@ -222,7 +222,7 @@ export interface paths {
         /** Everything in the fridge and pantry, by name */
         get: operations["list-products"];
         put?: never;
-        /** Add a product, or restock the one that already has this name: the quantity, or one package, is added to it */
+        /** Add a product that is at home, or restock the one that already has this name: the quantity, or one package, is added to it. Not for what somebody ate, the diary needs no product */
         post: operations["create-product"];
         delete?: never;
         options?: never;
@@ -432,7 +432,7 @@ export interface paths {
         /** Everything the household ate on a day */
         get: operations["get-diary"];
         put?: never;
-        /** Log a product, which also takes it out of the fridge, a part of a recipe, or anything else by hand. Returns the entry with its calories */
+        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. Returns the entry with its calories */
         post: operations["log-food"];
         delete?: never;
         options?: never;
@@ -1425,7 +1425,7 @@ export interface components {
             /** @description Name of an uploaded picture */
             thumbnail?: string;
             title: string;
-            /** @description Missing when the video itself was sent */
+            /** @description Missing only for old entries: before, a video could be sent without a link */
             url?: string;
             /** @description For the YouTube player */
             video_id?: string;
@@ -1458,12 +1458,12 @@ export interface components {
         NewEntry: {
             /**
              * Format: double
-             * @description With product_id. Together with percent, the amount that people share
+             * @description With product_id or per_100g. Together with percent, the amount that people share
              */
             amount?: number;
             /**
              * Format: int64
-             * @description With source estimate: how sure the estimate is, in percent
+             * @description How sure the values are, in percent. Required unless the source is manual
              */
             confidence?: number;
             /** Format: date */
@@ -1474,6 +1474,8 @@ export interface components {
             meal: "breakfast" | "lunch" | "dinner" | "snack";
             /** @description For food that is neither a product nor a recipe. Short and without its parts, such as Döner */
             name?: string;
+            /** @description With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten */
+            per_100g?: components["schemas"]["Macros"];
             /**
              * Format: double
              * @description The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros
@@ -1489,11 +1491,11 @@ export interface components {
             /** Format: int64 */
             recipe_id?: number;
             /**
-             * @description With macros: typed by a person or estimated by an AI
+             * @description With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts
              * @default manual
              * @enum {string}
              */
-            source: "manual" | "estimate";
+            source: "manual" | "estimate" | "label" | "off";
             /**
              * @default g
              * @enum {string}

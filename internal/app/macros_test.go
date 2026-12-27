@@ -101,21 +101,26 @@ func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
 	empty["source"] = "shopping" // nobody has entered its nutrition yet
 	salt := k.addProduct(t, empty)
 	tofu := k.addProduct(t, product("Tofu", "have"))
+	kcal := map[string]any{"kcal": 800, "protein": 9, "fat": 9, "carbs": 9}
 	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
 	for name, tc := range map[string]struct {
 		body map[string]any
 		code int
 	}{
-		"nothing chosen":        {map[string]any{}, 422},
-		"no calories":           {map[string]any{"name": "Cake"}, 422},
-		"no amount":             {map[string]any{"product_id": tofu.ID}, 422},
-		"piece without weight":  {map[string]any{"product_id": tofu.ID, "amount": 1, "unit": "pcs"}, 422},
-		"unknown nutrition":     {map[string]any{"product_id": salt.ID, "amount": 5}, 422},
-		"unknown recipe macros": {map[string]any{"recipe_id": recipe.ID, "percent": 50}, 422},
-		"no part of a dish":     {map[string]any{"name": "Cake", "macros": map[string]any{"kcal": 800, "protein": 9, "fat": 9, "carbs": 9}, "percent": 0}, 422},
-		"no part of a product":  {map[string]any{"product_id": tofu.ID, "amount": 5, "percent": 0}, 422},
-		"unknown product":       {map[string]any{"product_id": 99, "amount": 5}, 404},
-		"not a date":            {map[string]any{"name": "Cake", "date": "25.12."}, 422},
+		"nothing chosen":           {map[string]any{}, 422},
+		"no calories":              {map[string]any{"name": "Cake"}, 422},
+		"no amount":                {map[string]any{"product_id": tofu.ID}, 422},
+		"piece without weight":     {map[string]any{"product_id": tofu.ID, "amount": 1, "unit": "pcs"}, 422},
+		"unknown nutrition":        {map[string]any{"product_id": salt.ID, "amount": 5}, 422},
+		"unknown recipe macros":    {map[string]any{"recipe_id": recipe.ID, "percent": 50}, 422},
+		"no part of a dish":        {map[string]any{"name": "Cake", "macros": kcal, "percent": 0}, 422},
+		"two kinds of values":      {map[string]any{"name": "Cake", "amount": 50, "macros": kcal, "per_100g": kcal}, 422},
+		"per 100 g, but no amount": {map[string]any{"name": "Cake", "per_100g": kcal}, 422},
+		"pieces per 100 g":         {map[string]any{"name": "Cake", "per_100g": kcal, "amount": 2, "unit": "pcs"}, 422},
+		"nobody is sure":           {map[string]any{"name": "Cake", "macros": kcal, "source": "label"}, 422},
+		"no part of a product":     {map[string]any{"product_id": tofu.ID, "amount": 5, "percent": 0}, 422},
+		"unknown product":          {map[string]any{"product_id": 99, "amount": 5}, 404},
+		"not a date":               {map[string]any{"name": "Cake", "date": "25.12."}, 422},
 	} {
 		body := map[string]any{"date": today, "person": "me", "meal": "lunch"}
 		for key, value := range tc.body {

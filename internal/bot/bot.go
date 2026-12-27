@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -42,7 +41,10 @@ I see our last 10 messages; say "read the last 30" if I need more.
 
 Out of ideas? "What can we cook in under 20 min with what we have?"
 
-Send me YouTube links, Instagram reels or videos, and they play on the kitchen screen.
+Send photos or a video and tell me what they are for: "We ate this for breakfast, 50/50", "I want to cook this", "What is that?".
+I also find the ones that you sent in the last half hour.
+
+Send me links of YouTube videos or Instagram reels, and they play on the kitchen screen.
 
 At the supermarket: send photos of the aisles in walking order, one by one or as an album, with the caption "/aisle REWE".
 Then "/list REWE" sorts the shopping list for that store.
@@ -69,8 +71,8 @@ type Bot struct {
 	feedback  *service.Feedback
 	now       func() time.Time
 
-	mu        sync.Mutex
-	purchases map[int64]purchase // of each chat
+	mu    sync.Mutex
+	chats map[int64]shared
 }
 
 // New returns a bot for the given Telegram user ids.
@@ -78,7 +80,7 @@ func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home
 	return &Bot{
 		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
 		memories: memories, stores: stores, groceries: groceries, operator: operator, videos: videos, feedback: feedback, now: now,
-		purchases: map[int64]purchase{},
+		chats: map[int64]shared{},
 	}
 }
 
@@ -163,7 +165,7 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 	var reply, noted string
 	var err error
 	if t.photos != nil {
-		reply, err = b.sortPhotos(ctx, t.photos.messages)
+		reply, err = b.sortFiles(ctx, t)
 	} else {
 		reply, err = b.handle(ctx, t)
 	}
@@ -193,21 +195,21 @@ func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	m := t.message
 	command, text := splitCommand(m.Text)
-	waiting := b.purchaseOf(m.Chat.ID).waiting
+	open := b.open(m.Chat.ID)
 	switch {
 	case t.feedback:
 		return b.storeFeedback(ctx, m)
 	case m.Video != nil || len(m.Photo) > 0:
-		return b.receive(ctx, m)
-	case command == "/fridge" && len(waiting) > 0:
-		return b.putAway(ctx, m.Chat.ID, b.takeWaiting(m.Chat.ID))
+		return b.store(ctx, m)
+	case command == "/fridge" && len(open) > 0:
+		return b.putAway(ctx, m.Chat.ID, open)
 	case command == "/fridge":
 		b.shopped(m.Chat.ID)
 		return "Send me photos of what you bought, and I put it into the fridge.", nil
-	case command == "/media" && len(waiting) > 0:
-		return b.addPictures(ctx, b.takeWaiting(m.Chat.ID))
+	case command == "/media":
+		return onlyLinks, nil
 	case command == "/cook" && text != "":
-		return b.cook(ctx, t, text)
+		return b.cook(ctx, t, text, nil)
 	case command == "/task" && text != "":
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
@@ -219,40 +221,48 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	case command != "" || text == "":
 		return help, nil
 	}
-	if link, rest := service.FindLink(text); link != "" {
-		drop, err := b.media.AddLink(ctx, link, rest, m.From.FirstName)
-		if err != nil {
-			return "", err
-		}
-		return drop.Title + " is on the Media tab.", nil
+	if link, _ := service.FindLink(text); link != "" {
+		return b.addLink(ctx, m, text)
 	}
 	history, err := b.operator.History(ctx, m.Chat.ID)
 	if err != nil {
 		return "", err
 	}
-	intent, err := b.assistant.Understand(ctx, text, history, len(waiting))
+	intent, err := b.assistant.Understand(ctx, text, history, len(open))
 	if err != nil {
 		return "", err
+	}
+	about := open
+	if !intent.AboutPhotos {
+		about = nil
 	}
 	switch intent.Kind {
 	case domain.IntentTask:
 		return b.addTask(ctx, intent.Text)
 	case domain.IntentRecipe:
-		return b.cook(ctx, t, intent.Text)
+		return b.cook(ctx, t, intent.Text, about)
 	case domain.IntentShopping:
-		return b.updateShopping(ctx, m.Chat.ID, cmp.Or(intent.Text, m.Text), b.takeWaiting(m.Chat.ID))
+		return b.updateShopping(ctx, m.Chat.ID, cmp.Or(intent.Text, m.Text), about)
 	case domain.IntentList:
 		return b.shoppingList(ctx)
 	case domain.IntentIdeas:
 		return b.ideas(ctx, intent)
 	case domain.IntentGroceries:
-		if len(waiting) > 0 {
-			return b.putAway(ctx, m.Chat.ID, b.takeWaiting(m.Chat.ID))
+		if len(open) > 0 {
+			return b.putAway(ctx, m.Chat.ID, open)
 		}
 	}
-	return b.operator.Reply(ctx, service.Request{
-		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Manual: help,
-	})
+	return b.ask(ctx, m, text, nil)
+}
+
+// addLink puts the video that a text links to on the Media tab.
+func (b *Bot) addLink(ctx context.Context, m telegram.Message, text string) (string, error) {
+	link, rest := service.FindLink(text)
+	drop, err := b.media.AddLink(ctx, link, rest, m.From.FirstName)
+	if err != nil {
+		return "", err
+	}
+	return drop.Title + " is on the Media tab.", nil
 }
 
 // person says who of the household has a Telegram id. ALLOWED_TELEGRAM_USER_IDS has them in the order of the app.
@@ -279,8 +289,8 @@ func (b *Bot) addTask(ctx context.Context, title string) (string, error) {
 	return "Added to the kitchen tasks: " + task.Title, nil
 }
 
-// cook writes a recipe for a wish, or for the video that the wish links to.
-func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
+// cook writes a recipe for a wish, from the video that the wish links to, or from what somebody has sent.
+func (b *Bot) cook(ctx context.Context, t *turn, wish string, files []*chatFile) (string, error) {
 	m := t.message
 	write := func() (domain.Recipe, error) { return b.assistant.CreateRecipe(ctx, wish, "telegram") }
 	if link, rest := service.FindLink(wish); link != "" { // Gemini cannot open links in a text
@@ -292,6 +302,12 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
 			return drop.Title + " is on the Media tab. Turn it into a recipe there when it has been downloaded.", nil
 		}
 		write = func() (domain.Recipe, error) { return b.videos.Write(ctx, drop.ID) }
+	} else if len(files) > 0 {
+		attached, err := b.download(ctx, files[max(0, len(files)-mostFiles):])
+		if err != nil {
+			return "", err
+		}
+		write = func() (domain.Recipe, error) { return b.videos.FromFiles(ctx, wish, attached) }
 	}
 	b.send(ctx, m.Chat.ID, "Writing the recipe, this can take a minute…")
 	t.done() // nobody has to wait for it
@@ -299,6 +315,7 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	b.settle(files)
 	missing, err := b.recipes.Missing(ctx, recipe)
 	if err != nil {
 		return "", err
@@ -306,47 +323,23 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string) (string, error) {
 	return describe(recipe, missing), nil
 }
 
-// receive saves a video, or a screenshot with the caption of a reel.
-func (b *Bot) receive(ctx context.Context, m telegram.Message) (string, error) {
-	var picture []byte
-	var video io.Reader
-	thumbnail := telegram.File{}
+// store keeps the photo of a memory or of an aisle. For these, the command says everything.
+func (b *Bot) store(ctx context.Context, m telegram.Message) (string, error) {
 	if m.Video != nil {
-		if m.Video.MIME != "" && m.Video.MIME != "video/mp4" {
-			return "", fmt.Errorf("%w: please send the video as MP4", domain.ErrInvalid)
-		}
-		file, err := b.telegram.Download(ctx, m.Video.File)
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = file.Close() }()
-		video = file
-		if m.Video.Thumbnail != nil {
-			thumbnail = *m.Video.Thumbnail
-		}
-	} else {
-		thumbnail = m.Photo[len(m.Photo)-1]
+		return "", fmt.Errorf("%w: this works only with photos, not with a video", domain.ErrInvalid)
 	}
-	if thumbnail.ID != "" {
-		var err error
-		if picture, err = b.picture(ctx, thumbnail); err != nil {
-			return "", err
-		}
-	}
-	if command, note := splitCommand(m.Caption); command == "/memory" && m.Video == nil {
-		if _, err := b.memories.AddPhoto(ctx, domain.Memory{Text: note}, picture); err != nil {
-			return "", err
-		}
-		return "I will remember that.", nil
-	}
-	if command, name := splitCommand(m.Caption); command == "/aisle" && m.Video == nil {
-		return b.addAisle(ctx, name, picture)
-	}
-	drop, err := b.media.AddFile(ctx, video, picture, m.Caption, m.From.FirstName)
+	picture, err := b.read(ctx, m.Photo[len(m.Photo)-1])
 	if err != nil {
 		return "", err
 	}
-	return drop.Title + " is on the Media tab.", nil
+	command, text := splitCommand(m.Caption)
+	if command == "/aisle" {
+		return b.addAisle(ctx, text, picture)
+	}
+	if _, err := b.memories.AddPhoto(ctx, domain.Memory{Text: text}, picture); err != nil {
+		return "", err
+	}
+	return "I will remember that.", nil
 }
 
 func (b *Bot) addAisle(ctx context.Context, name string, picture []byte) (string, error) {

@@ -80,7 +80,7 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "log-food", Method: http.MethodPost, Path: "/api/macros/diary", Tags: tags,
-		Summary: "Log a product, which also takes it out of the fridge, a part of a recipe, or anything else by hand. Returns the entry with its calories", DefaultStatus: http.StatusCreated,
+		Summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. Returns the entry with its calories", DefaultStatus: http.StatusCreated,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *logInput) (*entryOutput, error) {
 		entry, err := svc.Log(ctx, in.Body)
