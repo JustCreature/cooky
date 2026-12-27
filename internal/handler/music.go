@@ -48,20 +48,30 @@ type speakerInput struct {
 	}
 }
 
+type accountInput struct {
+	Body struct {
+		ID string `json:"id" minLength:"1" maxLength:"200"`
+	}
+}
+
+type forgetAccountInput struct {
+	ID string `path:"id" maxLength:"200"`
+}
+
 func registerMusic(api huma.API, svc *service.Music) {
 	tags := []string{"Music"}
 	refusals := []int{http.StatusConflict, http.StatusServiceUnavailable}
 
 	register(api, huma.Operation{
 		OperationID: "get-music", Method: http.MethodGet, Path: "/api/music", Tags: tags,
-		Summary: "What plays on Spotify",
+		Summary: "What plays on Spotify, and the accounts that have signed in",
 	}, func(context.Context, *struct{}) (*musicOutput, error) {
 		return &musicOutput{Body: svc.State()}, nil
 	})
 
 	register(api, huma.Operation{
 		OperationID: "connect-music", Method: http.MethodGet, Path: "/api/music/login", Tags: tags,
-		Summary: "Open the Spotify sign-in page", DefaultStatus: http.StatusFound, Errors: []int{http.StatusServiceUnavailable},
+		Summary: "Open the Spotify page where somebody signs in, also another person", DefaultStatus: http.StatusFound, Errors: []int{http.StatusServiceUnavailable},
 	}, func(context.Context, *struct{}) (*redirectOutput, error) {
 		address, err := svc.LoginURL()
 		return &redirectOutput{Status: http.StatusFound, Location: address}, err
@@ -83,10 +93,18 @@ func registerMusic(api huma.API, svc *service.Music) {
 	})
 
 	register(api, huma.Operation{
-		OperationID: "disconnect-music", Method: http.MethodDelete, Path: "/api/music/connection", Tags: tags,
-		Summary: "Forget the Spotify account",
-	}, func(context.Context, *struct{}) (*struct{}, error) {
-		return nil, svc.Disconnect()
+		OperationID: "choose-music-account", Method: http.MethodPut, Path: "/api/music/account", Tags: tags,
+		Summary: "Play with another Spotify account that has signed in here before. GET /api/music lists them", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, func(_ context.Context, in *accountInput) (*struct{}, error) {
+		return nil, svc.UseAccount(in.Body.ID)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "forget-music-account", Method: http.MethodDelete, Path: "/api/music/accounts/{id}", Tags: tags,
+		Summary: "Forget a Spotify account", Errors: []int{http.StatusNotFound},
+	}, func(_ context.Context, in *forgetAccountInput) (*struct{}, error) {
+		return nil, svc.ForgetAccount(in.ID)
 	})
 
 	register(api, huma.Operation{

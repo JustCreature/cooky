@@ -80,7 +80,7 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, partnerCalendar)
 	case r.URL.Path == "/api/token":
 		f.spotify.signIn(w, r)
-	case strings.HasPrefix(r.URL.Path, "/v1/me/player"):
+	case strings.HasPrefix(r.URL.Path, "/v1/me"):
 		f.spotify.player(w, r)
 	case r.URL.Path == "/oembed", strings.HasPrefix(r.URL.Path, "/vi/"):
 		f.youTube(w, r)

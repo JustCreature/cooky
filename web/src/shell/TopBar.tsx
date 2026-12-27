@@ -9,6 +9,7 @@ import { Button } from "../ui/controls";
 import { Icon, type IconName } from "../ui/Icon";
 import { showError } from "../ui/toast";
 import { VoiceControl } from "../voice/VoiceControl";
+import { AccountSheet, signIn } from "./AccountSheet";
 import { SpeakerSheet } from "./SpeakerSheet";
 
 type Command = "play" | "pause" | "next" | "previous";
@@ -19,27 +20,36 @@ export function TopBar() {
   const narrow = width < narrowWidth;
   const phone = width < phoneWidth;
   const live = useConnected();
-  const [choosing, setChoosing] = useState(false);
+  const [sheet, setSheet] = useState<"speakers" | "accounts">();
   const { data: music } = useData("music", () => unwrap(api.GET("/api/music")));
   const connected = music?.connected ?? false;
+  const accounts = music?.accounts ?? [];
+  const close = () => setSheet(undefined);
   const control = (command: Command) => () => {
     change("music", api.POST("/api/music/control/{command}", { params: { path: { command } } })).catch(showError);
   };
   return (
     <View role="banner" style={styles.bar}>
-      <View style={styles.art}>
+      <Pressable
+        role="button"
+        aria-label="Spotify accounts"
+        disabled={accounts.length === 0}
+        hitSlop={2}
+        onPress={() => setSheet("accounts")}
+        style={styles.art}
+      >
         {music?.artwork ? (
           <Image source={{ uri: music.artwork }} style={StyleSheet.absoluteFill} />
         ) : (
           <Icon name="media" color={color.muted} />
         )}
-      </View>
+      </Pressable>
       <View style={styles.track}>
         <Text numberOfLines={1} style={styles.title}>{music?.title ?? "Nothing playing"}</Text>
         <Text numberOfLines={1} style={styles.subtitle}>{music ? describe(music) : ""}</Text>
       </View>
       {music?.configured && !connected ? (
-        <Button label={phone ? "Connect" : "Connect Spotify"} name="Connect Spotify" onPress={() => window.location.assign("/api/music/login")} />
+        <Button label={phone ? "Connect" : "Connect Spotify"} name="Connect Spotify" onPress={() => (accounts.length > 0 ? setSheet("accounts") : signIn())} />
       ) : (
         <>
           {!phone && <Control icon="previous" label="Previous track" disabled={!connected} onPress={control("previous")} />}
@@ -51,7 +61,7 @@ export function TopBar() {
           />
           <Control icon="next" label="Next track" disabled={!connected} onPress={control("next")} />
           {!narrow && <Volume value={music?.speaker.volume ?? 0} disabled={!connected || !music?.speaker.has_volume} />}
-          {!phone && <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setChoosing(true)} />}
+          {!phone && <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setSheet("speakers")} />}
         </>
       )}
       <VoiceControl />
@@ -59,14 +69,18 @@ export function TopBar() {
         <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
         {!phone && <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>}
       </View>
-      {choosing && <SpeakerSheet onClose={() => setChoosing(false)} />}
+      {sheet === "speakers" && (
+        <SpeakerSheet account={accounts.find(({ active }) => active)?.name} onAccounts={() => setSheet("accounts")} onClose={close} />
+      )}
+      {sheet === "accounts" && <AccountSheet accounts={accounts} onClose={close} />}
     </View>
   );
 }
 
-function describe({ configured, connected, artist, speaker }: Schemas["Music"]): string {
+function describe({ configured, connected, artist, speaker, problem }: Schemas["Music"]): string {
   if (!configured) return "Spotify is not set up";
   if (!connected) return "Spotify is not connected";
+  if (problem) return problem;
   return [artist, speaker.name].filter(Boolean).join(" · ") || "Choose a speaker to start";
 }
 

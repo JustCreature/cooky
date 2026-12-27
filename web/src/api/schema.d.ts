@@ -646,11 +646,45 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What plays on Spotify */
+        /** What plays on Spotify, and the accounts that have signed in */
         get: operations["get-music"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Play with another Spotify account that has signed in here before. GET /api/music lists them */
+        put: operations["choose-music-account"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/music/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a Spotify account */
+        delete: operations["forget-music-account"];
         options?: never;
         head?: never;
         patch?: never;
@@ -671,23 +705,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/music/connection": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Forget the Spotify account */
-        delete: operations["disconnect-music"];
         options?: never;
         head?: never;
         patch?: never;
@@ -717,7 +734,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Open the Spotify sign-in page */
+        /** Open the Spotify page where somebody signs in, also another person */
         get: operations["connect-music"];
         put?: never;
         post?: never;
@@ -1102,6 +1119,9 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccountInputBody: {
+            id: string;
+        };
         ActiveOutputBody: {
             /**
              * Format: date-time
@@ -1443,6 +1463,8 @@ export interface components {
             text: string;
         };
         Music: {
+            /** @description Everyone who has signed in to Spotify here */
+            accounts: components["schemas"]["MusicAccount"][];
             artist?: string;
             /** Format: uri */
             artwork?: string;
@@ -1451,9 +1473,20 @@ export interface components {
             /** @description Someone signed in to Spotify */
             connected: boolean;
             playing: boolean;
+            /** @description Why Spotify refuses the account that is connected */
+            problem?: string;
             speaker: components["schemas"]["Speaker"];
             /** @description Missing when nothing is loaded */
             title?: string;
+        };
+        MusicAccount: {
+            /** @description This account plays now. At most one does */
+            active: boolean;
+            /** @description The person has to sign in again, which Spotify wants after six months */
+            expired: boolean;
+            id: string;
+            /** @example Alex */
+            name: string;
         };
         NewEntry: {
             /**
@@ -3932,6 +3965,111 @@ export interface operations {
             };
         };
     };
+    "choose-music-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "forget-music-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "finish-music-login": {
         parameters: {
             query?: {
@@ -3950,33 +4088,6 @@ export interface operations {
             302: {
                 headers: {
                     Location?: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "disconnect-music": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;

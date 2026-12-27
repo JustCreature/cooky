@@ -1,10 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
-test.afterEach(({ request }) => request.delete("/api/music/connection"));
+test.afterEach(async ({ request }) => {
+  const { accounts } = await (await request.get("/api/music")).json();
+  for (const { id } of accounts) await request.delete(`/api/music/accounts/${id}`);
+});
+
+/** Chooses an account on the page of Spotify. */
+const continueAs = (page: Page, name: string) => page.getByRole("link", { name: `Continue as ${name}` }).click();
 
 test("connects Spotify and controls the music", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Connect Spotify" }).click();
+  await continueAs(page, "Alex");
   const bar = page.getByRole("banner");
   await expect(bar).toContainText("Feeling Good");
   await expect(bar).toContainText("Nina Simone · Living Room TV");
@@ -22,10 +29,34 @@ test("connects Spotify and controls the music", async ({ page }) => {
   await bar.getByRole("button", { name: "Choose speaker" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "iPad" }).click();
   await expect(bar).toContainText("Nina Simone · iPad");
+});
 
+test("remembers the accounts of the household", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect Spotify" }).click();
+  await continueAs(page, "Alex");
+  const bar = page.getByRole("banner");
   await bar.getByRole("button", { name: "Choose speaker" }).click();
-  await page.getByRole("button", { name: "Disconnect Spotify" }).click();
-  await expect(page.getByRole("button", { name: "Connect Spotify" })).toBeVisible();
+  const speakers = page.getByRole("dialog", { name: "Play on" });
+  await expect(speakers).toContainText("Account: Alex");
+  await speakers.getByRole("button", { name: "Spotify accounts" }).click();
+  await page.getByRole("button", { name: "Add an account" }).click();
+  await continueAs(page, "Sam");
+
+  const sheet = page.getByRole("dialog", { name: "Spotify accounts" });
+  await bar.getByRole("button", { name: "Spotify accounts" }).click();
+  await expect(sheet.getByRole("button", { name: "Sam (connected)" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Alex", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await bar.getByRole("button", { name: "Spotify accounts" }).click();
+  await expect(sheet.getByRole("button", { name: "Alex (connected)" })).toBeVisible();
+
+  await sheet.getByRole("button", { name: "Forget Alex" }).click();
+  await expect(sheet.getByRole("button", { name: /Alex/ })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await bar.getByRole("button", { name: "Connect Spotify" }).click(); // Sam is still there, so nobody has to sign in
+  await sheet.getByRole("button", { name: "Sam", exact: true }).click();
+  await expect(bar).toContainText("Nina Simone");
 });
 
 test("explains a failed sign-in once", async ({ page }) => {

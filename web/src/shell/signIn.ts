@@ -11,7 +11,7 @@ export function reportFailedSignIn() {
   if (!problem) return;
   showToast(
     problem === "unknown"
-      ? "Spotify does not know this account for Kitchen Hub yet. Add its email at developer.spotify.com/dashboard under User Management, then connect again."
+      ? "Spotify does not know this account for Kitchen Hub yet. Add its email at developer.spotify.com/dashboard under User Management, then sign in again."
       : "The Spotify sign-in did not work. Please try again.",
   );
   address.searchParams.delete("music");
