@@ -40,6 +40,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Only links go to the Media tab. What else arrives in the chat, also photos and videos, is reasoned about: the assistant sees it with the text and
   the conversation (`Bot.sortFiles`, `Operator.Reply`). Never give the last branch a fixed destination: photos of a breakfast once became
   "Instagram reels". What the code cannot place, the assistant asks about.
+- Behind the picture of the day, the screen stays mounted (`visibility: hidden`), so nobody loses their place or what they typed.
+  What the picture must not cover belongs into `occupied` in `usePicture.ts`.
 - Target device is an iPad with 2 GB RAM: no animation libraries, no `backdrop-filter` blur, few DOM nodes.
 - Timers belong to the server (`ends_at` in UTC). The frontend only displays `ends_at - now`.
 

@@ -3,14 +3,17 @@ package service
 import (
 	"context"
 	"fmt"
+	"image"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/images"
 	"github.com/JustCreature/cooky/internal/photos"
 	"github.com/JustCreature/cooky/internal/weather"
 )
@@ -19,6 +22,11 @@ const (
 	weatherFresh = 15 * time.Minute
 	weatherStale = 3 * time.Hour
 	photoRetry   = 10 * time.Minute
+
+	// About a quarter of the pictures are black and white, murky or nearly white. Text on them is hard to read, and they are no joy.
+	photoTries = 6
+	minColour  = 0.07
+	maxLight   = 0.75
 )
 
 // Ambient provides the weather and the daily background photo. Both keep working
@@ -94,7 +102,7 @@ func (s *Ambient) Background(ctx context.Context) (domain.Image, error) {
 }
 
 func (s *Ambient) download(ctx context.Context, target string) error {
-	data, err := s.photos.Fetch(ctx, filepath.Base(target))
+	data, err := s.pick(ctx, strings.TrimSuffix(filepath.Base(target), ".webp"))
 	if err != nil {
 		return err
 	}
@@ -106,6 +114,34 @@ func (s *Ambient) download(ctx context.Context, target string) error {
 		return err
 	}
 	return os.Rename(target+".tmp", target)
+}
+
+// pick returns the first colourful picture for a day, or the most colourful one of several.
+func (s *Ambient) pick(ctx context.Context, day string) ([]byte, error) {
+	var best []byte
+	most := -1.0
+	for try := range photoTries {
+		data, err := s.photos.Fetch(ctx, fmt.Sprintf("%s-%d", day, try+1))
+		if err == nil {
+			var img image.Image
+			if img, err = images.Decode(data); err == nil {
+				colour, light := images.Tone(img)
+				if colour >= minColour && light <= maxLight {
+					return data, nil
+				}
+				if colour > most {
+					best, most = data, colour
+				}
+			}
+		}
+		if err != nil && best == nil {
+			return nil, err
+		}
+		if err != nil {
+			break // better a pale picture than none
+		}
+	}
+	return best, nil
 }
 
 func (s *Ambient) cached() ([]string, error) {

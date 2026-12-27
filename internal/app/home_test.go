@@ -1,6 +1,12 @@
 package app_test
 
 import (
+	"bytes"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -162,6 +168,44 @@ func TestWeatherIsCachedAndSurvivesOutages(t *testing.T) {
 	k.clock.Advance(3 * time.Hour)
 	if code, _ := k.send(t, http.MethodGet, "/api/home/weather", nil); code != 503 {
 		t.Errorf("four hour old data = %d, want 503", code)
+	}
+}
+
+// backdrop is a picture for a path. It is not WebP, but the app looks at the data and not at its name.
+func backdrop(path string, colourful bool) []byte {
+	sum := crc32.ChecksumIEEE([]byte(path))
+	tint := color.RGBA{R: 200, G: uint8(sum), B: 20, A: 255} //nolint:gosec // any part of the sum will do
+	if !colourful {
+		tint = color.RGBA{R: 230, G: 230, B: 230, A: 255}
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 8, 6))
+	draw.Draw(img, img.Bounds(), image.NewUniform(tint), image.Point{}, draw.Src)
+	var out bytes.Buffer
+	_ = png.Encode(&out, img) // a buffer takes everything
+	return out.Bytes()
+}
+
+func TestBackgroundIsColourful(t *testing.T) {
+	k := start(t)
+	tint := func() color.Color {
+		t.Helper()
+		status, data := k.send(t, http.MethodGet, "/api/home/background", nil)
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil || status != 200 {
+			t.Fatalf("status = %d, err = %v", status, err)
+		}
+		return img.At(0, 0)
+	}
+	gray := func(c color.Color) bool { r, g, b, _ := c.RGBA(); return r == g && g == b }
+
+	k.remote.pale.Store(3)
+	if gray(tint()) || k.remote.pictures.Load() != 4 {
+		t.Errorf("a gray picture after %d downloads, want the fourth one", k.remote.pictures.Load())
+	}
+	k.clock.Advance(24 * time.Hour)
+	k.remote.pale.Store(1000)
+	if !gray(tint()) || k.remote.pictures.Load() != 10 {
+		t.Errorf("%d downloads, want a gray picture after six of them", k.remote.pictures.Load()-4)
 	}
 }
 

@@ -6,7 +6,7 @@ import { CookingPill } from "./CookingPill";
 import { FeedbackButton } from "./FeedbackButton";
 import { open, type TabId, tabs } from "./tabs";
 
-export function BottomNav({ active }: { active: TabId }) {
+export function BottomNav({ active, onOpen }: { active: TabId; onOpen: () => void }) {
   const compact = useWindowDimensions().width < compactWidth;
   return (
     <View style={styles.bar}>
@@ -20,7 +20,10 @@ export function BottomNav({ active }: { active: TabId }) {
               role="tab"
               aria-label={label}
               aria-selected={selected}
-              onPress={() => open(id)}
+              onPress={() => {
+                onOpen(); // also when the tab is open already
+                open(id);
+              }}
               style={[styles.tab, selected && styles.selected]}
             >
               <Icon name={id} color={tint} />
