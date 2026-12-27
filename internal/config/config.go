@@ -48,6 +48,8 @@ type Config struct {
 	GeminiDecisionModels []string // choose from a fixed set of answers
 	GeminiSpeechModels   []string // write down recordings
 	GeminiLiveModels     []string // have conversations by voice
+	// GeminiListeningModels hear everything while the microphone is always on. They can stay silent, and have no small daily limit.
+	GeminiListeningModels []string
 
 	TelegramToken   string
 	TelegramUserIDs []int64 // the only people the bot talks to
@@ -79,21 +81,22 @@ func Load() (Config, error) {
 		// The last ones are too good for this. They only help when the small ones have no requests left.
 		GeminiFastModels: parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,"+
 			"gemini-3-flash-preview,gemini-3.6-flash,gemini-3.8-flash,gemini-4-hydrogen,gemini-helium,gemma-4-31b-it,gemma-4-26b-a4b-it")),
-		GeminiDecisionModels: parseList(env("GEMINI_DECISION_MODELS", "gemini-decision-2")),
-		GeminiSpeechModels:   parseList(env("GEMINI_SPEECH_MODELS", "gemini-transcribe-1,gemini-3.5-transcribe")),
-		GeminiLiveModels:     parseList(env("GEMINI_LIVE_MODELS", "gemini-live-1,gemini-4-live,gemini-3.8-live,gemini-3.1-flash-live-preview")),
-		FactsURL:             env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
-		YouTubeURL:           env("YOUTUBE_URL", "https://www.youtube.com"),
-		YTImageURL:           env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
-		YTDLP:                env("YT_DLP", "yt-dlp"),
-		SpotifyAccountsURL:   env("SPOTIFY_ACCOUNTS_URL", "https://accounts.spotify.com"),
-		SpotifyURL:           env("SPOTIFY_URL", "https://api.spotify.com"),
-		PublicURL:            env("PUBLIC_URL", "http://"+env("ADDR", defaultAddr)),
-		SpotifyClientID:      env("SPOTIFY_CLIENT_ID", ""),
-		CalendarURLs:         parseList(env("CALENDAR_URLS", "")),
-		TelegramURL:          env("TELEGRAM_URL", "https://api.telegram.org"),
-		TelegramToken:        env("TELEGRAM_BOT_TOKEN", ""),
-		TelegramUserIDs:      users,
+		GeminiDecisionModels:  parseList(env("GEMINI_DECISION_MODELS", "gemini-decision-2")),
+		GeminiSpeechModels:    parseList(env("GEMINI_SPEECH_MODELS", "gemini-transcribe-1,gemini-3.5-transcribe")),
+		GeminiListeningModels: parseList(env("GEMINI_LISTENING_MODELS", "gemini-4-live,gemini-3.8-live,gemini-live-1")),
+		GeminiLiveModels:      parseList(env("GEMINI_LIVE_MODELS", "gemini-live-1,gemini-4-live,gemini-3.8-live,gemini-3.1-flash-live-preview")),
+		FactsURL:              env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
+		YouTubeURL:            env("YOUTUBE_URL", "https://www.youtube.com"),
+		YTImageURL:            env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
+		YTDLP:                 env("YT_DLP", "yt-dlp"),
+		SpotifyAccountsURL:    env("SPOTIFY_ACCOUNTS_URL", "https://accounts.spotify.com"),
+		SpotifyURL:            env("SPOTIFY_URL", "https://api.spotify.com"),
+		PublicURL:             env("PUBLIC_URL", "http://"+env("ADDR", defaultAddr)),
+		SpotifyClientID:       env("SPOTIFY_CLIENT_ID", ""),
+		CalendarURLs:          parseList(env("CALENDAR_URLS", "")),
+		TelegramURL:           env("TELEGRAM_URL", "https://api.telegram.org"),
+		TelegramToken:         env("TELEGRAM_BOT_TOKEN", ""),
+		TelegramUserIDs:       users,
 	}, nil
 }
 

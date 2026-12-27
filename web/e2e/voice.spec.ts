@@ -1,199 +1,168 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 
-import { addRecipe, emptyKitchen } from "./kitchen";
 
-test.beforeEach(({ request }) => emptyKitchen(request));
-test.afterEach(({ request }) => emptyKitchen(request));
+interface Tested {
+  asked: number; // how often the browser has asked for the microphone
+  stream?: MediaStream;
+  talk: (on: boolean) => void;
+  played: { seconds: number; stopped: number };
+}
 
-// The server of these tests has no Gemini that can talk, so without a stand-in every conversation becomes a recording.
-test("records a question when Gemini cannot talk", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "Voice control" }).click();
-  await page.getByRole("button", { name: "Tap and talk" }).click();
-  await page.waitForTimeout(2000); // Chrome plays beeps into its pretend microphone, which starts slowly
-  await page.getByRole("button", { name: /tap when you are done/ }).click();
-  const answer = page.getByRole("status", { name: "Answer" });
-  await expect(answer).toContainText("“It is too salty”");
-  await expect(answer).toContainText("Add some water.");
-});
-
-test("obeys after the wake word only", async ({ page, request }) => {
-  // Speech recognition needs the internet, so the test says the sentences itself.
+/** A microphone in which somebody talks only when the test says so, and a count of everything that the page plays. */
+async function pretend(page: Page) {
   await page.addInitScript(() => {
-    class Recognition {
-      onresult?: (event: object) => void;
-      start() {
-        Object.assign(window, { hear: (transcript: string) => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal: true })] }) });
-      }
-      abort() {}
-    }
-    Object.assign(window, { SpeechRecognition: Recognition });
-  });
-  const hear = (sentence: string) => page.evaluate((text) => (window as unknown as { hear: (text: string) => void }).hear(text), sentence);
-  const id = await addRecipe(request, "Miso Ramen");
-  await request.post("/api/cooking/start", { data: { recipe_id: id } });
-
-  await page.goto(`/#cook/${id}`);
-  await page.getByRole("button", { name: "Voice control" }).click();
-  await page.getByLabel("Wake word").fill("Computer");
-  await page.getByLabel("Wake word").press("Enter");
-  await page.getByRole("button", { name: "Always listen" }).click();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  const step = page.getByRole("group", { name: "Step 1" });
-  const finished = step.getByRole("button", { name: "Restart this step" });
-  await hear("next step");
-  await page.waitForTimeout(300); // nothing may happen
-  await expect(finished).toHaveCount(0);
-  await hear("Computer, next step!");
-  await expect(finished).toBeVisible();
-});
-
-test("talks until somebody stops it", async ({ page }) => {
-  let server: WebSocketRoute | undefined;
-  let heard = 0;
-  let closed = false;
-  await page.routeWebSocket("**/api/voice/live", (ws) => {
-    server = ws;
-    ws.onMessage((sound) => {
-      heard += sound.length;
-    });
-    ws.onClose(() => {
-      closed = true;
-    });
-  });
-  const send = (type: string, text?: string) => server?.send(JSON.stringify({ type, text }));
-  // Everything that the page plays, in seconds, and how often it was cut off.
-  await page.addInitScript(() => {
-    const played = { seconds: 0, stopped: 0 };
-    Object.assign(window, { played });
+    const tested: Tested = { asked: 0, talk: () => undefined, played: { seconds: 0, stopped: 0 } };
+    Object.assign(window, { tested });
+    navigator.mediaDevices.getUserMedia = () => {
+      tested.asked++;
+      const context = new AudioContext();
+      const [voice, loud, microphone] = [context.createOscillator(), context.createGain(), context.createMediaStreamDestination()];
+      loud.gain.value = 0;
+      voice.connect(loud).connect(microphone);
+      voice.start();
+      tested.talk = (on) => {
+        void context.resume(); // after a reload, Chrome does not start it without a click
+        loud.gain.value = on ? 0.3 : 0;
+      };
+      tested.stream = microphone.stream;
+      return Promise.resolve(microphone.stream);
+    };
     const { start, stop } = AudioBufferSourceNode.prototype;
     AudioBufferSourceNode.prototype.start = function (...args) {
-      played.seconds += this.buffer?.duration ?? 0;
+      tested.played.seconds += this.buffer?.duration ?? 0;
       return start.apply(this, args);
     };
     AudioBufferSourceNode.prototype.stop = function (...args) {
-      played.stopped++;
+      tested.played.stopped++;
       return stop.apply(this, args);
     };
   });
-  const played = () => page.evaluate(() => (window as unknown as { played: { seconds: number; stopped: number } }).played);
+  const tested = <T,>(what: (tested: Tested) => T) => page.evaluate(`(${what.toString()})(window.tested)`) as Promise<T>;
+  return {
+    talk: (on: boolean) => (on ? tested((t) => t.talk(true)) : tested((t) => t.talk(false))),
+    asked: () => tested((t) => t.asked),
+    played: () => tested((t) => t.played),
+    microphone: () => tested((t) => t.stream?.getTracks()[0]?.readyState),
+  };
+}
 
+/** Our server, as far as conversations go. */
+async function answering(page: Page) {
+  const server = { calls: [] as string[], heard: 0, open: 0, send: (_type: string, _text?: string) => {}, play: (_seconds: number) => {} };
+  await page.routeWebSocket("**/api/voice/live*", (ws: WebSocketRoute) => {
+    server.calls.push(new URL(ws.url()).search);
+    server.open++;
+    server.heard = 0;
+    server.send = (type, text) => ws.send(JSON.stringify({ type, text }));
+    server.play = (seconds) => ws.send(Buffer.alloc(seconds * 48_000));
+    ws.onMessage((sound) => void (server.heard += sound.length / 32_000)); // seconds
+    ws.onClose(() => void server.open--);
+  });
+  return server;
+}
+
+test("the assistant talks and listens on all tabs until somebody turns it off", async ({ page }) => {
+  const { talk, asked, played, microphone } = await pretend(page);
+  const server = await answering(page);
   await page.goto("/");
-  await page.getByRole("button", { name: "Voice control" }).click();
-  await page.getByRole("button", { name: "Tap and talk" }).click();
+  const assistant = page.getByRole("switch", { name: "Assistant" });
   const conversation = page.getByRole("status", { name: "Conversation" });
-  await expect.poll(() => heard).toBeGreaterThan(16_000); // half a second of 16 bit sound at 16 kHz
-  send("ready");
+  await expect(assistant).toHaveText(/Tap to talk/);
+  await assistant.click();
+  await expect(conversation).toHaveText(/Connecting…/);
+  await expect.poll(() => server.heard).toBeGreaterThan(0.5); // also the silence
+  server.send("ready");
   await expect(conversation).toHaveText(/I am listening…/);
-  send("heard", "How long ");
-  send("heard", "is left?");
+
+  await page.getByRole("tab", { name: "Fridge" }).click(); // the app works as usual
+  await expect(page.getByRole("heading", { name: "Virtual Fridge" })).toBeVisible();
+  server.send("heard", "How long ");
+  server.send("heard", "is left?");
   await expect(conversation).toHaveText(/“How long is left\?”…/);
-  send("said", "Five minutes.");
-  server?.send(Buffer.alloc(3 * 48_000)); // three seconds
+  server.send("said", "Five minutes.");
+  server.play(3);
   await expect(conversation).toHaveText(/“How long is left\?”Five minutes\./);
   await expect.poll(played).toEqual({ seconds: 3, stopped: 0 });
-  send("interrupted"); // because somebody talks
+  server.send("interrupted"); // because somebody talks
   await expect.poll(played).toEqual({ seconds: 3, stopped: 1 });
-  send("heard", "And now?");
-  await expect(conversation).toHaveText(/“And now\?”…/);
+  server.send("heard", "And now?");
+  server.send("said", "Four.");
+  server.play(1);
+  server.send("end");
+  await page.waitForTimeout(400);
+  await expect(conversation).toHaveText(/“And now\?”Four\./); // until everything was played
+  await expect(conversation).toHaveCount(0);
+  await expect(assistant).toHaveText(/Listening/);
+  expect(server.open).toBe(0); // and nothing leaves the kitchen
 
+  // Somebody talks: the server gets the sentence from its beginning, and the screen only shows what was meant for the kitchen.
+  await page.waitForTimeout(500);
+  expect(server.calls).toEqual([""]);
+  await talk(true);
+  await expect.poll(() => server.calls).toEqual(["", "?always=true"]);
+  await expect.poll(() => server.heard).toBeGreaterThan(1);
+  server.send("ready");
+  await expect(assistant).toHaveText(/Listening/);
+  await expect(conversation).toHaveCount(0);
+  server.send("heard", "We need milk");
+  server.send("said", "It is on the list.");
+  await expect(conversation).toHaveText(/“We need milk”It is on the list\./);
   await page.getByRole("button", { name: "Hang up" }).click();
   await expect(conversation).toHaveCount(0);
-  await expect.poll(() => closed).toBe(true);
-  await expect(page.getByRole("button", { name: "Tap and talk" })).toBeVisible();
-});
+  await talk(false);
 
-test("the wake word starts a conversation, which ends by itself", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("wake-word-on", "yes");
-    class Recognition {
-      onresult?: (event: object) => void;
-      start() {
-        Object.assign(window, { hear: (transcript: string) => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal: true })] }) });
-      }
-      abort() {
-        Object.assign(window, { hear: undefined });
-      }
-    }
-    Object.assign(window, { SpeechRecognition: Recognition });
-  });
-  const listens = () => page.evaluate(() => (window as unknown as { hear?: unknown }).hear !== undefined);
-  let said: string | null = null;
-  let server: WebSocketRoute | undefined;
-  await page.routeWebSocket("**/api/voice/live*", (ws) => {
-    server = ws;
-    said = new URL(ws.url()).searchParams.get("text");
-    ws.send(JSON.stringify({ type: "heard", text: said }));
-    ws.send(JSON.stringify({ type: "ready" }));
-    ws.send(JSON.stringify({ type: "said", text: "Tschüss!" }));
-    ws.send(Buffer.alloc(2 * 48_000));
-  });
-  await page.goto("/");
-  await expect.poll(listens).toBe(true);
-  await page.evaluate(() => (window as unknown as { hear: (text: string) => void }).hear("Hey kitchen, what is on today?"));
-  const conversation = page.getByRole("status", { name: "Conversation" });
-  await expect(conversation).toHaveText(/“what is on today”Tschüss!/);
-  expect(said).toBe("what is on today");
-  expect(await listens()).toBe(false); // the microphone belongs to the conversation
-  server?.send(JSON.stringify({ type: "end" }));
-  await page.waitForTimeout(500);
-  await expect(conversation).toBeVisible(); // until everything was played
-  await expect(conversation).toHaveCount(0);
-  await expect.poll(listens).toBe(true);
-});
-
-test("the wake word alone opens a recording when Gemini cannot talk", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("wake-word-on", "yes");
-    class Recognition {
-      onresult?: (event: object) => void;
-      start() {
-        Object.assign(window, { hear: (transcript: string) => this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal: true })] }) });
-      }
-      abort() {}
-    }
-    Object.assign(window, { SpeechRecognition: Recognition });
-  });
-  await page.goto("/");
-  await page.waitForFunction(() => "hear" in window);
-  await page.evaluate(() => (window as unknown as { hear: (text: string) => void }).hear("Hey kitchen"));
-  await page.waitForTimeout(2000); // Chrome plays beeps into its pretend microphone, which starts slowly
-  await page.getByRole("button", { name: /tap when you are done/ }).click();
-  await expect(page.getByRole("status", { name: "Answer" })).toContainText("Add some water.");
-});
-
-test("does not listen for the wake word during tap to talk", async ({ page }) => {
-  await page.addInitScript(() => {
-    const log: string[] = [];
-    class Recognition {
-      start() {
-        log.push("listen");
-      }
-      abort() {
-        if (log.at(-1) === "listen") log.push("stop");
-      }
-    }
-    Object.assign(window, { SpeechRecognition: Recognition, log });
-    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = (wanted) => {
-      log.push("record");
-      return open(wanted);
-    };
-  });
-  const log = () => page.evaluate(() => (window as unknown as { log: string[] }).log.join(" "));
-  await page.goto("/");
-  await page.getByRole("button", { name: "Voice control" }).click();
-  await page.getByRole("button", { name: "Always listen" }).click();
-  await expect.poll(log).toBe("listen");
+  // Feedback uses the same microphone, and the assistant does not listen to it.
+  const calls = server.calls.length;
+  await expect.poll(() => server.open).toBe(0);
+  await page.getByRole("button", { name: "Feedback" }).click();
   await page.getByRole("button", { name: "Tap and talk" }).click();
-  await page.waitForTimeout(2000); // Chrome plays beeps into its pretend microphone, which starts slowly
-  expect(await log()).toBe("listen stop record record"); // first for a conversation
-  await page.getByRole("button", { name: /tap when you are done/ }).click();
-  await expect(page.getByRole("status", { name: "Answer" })).toContainText("Add some water.");
-  await expect.poll(log, { timeout: 10_000 }).toBe("listen stop record record listen"); // after the answer was spoken
+  await expect(page.getByRole("button", { name: /tap when you are done/ })).toBeVisible();
+  await talk(true);
+  await page.waitForTimeout(800);
+  expect(server.calls).toHaveLength(calls);
+  await talk(false);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  expect(await asked()).toBe(1);
+  expect(await microphone()).toBe("live");
+
+  await assistant.click();
+  await expect(assistant).toHaveText(/Tap to talk/);
+  expect(await microphone()).toBe("ended");
 });
 
-test("turns off a microphone that is allowed after the dialog was closed", async ({ page }) => {
+test("the assistant is still on after a reload", async ({ page }) => {
+  const { talk } = await pretend(page);
+  const server = await answering(page);
+  await page.goto("/");
+  const assistant = page.getByRole("switch", { name: "Assistant" });
+  await assistant.click();
+  await expect.poll(() => server.calls).toHaveLength(1);
+  await page.reload();
+  await expect(assistant).toBeChecked();
+  await expect(assistant).toHaveText(/Tap to continue|Listening/); // it depends on the browser whether it needs a tap
+  await page.getByRole("tab", { name: "Cook" }).click();
+  await expect(assistant).toHaveText(/Listening/);
+  await talk(true);
+  await expect.poll(() => server.calls).toEqual(["", "?always=true"]);
+  await assistant.click();
+  await page.reload();
+  await expect(assistant).not.toBeChecked();
+});
+
+// The server of these tests has no Gemini that can talk.
+test("records a question when Gemini cannot talk", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("switch", { name: "Assistant" }).click();
+  const conversation = page.getByRole("status", { name: "Conversation" });
+  await expect(conversation).toHaveText(/understands recordings/);
+  await page.waitForTimeout(2000); // Chrome plays beeps into its pretend microphone, which starts slowly
+  await page.getByRole("button", { name: /tap when you are done/ }).click();
+  await expect(conversation).toHaveText(/“It is too salty”.*Add some water\./);
+  await page.getByRole("button", { name: "Hang up" }).click();
+  await expect(conversation).toHaveCount(0);
+});
+
+test("turns off a microphone that is allowed too late", async ({ page }) => {
   await page.addInitScript(() => {
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (wanted) => {
@@ -204,11 +173,23 @@ test("turns off a microphone that is allowed after the dialog was closed", async
   });
   const microphone = () => page.evaluate(() => (window as unknown as { stream?: MediaStream }).stream?.getTracks()[0]?.readyState);
   await page.goto("/");
-  await page.getByRole("button", { name: "Voice control" }).click();
-  await page.getByRole("button", { name: "Tap and talk" }).click();
-  await expect(page.getByRole("status", { name: "Conversation" })).toHaveText(/Connecting…/);
+  const assistant = page.getByRole("switch", { name: "Assistant" });
+  await assistant.click();
   await expect.poll(microphone).toBe("live");
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await assistant.click(); // still waiting for the microphone
+  await expect(assistant).not.toBeChecked();
   await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
   await expect.poll(microphone).toBe("ended");
+});
+
+// On the Home Screen of an iPad, another address stops the microphone.
+test("an app on the Home Screen keeps its address", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+  await page.goto("/");
+  const address = page.url();
+  await page.getByRole("tab", { name: "Fridge" }).click();
+  await expect(page.getByRole("heading", { name: "Virtual Fridge" })).toBeVisible();
+  expect(page.url()).toBe(address);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Virtual Fridge" })).toBeVisible();
 });

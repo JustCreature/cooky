@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 import { encodeWav } from "./wav";
 
 // Web only: a native build needs the audio modules of Expo here.
@@ -7,16 +5,14 @@ import { encodeWav } from "./wav";
 const rate = 16_000; // enough for speech, and small
 
 let holds = 0;
-let stopListening: (() => void) | undefined; // of the wake word
-const holdListeners = new Set<() => void>();
+const holdListeners = new Set<(held: boolean) => void>();
 const changeHolds = (by: number) => {
   holds += by;
-  for (const listener of holdListeners) listener();
+  for (const listener of holdListeners) listener(holds > 0);
 };
 
-/** Keeps the microphone for one dialog until the returned function is called. Listening for the wake word pauses meanwhile. */
+/** Keeps the microphone for one recording until the returned function is called. The assistant hears nothing meanwhile. */
 export function holdMicrophone(): () => void {
-  stopListening?.(); // now, not with the next render: the recording starts immediately
   changeHolds(1);
   let held = true;
   return () => {
@@ -25,33 +21,50 @@ export function holdMicrophone(): () => void {
   };
 }
 
-const subscribe = (listener: () => void) => {
-  holdListeners.add(listener);
-  return () => void holdListeners.delete(listener);
-};
-
-export const useMicrophoneHeld = () => useSyncExternalStore(subscribe, () => holds > 0);
+export const onMicrophoneHeld = (listener: (held: boolean) => void) => void holdListeners.add(listener);
 
 let context: AudioContext | undefined;
 
 /** Conversations go through one context: Safari allows only a few, and plays nothing before a tap has started it. */
 export function soundContext(): AudioContext {
   context ??= new AudioContext();
-  void context.resume();
   return context;
 }
 
-const permission = (audio: MediaTrackConstraints | true) =>
-  navigator.mediaDevices.getUserMedia({ audio }).catch(() => {
-    throw new Error("The microphone is not available. Allow it in the settings of the browser.");
-  });
+let shared: Promise<MediaStream> | undefined;
+let users = 0;
 
-/** Reports everything that the microphone hears until the returned function is called. It does not hear what the app itself says. */
-export async function openMicrophone(sound: AudioContext, onSound: (samples: Float32Array) => void): Promise<() => void> {
-  const stream = await permission({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+/**
+ * Everything uses the same microphone. iPadOS asks for permission again a minute after nobody uses it any more, so while the assistant is
+ * on, nothing else has to ask.
+ */
+async function openStream(): Promise<{ stream: MediaStream; close: () => void }> {
+  users++;
   const close = () => {
-    for (const track of stream.getTracks()) track.stop(); // turns off the red light
+    if (--users > 0) return;
+    void shared?.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined); // turns off the red light
+    shared = undefined;
   };
+  try {
+    shared ??= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const stream = await shared;
+    if (stream.active) return { stream, close };
+    shared = undefined; // iPadOS has taken it away, for example for a call
+    users--;
+    return openStream();
+  } catch {
+    shared = undefined;
+    users--;
+    throw new Error("The microphone is not available. Allow it in the settings of the browser.");
+  }
+}
+
+/**
+ * Reports everything that the microphone hears until the returned function is called. It does not hear what the app itself says. The
+ * system can take it away, and then it has to be opened again.
+ */
+export async function openMicrophone(sound: AudioContext, onSound: (samples: Float32Array) => void, onLost: () => void): Promise<() => void> {
+  const { stream, close } = await openStream();
   try {
     await sound.audioWorklet.addModule("/microphone.js"); // the browser loads it only once
   } catch (error) {
@@ -62,7 +75,10 @@ export async function openMicrophone(sound: AudioContext, onSound: (samples: Flo
   const listener = new AudioWorkletNode(sound, "microphone");
   listener.port.onmessage = ({ data }: MessageEvent<Float32Array>) => onSound(data);
   source.connect(listener).connect(sound.destination); // it plays nothing, but Safari only runs what leads to the speaker
+  const track = stream.getAudioTracks()[0];
+  track?.addEventListener("ended", onLost);
   return () => {
+    track?.removeEventListener("ended", onLost);
     listener.port.onmessage = null;
     source.disconnect();
     listener.disconnect();
@@ -72,7 +88,7 @@ export async function openMicrophone(sound: AudioContext, onSound: (samples: Flo
 
 /** Records until the returned function is called, which gives a base64 encoded WAV file. */
 export async function record(): Promise<() => Promise<string>> {
-  const stream = await permission(true);
+  const { stream, close } = await openStream();
   const recorder = new MediaRecorder(stream);
   const parts: Blob[] = [];
   recorder.ondataavailable = ({ data }) => parts.push(data);
@@ -81,7 +97,7 @@ export async function record(): Promise<() => Promise<string>> {
   return async () => {
     if (recorder.state !== "inactive") recorder.stop();
     await stopped;
-    for (const track of stream.getTracks()) track.stop(); // turns off the red light
+    close();
     return toWav(new Blob(parts));
   };
 }
@@ -108,75 +124,11 @@ async function toWav(recording: Blob): Promise<string> {
   }
 }
 
-interface Recognition {
-  lang: string;
-  continuous: boolean;
-  onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  abort: () => void;
-}
-
-const recognitionType = () => {
-  const names = window as unknown as Record<string, (new () => Recognition) | undefined>;
-  return names["SpeechRecognition"] ?? names["webkitSpeechRecognition"];
-};
-
-export const canListen = () => recognitionType() !== undefined;
-
-/** Listens all the time and reports every sentence. The browser ends this now and then, so it starts again. */
-export function listen(onSentence: (text: string) => void, onRefused: () => void): () => void {
-  const Type = recognitionType();
-  if (!Type) {
-    onRefused();
-    return () => undefined;
-  }
-  const recognition = new Type();
-  let active = true;
-  let timer: number | undefined;
-  recognition.lang = navigator.language;
-  recognition.continuous = true;
-  recognition.onresult = ({ resultIndex, results }) => {
-    for (let i = resultIndex; i < results.length; i++) {
-      const result = results[i];
-      if (result?.isFinal && result[0]) onSentence(result[0].transcript);
-    }
-  };
-  recognition.onerror = ({ error }) => {
-    if (!active || !["not-allowed", "service-not-allowed", "audio-capture"].includes(error)) return; // silence is an error, too
-    active = false;
-    onRefused();
-  };
-  const start = () => {
-    try {
-      recognition.start();
-    } catch {
-      startLater(); // the browser has not finished the last round yet
-    }
-  };
-  const startLater = () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(start, 500);
-  };
-  recognition.onend = () => {
-    if (active) startLater();
-  };
-  start();
-  const stop = () => {
-    active = false;
-    window.clearTimeout(timer);
-    recognition.abort();
-  };
-  stopListening = stop;
-  return stop;
-}
-
 /** Safari only speaks after a tap made it speak. Answers come seconds later, so the first tap on the page says nothing aloud. */
 export function unlockSpeech(): () => void {
   const unlock = () => {
     window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
-    void soundContext().suspend(); // from now on, it can start without a tap
+    void soundContext().resume(); // from now on, it can start without a tap
   };
   const options = { capture: true, once: true };
   window.addEventListener("click", unlock, options);

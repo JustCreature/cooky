@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { listen, speak } from "./microphone";
+import { speak } from "./microphone";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -9,36 +9,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-
-test("keeps listening when the browser is not ready to start again", () => {
-  const start = vi.fn();
-  const abort = vi.fn();
-  let recognition: { onend?: () => void } = {};
-  vi.stubGlobal(
-    "SpeechRecognition",
-    class {
-      start = start;
-      abort = abort;
-      onend?: () => void;
-      constructor() {
-        recognition = this;
-      }
-    },
-  );
-  const stop = listen(vi.fn(), vi.fn());
-  start.mockImplementationOnce(() => {
-    throw new Error("InvalidStateError");
-  });
-  recognition.onend?.();
-  vi.advanceTimersByTime(500);
-  expect(start).toHaveBeenCalledTimes(2); // this one failed
-  vi.advanceTimersByTime(500);
-  expect(start).toHaveBeenCalledTimes(3);
-  stop();
-  recognition.onend?.();
-  vi.advanceTimersByTime(5000);
-  expect(start).toHaveBeenCalledTimes(3);
 });
 
 test("replaces what is being read, but not in the same moment", async () => {

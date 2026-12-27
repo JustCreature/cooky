@@ -36,6 +36,9 @@ for (const width of [390, 640, 1024, 1440]) {
     const nav = page.getByRole("tablist");
     await expect(nav).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("banner").getByRole("status")).toBeInViewport({ ratio: 1 });
+    const assistant = page.getByRole("switch", { name: "Assistant" });
+    await expect(assistant).toBeInViewport({ ratio: 1 });
+    expect((await assistant.boundingBox())?.width).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

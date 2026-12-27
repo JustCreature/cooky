@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -77,14 +78,20 @@ type Voice struct {
 	home      *Home
 	operator  *Operator
 	live      *gemini.Client
+	listening *gemini.Client
+	judge     *gemini.Judge
 	stopping  <-chan struct{}
+	now       func() time.Time
 
+	mu       sync.Mutex
+	last     exchange
 	lastRead atomic.Int64 // timer of the step that was read aloud last
 }
 
-// NewVoice returns a Voice service. The live client has conversations, which end when the stopping channel closes.
-func NewVoice(assistant *Assistant, cooking *Cooking, home *Home, operator *Operator, live *gemini.Client, stopping <-chan struct{}) *Voice {
-	return &Voice{assistant: assistant, cooking: cooking, home: home, operator: operator, live: live, stopping: stopping}
+// NewVoice returns a Voice service. The live client has the conversations that somebody has asked for, and the listening one those of a microphone
+// that is always on: its models must be able to stay silent, and the judge says whether the kitchen was meant. All of them end when the stopping channel closes.
+func NewVoice(assistant *Assistant, cooking *Cooking, home *Home, operator *Operator, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
+	return &Voice{assistant: assistant, cooking: cooking, home: home, operator: operator, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
 }
 
 // Say acts on a sentence, or on a WAV recording of one.

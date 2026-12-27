@@ -16,9 +16,23 @@ export interface Route {
   id?: number;
 }
 
-/** Opens a tab. The place lives in the URL hash, so it survives iPadOS reloading a suspended page. */
+// On the Home Screen of an iPad, the microphone stops and needs a new permission when the address changes, also after the "#".
+// See https://bugs.webkit.org/show_bug.cgi?id=215884. There, the place is only stored.
+const placeKey = "place";
+const installed = () => "standalone" in navigator && navigator.standalone === true;
+
+/** Where the app is, such as "#cook/12". It survives iPadOS reloading a suspended page. */
+export const place = () => (installed() && sessionStorage.getItem(placeKey)) || window.location.hash;
+
+/** Opens a tab. */
 export function open(tab: TabId, id?: number) {
-  window.location.hash = id === undefined ? tab : `${tab}/${id}`;
+  const next = id === undefined ? tab : `${tab}/${id}`;
+  if (!installed()) {
+    window.location.hash = next;
+    return;
+  }
+  sessionStorage.setItem(placeKey, `#${next}`);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
 export function parseRoute(hash: string): Route {
@@ -34,5 +48,5 @@ function subscribe(listener: () => void) {
 }
 
 export function useRoute(): Route {
-  return parseRoute(useSyncExternalStore(subscribe, () => window.location.hash));
+  return parseRoute(useSyncExternalStore(subscribe, place));
 }

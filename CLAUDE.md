@@ -33,7 +33,9 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its models (the best first), how much they think, and
   how long somebody waits before the next one is asked as well. Questions with a fixed set of answers go to the `Judge`.
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
-  The wake word stays in the browser. Gemini hears only what is said in a conversation.
+  The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
+- With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
+  of an answer passes. What was private is never shown.
 - Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
@@ -67,6 +69,8 @@ Remote is `git@github.com:JustCreature/cooky.git` with the plain `github.com` SS
 Mistakes and surprises worth not repeating. One line each, newest first, 20 at most:
 merge or delete stale ones, and move anything longer to `development-approach.md`.
 
+- iPadOS keeps the permission for the microphone only while it is in use, and in an app on the Home Screen a new address, also after the "#", stops it. So there
+  is one microphone for everything, and such an app keeps its address (`tabs.ts`). `SpeechRecognition` does not exist there.
 - The Live API notices the end of a sentence only by the silence after it, so the microphone has to send that, too. And a model that has said goodbye is
   still speaking: hang up when its sound is over.
 - Never ask Gemini for JSON inside a text field: small models escape it wrongly, and "Döner" became "Dbner". Give the schema a real object.
@@ -79,7 +83,6 @@ merge or delete stale ones, and move anything longer to `development-approach.md
   knows to be busy is free again after a reload, and a failure in the background is seen by nobody.
 - `repo.Open` migrates. A command that runs next to the app, like `cooky backup`, needs `repo.OpenExisting`, or it changes the live database.
 - Try a flag before trusting it: without a network, `rclone` gives up after a second, whatever `--retries` says.
-- Homebrew has nothing ready-made for Intel Macs, so installs can take hours. Look for an official download first.
 - `git rebase --onto <new base> <old base> <branch>`: with the branch's own tip as old base, its commits vanish without an error.
   Count the commits after every step.
 - Malformed input must never silently become 0. Read form numbers with `readAmount` or `parseWhole`, which report the field.
@@ -87,10 +90,11 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - systemd: `EnvironmentFile=` wins over `Environment=`, whatever the order. Fixed values go into `ExecStart=/usr/bin/env NAME=…`.
 - `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`.
 - A test that fails now and then: repeat it with logging (`--repeat-each`, `-count`) before blaming the load or touching the timeout. Once it
-  was a real bug, and twice a test that only guessed when something had happened.
+  was a real bug, and three times a test that only guessed when something had happened, or started a background job twice (`runJobs` returns its stop).
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that
   something does.
 - The best Gemini models are often overloaded: a one-line question took 30 to 55 s. A free key has 20 requests a day for each of them, so ask
   for everything at once. What a model does not support (a thinking level, a video mode) is a 400, and never the same for two models.
+  When today's requests are used up, a weaker model answers without an error: look into the log, and postpone trials to the next day (9:00).
 - The local shell is zsh with an `rtk` hook that can alter `grep`/`ls` output. In scripts write `${var}:x`, not
   `$var:x`, and use `/usr/bin/grep` or `awk` when the exact output matters.

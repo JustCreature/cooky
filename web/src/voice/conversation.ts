@@ -1,10 +1,8 @@
 import type { Schemas } from "../api/client";
-import { openMicrophone, soundContext } from "./microphone";
-import { Downsampler } from "./pcm";
+import { soundContext } from "./microphone";
 
 export type VoiceEvent = Schemas["VoiceEvent"];
 
-const heardRate = 16_000;
 const spokenRate = 24_000;
 const patience = 8000; // milliseconds until the connection has to be there
 
@@ -44,80 +42,64 @@ class Speaker {
   left = () => Math.max(0, this.end - this.context.currentTime) * 1000;
 }
 
+export interface Conversation {
+  /** Sound from the microphone, 16 bit at 16 kHz. It must also get the silence. */
+  hear: (sound: Int16Array<ArrayBuffer>) => void;
+  hangUp: () => void;
+}
+
 /**
- * Talks with Gemini until nobody says anything. The microphone is on all the time, so people can interrupt the answer. The last event is
- * "end", "answered" or "unavailable", or there is an error. The returned function hangs up, and nothing happens after that.
+ * Talks with Gemini until nobody says anything. People can interrupt the answer. With always, nobody has asked for the conversation, and
+ * Gemini only reacts when it is meant. The last event is "end" or "unavailable". After hanging up, nothing happens any more.
  */
-export function converse(first: string, onEvent: (event: VoiceEvent) => void, onError: (error: unknown) => void): () => void {
-  const context = soundContext();
-  const speaker = new Speaker(context);
-  const sampler = new Downsampler(context.sampleRate, heardRate);
-  let early: ArrayBuffer[] = []; // what people said before the connection was there
-  let socket: WebSocket | undefined;
-  let closeMicrophone: (() => void) | undefined;
-  let timer: number | undefined;
+export function converse(always: boolean, onEvent: (event: VoiceEvent) => void): Conversation {
+  const speaker = new Speaker(soundContext());
+  let early: Int16Array<ArrayBuffer>[] = []; // what people said before the connection was there
   let over = false;
+  const address = new URL("/api/voice/live", window.location.href.replace(/^http/, "ws"));
+  if (always) address.searchParams.set("always", "true");
+  const socket = new WebSocket(address);
+  socket.binaryType = "arraybuffer";
 
   const hangUp = () => {
     over = true;
     window.clearTimeout(timer);
-    closeMicrophone?.();
-    socket?.close();
-    void context.suspend(); // an idle one still costs power
+    speaker.silence();
+    socket.close();
   };
   const finish = (event: VoiceEvent) => {
     if (over) return;
-    closeMicrophone?.();
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       hangUp();
       onEvent(event);
     }, speaker.left());
   };
-  const hear = (samples: Float32Array) => {
-    const sound = sampler.feed(samples).buffer;
-    if (socket?.readyState === WebSocket.OPEN) socket.send(sound);
-    else early.push(sound);
+  let timer = window.setTimeout(() => finish({ type: "unavailable" }), patience);
+  let last: VoiceEvent = { type: "unavailable" };
+  socket.onopen = () => {
+    for (const sound of early) socket.send(sound);
+    early = [];
   };
-  const connect = () => {
-    const address = new URL("/api/voice/live", window.location.href.replace(/^http/, "ws"));
-    if (first !== "") address.searchParams.set("text", first);
-    socket = new WebSocket(address);
-    socket.binaryType = "arraybuffer";
-    socket.onopen = () => {
-      for (const sound of early) socket?.send(sound);
-      early = [];
-    };
-    timer = window.setTimeout(() => finish({ type: "unavailable" }), patience);
-    let last: VoiceEvent = { type: "unavailable" };
-    socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
-      if (over) return;
-      if (typeof data !== "string") return speaker.play(data);
-      last = JSON.parse(data) as VoiceEvent;
-      if (last.type === "interrupted") speaker.silence();
-      if (["end", "answered", "unavailable"].includes(last.type)) return finish(last);
-      window.clearTimeout(timer);
-      onEvent(last);
-    };
-    // Without a last event, the connection has broken: before the conversation, somebody can still record a sentence.
-    socket.onclose = () => {
-      if (!["end", "answered"].includes(last.type)) finish({ type: last.type === "unavailable" ? "unavailable" : "end" });
-    };
+  socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
+    if (over) return;
+    if (typeof data !== "string") return speaker.play(data);
+    last = JSON.parse(data) as VoiceEvent;
+    if (last.type === "interrupted") speaker.silence();
+    if (["end", "unavailable"].includes(last.type)) return finish(last);
+    window.clearTimeout(timer);
+    onEvent(last);
   };
-  openMicrophone(context, hear)
-    .then((close) => {
-      closeMicrophone = close;
-      if (over) return close(); // somebody hung up while the browser asked for permission
-      connect();
-    })
-    .catch((error: unknown) => {
-      if (over) return;
-      hangUp();
-      onError(error);
-    });
-  return () => {
-    speaker.silence();
-    hangUp();
+  // Without a last event, the connection has broken: before the conversation, somebody can still record a sentence.
+  socket.onclose = () => {
+    if (last.type !== "end") finish({ type: last.type === "unavailable" ? "unavailable" : "end" });
+  };
+  return {
+    hear: (sound) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(sound);
+      else if (socket.readyState === WebSocket.CONNECTING) early.push(sound);
+    },
+    hangUp,
   };
 }
 
@@ -125,7 +107,7 @@ export interface Dialogue {
   ready: boolean;
   heard: string;
   said: string;
-  /** The answer is complete, so the next words belong to another one. */
+  /** Nobody has said anything after the end of a question or an answer, so the next words belong to another one. */
   complete: boolean;
 }
 
@@ -137,7 +119,7 @@ export function follow(now: Dialogue, { type, text = "" }: VoiceEvent): Dialogue
     case "ready":
       return { ...now, ready: true };
     case "heard":
-      return now.said === "" ? { ...now, heard: now.heard + text } : { ...now, heard: text, said: "", complete: false };
+      return now.said === "" ? { ...now, heard: now.heard + text } : { ...now, heard: text.trimStart(), said: "", complete: false };
     case "said":
       return { ...now, said: now.complete ? text : now.said + text, complete: false };
     case "interrupted":

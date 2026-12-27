@@ -44,18 +44,18 @@ func registerVoice(api huma.API, svc *service.Voice) {
 		Summary: "Talk with the kitchen (WebSocket)",
 		Description: "Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. " +
 			"Text messages from the server are JSON like {\"type\":\"said\",\"text\":\"Two minutes\"}. The types are ready, heard, said, interrupted, " +
-			"finished, end, answered (read the text aloud, Gemini cannot talk) and unavailable (record a sentence for POST /api/voice instead).",
+			"finished, end, and unavailable (Gemini cannot talk, so record a sentence for POST /api/voice instead).",
 		Responses: map[string]*huma.Response{"101": {
 			Description: "A conversation that lasts until nobody says anything",
 			Content:     map[string]*huma.MediaType{"application/json": {Schema: api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[domain.VoiceEvent](), true, "")}},
 		}},
 	}, func(_ context.Context, in *struct {
-		Text string `query:"text" maxLength:"1000" doc:"What was said together with the wake word" example:"how long is left"`
+		Always bool `query:"always" doc:"The microphone is always on, so Gemini only answers when it is meant"`
 	},
 	) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(ctx huma.Context) {
 			r, w := humago.Unwrap(ctx)
-			converse(w, r, svc, in.Text)
+			converse(w, r, svc, in.Always)
 		}}, nil
 	})
 }
@@ -69,7 +69,7 @@ const (
 	soundTime = 100 // messages from the microphone that wait for the connection to Gemini, about four seconds
 )
 
-func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, first string) {
+func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, always bool) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // the client has got the error
@@ -97,7 +97,7 @@ func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, first 
 			}
 		}
 	}()
-	if err := svc.Converse(ctx, first, microphone, screen{conn}); err != nil && ctx.Err() == nil {
+	if err := svc.Converse(ctx, always, microphone, screen{conn}); err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "conversation failed", "err", err)
 	}
 	_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))

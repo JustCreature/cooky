@@ -8,18 +8,36 @@ import { color, narrowWidth, phoneWidth, radius } from "../theme";
 import { Button } from "../ui/controls";
 import { Icon, type IconName } from "../ui/Icon";
 import { showError } from "../ui/toast";
-import { VoiceControl } from "../voice/VoiceControl";
+import { AssistantControl } from "../voice/AssistantControl";
 import { AccountSheet, signIn } from "./AccountSheet";
 import { SpeakerSheet } from "./SpeakerSheet";
 
 type Command = "play" | "pause" | "next" | "previous";
 
-/** Music strip. The server asks Spotify what plays; every screen only shows the answer. */
+/** Two thirds for the music, and one for the app itself. */
 export function TopBar() {
+  const { width } = useWindowDimensions();
+  const phone = width < phoneWidth;
+  const live = useConnected();
+  return (
+    <View role="banner" style={styles.top}>
+      <Music />
+      <View style={[styles.bar, phone ? styles.small : styles.third]}>
+        <AssistantControl compact={width < narrowWidth} />
+        <View role="status" aria-label={live ? "Live" : "Offline"} style={[styles.status, phone && styles.dotOnly]}>
+          <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
+          {!phone && <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** The server asks Spotify what plays; every screen only shows the answer. */
+function Music() {
   const { width } = useWindowDimensions();
   const narrow = width < narrowWidth;
   const phone = width < phoneWidth;
-  const live = useConnected();
   const [sheet, setSheet] = useState<"speakers" | "accounts">();
   const { data: music } = useData("music", () => unwrap(api.GET("/api/music")));
   const connected = music?.connected ?? false;
@@ -29,7 +47,7 @@ export function TopBar() {
     change("music", api.POST("/api/music/control/{command}", { params: { path: { command } } })).catch(showError);
   };
   return (
-    <View role="banner" style={styles.bar}>
+    <View style={[styles.bar, styles.music]}>
       <Pressable
         role="button"
         aria-label="Spotify accounts"
@@ -64,11 +82,6 @@ export function TopBar() {
           {!phone && <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setSheet("speakers")} />}
         </>
       )}
-      <VoiceControl />
-      <View role="status" aria-label={live ? "Live" : "Offline"} style={[styles.status, phone && styles.dotOnly]}>
-        <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
-        {!phone && <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>}
-      </View>
       {sheet === "speakers" && (
         <SpeakerSheet account={accounts.find(({ active }) => active)?.name} onAccounts={() => setSheet("accounts")} onClose={close} />
       )}
@@ -137,6 +150,10 @@ function Control({ icon, label, disabled, onPress }: ControlProps) {
 }
 
 const styles = StyleSheet.create({
+  top: { flexDirection: "row", gap: 12 },
+  music: { flex: 2, minWidth: 0 },
+  third: { flex: 1 },
+  small: { paddingHorizontal: 8 },
   bar: {
     flexDirection: "row",
     alignItems: "center",

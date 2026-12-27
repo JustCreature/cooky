@@ -114,19 +114,16 @@ func (t *Talk) Hear(sound []byte) error {
 	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Audio: &genai.Blob{MIMEType: heardRate, Data: sound}})
 }
 
-// Tell says something to the model without a voice.
-func (t *Talk) Tell(text string) error {
-	t.writing.Lock()
-	defer t.writing.Unlock()
-	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Text: text})
-}
-
-// Answer returns the result of a call.
-func (t *Talk) Answer(call Call, result string) error {
+// Answer returns the result of a call. The model says it as soon as nobody is talking, or keeps it to itself.
+func (t *Talk) Answer(call Call, result string, aloud bool) error {
+	when := genai.FunctionResponseSchedulingWhenIdle
+	if !aloud {
+		when = genai.FunctionResponseSchedulingSilent
+	}
 	t.writing.Lock()
 	defer t.writing.Unlock()
 	return t.session.SendToolResponse(genai.LiveToolResponseInput{FunctionResponses: []*genai.FunctionResponse{
-		{ID: call.ID, Name: call.Name, Response: map[string]any{"result": result}},
+		{ID: call.ID, Name: call.Name, Response: map[string]any{"result": result}, Scheduling: when},
 	}})
 }
 

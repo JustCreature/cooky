@@ -97,7 +97,8 @@ that a free key can use, also the older ones, because each has its own requests:
 | `GEMINI_FAST_MODELS` | what a message is about, voice commands, the shopping list, one label | 3.5 Flash-Lite, 3.1 Flash-Lite, 3 Flash, then the better ones, Gemma 4 |
 | `GEMINI_DECISION_MODELS` | which product of the fridge something is, and in which aisle | Decision 2, otherwise the fast models |
 | `GEMINI_SPEECH_MODELS` | feedback as a recording | Transcribe 1, 3.5 Transcribe, otherwise the fast models |
-| `GEMINI_LIVE_MODELS` | conversations by voice | Live 1, 4 Live, 3.8 Live, 3.1 Flash Live |
+| `GEMINI_LIVE_MODELS` | the voice assistant, after a tap | Live 1, 4 Live, 3.8 Live, 3.1 Flash Live |
+| `GEMINI_LISTENING_MODELS` | the voice assistant, while it is always on | 4 Live, 3.8 Live, Live 1 (only 20 conversations a day) |
 
 - **A slow model is not given up.** After a few seconds (longer for recipes and videos) the next one is asked as well, and the first answer counts.
   The slow one is asked last for ten minutes, and longer every time it is slow again.
@@ -149,23 +150,26 @@ curl -X PATCH localhost:8090/api/feedback/7 -H 'Content-Type: application/json' 
   -d '{"addressed": true, "pr_url": "https://github.com/JustCreature/cooky/pull/43"}'
 ```
 
-## Voice control
+## Voice assistant
 
-Tap the microphone in the top bar, then *Tap and talk*, and have a conversation: "next step", "stop the timer", "two more
-minutes", "we need milk", or a question about the dish. Gemini answers aloud, understands what you refer to, and you can interrupt it. You can speak any language, and the answers are in the language of the kitchen. What takes a
-while, like logging a meal, goes on in the background while you talk. The conversation ends when you say goodbye, tap *Hang up*, or say nothing for
-15 seconds; then the microphone is off.
+*Assistant* in the top bar turns it on, and another tap turns it off. While it is on, it listens on all tabs, and the app works as usual. What it says
+also appears in a small window above the bottom bar.
 
-When Gemini cannot talk, the app records one sentence instead and reads the answer aloud with the voice of the iPad. Simple timer
-commands in English and German work even without Gemini.
-"Next step" never ends a timer that is still running: the broth simmers on while you hear what to do next.
+Talk in any language: "next step", "stop the timer", "two more minutes", "we need milk", "I had two eggs", "what is on today?", or a question
+about cooking. The answers are always in the language of the kitchen. It understands what you refer to, and you can interrupt it. What takes a while, like logging a meal, goes on in the background while
+you talk. ✕ in the window ends the current answer.
 
-For everything else the voice control uses the same assistant as Telegram: "The tofu has 150 calories", "I had an apple", "What is on today?".
+- **You do not have to say a name**, but "Kitchen, …" makes sure that you are meant. When you talk with each other, the assistant stays silent, and
+  nothing of that is shown or stored in the app.
+- **What leaves the kitchen:** as long as nobody talks, only the iPad listens. When it hears a voice, it connects with Gemini, until nobody has said anything
+  for half a minute. So Google also hears what you say to each other near an assistant that is on. Turn it off when you do not want that.
+- "Next step" never ends a timer that is still running: the broth simmers on while you hear what to do next.
+- When Gemini cannot talk, the app records one sentence instead and reads the answer aloud with the voice of the iPad.
 
-*Always listen* waits for a wake word that you can choose, "Hey kitchen" at first, and then starts a conversation. Gemini hears nothing before that: Google
-does not want its best models to listen all day, and neither should you. It is off by default, because it uses the
-speech recognition of the browser, which may send everything it hears to Apple or Google. It needs HTTPS, and Safari may
-refuse it when the app was opened from the Home Screen; tap to talk works there, too.
+**The iPad asks for the microphone again and again?** It only keeps the permission while the microphone is in use. So leave the assistant on: then it asks
+once after you have opened the app, also for recordings of feedback. The app on the Home Screen cannot store the permission for longer, but
+Safari can: open the app in a tab, then *Page settings* in the address bar → *Website Settings* → *Microphone* → *Allow*.
+The microphone needs HTTPS.
 
 ## Memories
 
