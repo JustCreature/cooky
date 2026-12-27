@@ -40,6 +40,7 @@ func Decode(data []byte) (image.Image, error) {
 
 // JPEG encodes a picture so that no side is longer than limit pixels.
 func JPEG(img image.Image, limit int) ([]byte, error) {
+	img = plain(img)
 	size := img.Bounds().Size()
 	if longest := max(size.X, size.Y); longest > limit {
 		small := image.NewRGBA(image.Rect(0, 0, max(1, size.X*limit/longest), max(1, size.Y*limit/longest)))

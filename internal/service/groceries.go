@@ -140,7 +140,7 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 	}{Barcodes: []note{}, Recognised: []string{}}
 	attachments := make([]gemini.Attachment, 0, len(photos))
 	for i, photo := range photos {
-		small, err := images.JPEG(photo, readable)
+		small, err := images.JPEG(photo.Image, readable)
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +181,7 @@ func (s *Groceries) look(ctx context.Context, photos []groceryPhoto, found []gro
 			continue
 		}
 		if p.Alone && p.Photo >= 0 && p.Photo < len(photos) {
-			g.picture = photos[p.Photo]
+			g.picture = photos[p.Photo].Image
 		}
 		given := slices.ContainsFunc(photos, func(photo groceryPhoto) bool { return photo.barcode == g.Draft.Barcode })
 		switch {

@@ -37,6 +37,14 @@ func DecodePhoto(data []byte) (Photo, error) {
 	return photo, nil
 }
 
+// plain returns the picture inside a Photo. The image packages handle the types that they know several times faster than others.
+func plain(img image.Image) image.Image {
+	if p, ok := img.(Photo); ok {
+		return p.Image
+	}
+	return img
+}
+
 // turned shows a picture in one of the eight EXIF orientations without copying it.
 type turned struct {
 	image.Image
