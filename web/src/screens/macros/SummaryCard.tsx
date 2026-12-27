@@ -39,7 +39,7 @@ export function SummaryCard({ person, entries }: { person: Profile; entries: Sch
           <View style={[styles.swatch, { backgroundColor: tint }]} />
           <Text style={styles.label}>{label}</Text>
           <Text style={styles.muted}>{share[key]}%</Text>
-          <Text style={styles.grams}>{`${Math.round(eaten[key])} / ${goals[key]} g`}</Text>
+          <Text style={styles.grams}>{goals.by === "macros" ? `${Math.round(eaten[key])} / ${goals[key] ?? 0} g` : `${Math.round(eaten[key])} g`}</Text>
         </View>
       ))}
     </Card>

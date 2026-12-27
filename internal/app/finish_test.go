@@ -34,9 +34,9 @@ func TestFinishAndLogTheMeal(t *testing.T) {
 	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/cooking/used/%d", used[1].ID), nil)
 	call[any](t, k, http.MethodPost, "/api/cooking/used", map[string]any{"product_id": tofu.ID, "amount": 100})
 	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{
-		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "me_percent": 55},
+		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "person1_percent": 55},
 	})
-	want := "me dinner Spicy Miso Ramen 55% 272\nwife dinner Spicy Miso Ramen 45% 222"
+	want := "person1 dinner Spicy Miso Ramen 55% 272\nperson2 dinner Spicy Miso Ramen 45% 222"
 	if got := k.diary(t); got != want {
 		t.Errorf("diary =\n%s\nwant\n%s", got, want)
 	}
@@ -47,7 +47,7 @@ func TestFinishAndLogTheMeal(t *testing.T) {
 
 func TestMealIsNotLoggedByAccident(t *testing.T) {
 	k, recipe := ramenKitchen(t)
-	meal := map[string]any{"date": today, "meal": "dinner", "me_percent": 100}
+	meal := map[string]any{"date": today, "meal": "dinner", "person1_percent": 100}
 	k.cook(t, recipe)
 	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "abandoned", "meal": meal})
 	if got := k.diary(t); got != "" {
@@ -99,12 +99,12 @@ func TestNutritionEnteredWhileCooking(t *testing.T) {
 	}
 
 	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{
-		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "me_percent": 100},
+		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "person1_percent": 100},
 	})
 	other := product("Ramen noodles", "have")
 	other["kcal_100g"] = 350
 	call[any](t, k, http.MethodPut, path, other)
-	if got := k.diary(t); got != "me dinner Spicy Miso Ramen 100% 360" {
+	if got := k.diary(t); got != "person1 dinner Spicy Miso Ramen 100% 360" {
 		t.Errorf("the diary changed later: %s", got)
 	}
 	var kcal float64

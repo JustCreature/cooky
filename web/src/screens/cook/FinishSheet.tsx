@@ -41,7 +41,7 @@ export function FinishSheet({ session, estimate, onClose }: FinishSheetProps) {
 function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
   const { data: people } = useData("macros", () => unwrap(api.GET("/api/household")));
   const [chosen, setChosen] = useState<Meal>();
-  const [mine, setMine] = useState(50);
+  const [percent, setPercent] = useState(50); // of the first person
   const [busy, setBusy] = useState(false);
   const now = useServerNow();
   const took = elapsed(session, now);
@@ -50,12 +50,12 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
   const meal = chosen ?? usual;
   const total = totalKcal(session);
   const origin = blend(session.used);
-  const [me, partner] = [people?.[0]?.display_name ?? "You", people?.[1]?.display_name ?? "Wife"];
-  const share = (percent: number) => `${percent}% (${Math.round((total * percent) / 100)} kcal)`;
+  const [first, second] = [people?.[0]?.display_name ?? "Person 1", people?.[1]?.display_name ?? "Person 2"];
+  const share = (part: number) => `${part}% (${Math.round((total * part) / 100)} kcal)`;
 
   const finish = (log: boolean) => () => {
     setBusy(true);
-    const body = { outcome: "completed" as const, meal: log ? { date, meal, me_percent: mine } : undefined };
+    const body = { outcome: "completed" as const, meal: log ? { date, meal, person1_percent: percent } : undefined };
     change("cooking", api.POST("/api/cooking/finish", { body }))
       .then(onFinished)
       .catch((error: unknown) => {
@@ -73,17 +73,17 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
           {/* Web only: a native build needs a slider component here. */}
           <input
             type="range"
-            aria-label={`Share of ${me} in percent`}
+            aria-label={`Share of ${first} in percent`}
             min={0}
             max={100}
             step={5}
-            value={mine}
-            onChange={(event) => setMine(Number(event.target.value))}
+            value={percent}
+            onChange={(event) => setPercent(Number(event.target.value))}
             style={{ width: "100%", height: 44, margin: 0, accentColor: color.accent }}
           />
           <View style={styles.row}>
-            <Text style={styles.mine}>{`${me} ${share(mine)}`}</Text>
-            <Text style={styles.text}>{`${partner} ${share(100 - mine)}`}</Text>
+            <Text style={styles.first}>{`${first} ${share(percent)}`}</Text>
+            <Text style={styles.text}>{`${second} ${share(100 - percent)}`}</Text>
           </View>
           <Pills label="Meal" options={meals} value={meal} onChange={setChosen} />
           {date !== today && <Text style={styles.text}>{`Goes into the diary of ${formatDate(date, { weekday: "long", month: "short", day: "numeric" })}`}</Text>}
@@ -119,7 +119,7 @@ function RanOut({ products, onClose }: { products: Product[]; onClose: () => voi
 const styles = StyleSheet.create({
   text: { color: color.text, fontSize: 16 },
   muted: { color: color.muted, fontSize: 14 },
-  mine: { color: color.accent, fontSize: 16, fontWeight: "600" },
+  first: { color: color.accent, fontSize: 16, fontWeight: "600" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   name: { flex: 1, minWidth: 120 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 10 },

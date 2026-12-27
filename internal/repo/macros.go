@@ -3,30 +3,47 @@ package repo
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// Macros stores the food diary and the goals of each person.
+// Macros stores the food diary, and the names and goals of both people.
 type Macros struct{ db *sql.DB }
 
 // NewMacros returns a Macros repo.
 func NewMacros(db *sql.DB) *Macros { return &Macros{db: db} }
 
-// Profiles returns the household, "me" first.
+// Profiles returns both people in the order of domain.People.
 func (r *Macros) Profiles(ctx context.Context) ([]domain.Profile, error) {
 	return collect(ctx, r.db, func(rows *sql.Rows) (domain.Profile, error) {
 		var p domain.Profile
-		return p, rows.Scan(&p.Person, &p.DisplayName, &p.Goals.Kcal, &p.Goals.Protein, &p.Goals.Fat, &p.Goals.Carbs)
-	}, `SELECT person, display_name, kcal_goal, protein_goal_g, fat_goal_g, carbs_goal_g FROM household_profiles ORDER BY person`)
+		var name string
+		err := rows.Scan(&p.Person, &name, &p.Goals.By, &p.Goals.Kcal, &p.Goals.Protein, &p.Goals.Fat, &p.Goals.Carbs)
+		return p.Named(name), err
+	}, `SELECT person, display_name, goal_by, kcal_goal, protein_goal_g, fat_goal_g, carbs_goal_g FROM household_profiles ORDER BY person`)
 }
 
-// SaveProfile changes the name and goals of a person.
-func (r *Macros) SaveProfile(ctx context.Context, p domain.Profile) error {
+// SetName changes the name of a person. An empty one forgets it.
+func (r *Macros) SetName(ctx context.Context, person, name string) error {
+	return mustAffect(r.db.ExecContext(ctx, "UPDATE household_profiles SET display_name = ? WHERE person = ?", name, person))
+}
+
+// SetGoals changes the daily goals of a person.
+func (r *Macros) SetGoals(ctx context.Context, person string, g domain.Goals) error {
 	return mustAffect(r.db.ExecContext(ctx, `UPDATE household_profiles
-		SET display_name = ?, kcal_goal = ?, protein_goal_g = ?, fat_goal_g = ?, carbs_goal_g = ? WHERE person = ?`,
-		p.DisplayName, int(p.Goals.Kcal), int(p.Goals.Protein), int(p.Goals.Fat), int(p.Goals.Carbs), p.Person))
+		SET goal_by = ?, kcal_goal = ?, protein_goal_g = ?, fat_goal_g = ?, carbs_goal_g = ? WHERE person = ?`,
+		g.By, int(g.Kcal), int(g.Protein), int(g.Fat), int(g.Carbs), person))
+}
+
+// AskName reports whether somebody should ask a person for their name. That is true only once.
+func (r *Macros) AskName(ctx context.Context, person string) (bool, error) {
+	err := mustAffect(r.db.ExecContext(ctx, "UPDATE household_profiles SET name_asked = 1 WHERE person = ? AND display_name = '' AND name_asked = 0", person))
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // Day returns everything the household ate on a day, in the order it was logged.

@@ -14,12 +14,16 @@ type profilesOutput struct {
 	Body []domain.Profile `nullable:"false"`
 }
 
-type profileInput struct {
-	Person string `path:"person" enum:"me,wife"`
+type nameInput struct {
+	Person string `path:"person" enum:"person1,person2"`
 	Body   struct {
-		DisplayName string        `json:"display_name" minLength:"1" maxLength:"40"`
-		Goals       domain.Macros `json:"goals"`
+		Name string `json:"name" maxLength:"40" doc:"An empty one forgets the name"`
 	}
+}
+
+type goalsInput struct {
+	Person string `path:"person" enum:"person1,person2"`
+	Body   domain.Goals
 }
 
 type dayInput struct {
@@ -57,17 +61,24 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "list-profiles", Method: http.MethodGet, Path: "/api/household", Tags: tags,
-		Summary: "Both people with their daily goals",
+		Summary: "Both people with their names and daily goals",
 	}, func(ctx context.Context, _ *struct{}) (*profilesOutput, error) {
 		list, err := svc.Profiles(ctx)
 		return &profilesOutput{Body: list}, err
 	})
 
 	register(api, huma.Operation{
-		OperationID: "update-profile", Method: http.MethodPut, Path: "/api/household/{person}", Tags: tags,
-		Summary: "Change a name and daily goals", DefaultStatus: http.StatusNoContent,
-	}, func(ctx context.Context, in *profileInput) (*struct{}, error) {
-		return nil, svc.SaveProfile(ctx, domain.Profile{Person: in.Person, DisplayName: in.Body.DisplayName, Goals: in.Body.Goals})
+		OperationID: "set-name", Method: http.MethodPut, Path: "/api/household/{person}/name", Tags: tags,
+		Summary: "Set what the app calls a person", DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *nameInput) (*struct{}, error) {
+		return nil, svc.SetName(ctx, in.Person, in.Body.Name)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "set-goals", Method: http.MethodPut, Path: "/api/household/{person}/goals", Tags: tags,
+		Summary: "Set the daily goal of a person: either calories, or grams of protein, fat and carbs", DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *goalsInput) (*struct{}, error) {
+		return nil, svc.SetGoals(ctx, in.Person, in.Body)
 	})
 
 	register(api, huma.Operation{

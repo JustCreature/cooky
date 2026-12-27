@@ -269,8 +269,8 @@ components:
           type: number
         person:
           enum:
-            - me
-            - wife
+            - person1
+            - person2
           type: string
         protein:
           format: double
@@ -320,8 +320,8 @@ components:
           type: string
         person:
           enum:
-            - me
-            - wife
+            - person1
+            - person2
           type: string
         times:
           description: "For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros"
@@ -435,6 +435,43 @@ components:
           type: string
       required:
         - wish
+      type: object
+    Goals:
+      additionalProperties: false
+      properties:
+        by:
+          description: "calories: only kcal is a goal. macros: the grams are the goal, and the app calculates kcal from them"
+          enum:
+            - calories
+            - macros
+          type: string
+        carbs:
+          description: In grams, only when by is macros
+          format: double
+          maximum: 1000
+          minimum: 0
+          type: number
+        fat:
+          description: In grams, only when by is macros
+          format: double
+          maximum: 1000
+          minimum: 0
+          type: number
+        kcal:
+          description: Send 0 when by is macros
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        protein:
+          description: In grams, only when by is macros
+          format: double
+          maximum: 1000
+          minimum: 0
+          type: number
+      required:
+        - by
+        - kcal
       type: object
     HealthOutputBody:
       additionalProperties: false
@@ -581,8 +618,8 @@ components:
           type: string
         person:
           enum:
-            - me
-            - wife
+            - person1
+            - person2
           type: string
         protein:
           format: double
@@ -645,12 +682,6 @@ components:
         date:
           format: date
           type: string
-        me_percent:
-          description: The rest goes to the other person
-          format: int64
-          maximum: 100
-          minimum: 0
-          type: integer
         meal:
           enum:
             - breakfast
@@ -658,10 +689,16 @@ components:
             - dinner
             - snack
           type: string
+        person1_percent:
+          description: What person1 ate. The rest goes to person2
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
       required:
         - date
         - meal
-        - me_percent
+        - person1_percent
       type: object
     MediaDrop:
       additionalProperties: false
@@ -801,6 +838,16 @@ components:
         - active
         - expired
       type: object
+    NameInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          description: An empty one forgets the name
+          maxLength: 40
+          type: string
+      required:
+        - name
+      type: object
     NewEntry:
       additionalProperties: false
       properties:
@@ -844,8 +891,8 @@ components:
           type: number
         person:
           enum:
-            - me
-            - wife
+            - person1
+            - person2
           type: string
         product_id:
           description: Something from the fridge. The amount goes out of the fridge, too
@@ -1233,30 +1280,21 @@ components:
       additionalProperties: false
       properties:
         display_name:
+          description: Person 1 or Person 2 as long as has_name is false
           type: string
         goals:
-          $ref: "#/components/schemas/Macros"
+          $ref: "#/components/schemas/Goals"
+        has_name:
+          type: boolean
         person:
           enum:
-            - me
-            - wife
+            - person1
+            - person2
           type: string
       required:
         - person
         - display_name
-        - goals
-      type: object
-    ProfileInputBody:
-      additionalProperties: false
-      properties:
-        display_name:
-          maxLength: 40
-          minLength: 1
-          type: string
-        goals:
-          $ref: "#/components/schemas/Macros"
-      required:
-        - display_name
+        - has_name
         - goals
       type: object
     Recipe:
@@ -2903,26 +2941,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Both people with their daily goals
+      summary: Both people with their names and daily goals
       tags:
         - Macros
-  /api/household/{person}:
+  /api/household/{person}/goals:
     put:
-      operationId: update-profile
+      operationId: set-goals
       parameters:
         - in: path
           name: person
           required: true
           schema:
             enum:
-              - me
-              - wife
+              - person1
+              - person2
             type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ProfileInputBody"
+              $ref: "#/components/schemas/Goals"
         required: true
       responses:
         "204":
@@ -2933,7 +2971,37 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Change a name and daily goals
+      summary: "Set the daily goal of a person: either calories, or grams of protein, fat and carbs"
+      tags:
+        - Macros
+  /api/household/{person}/name:
+    put:
+      operationId: set-name
+      parameters:
+        - in: path
+          name: person
+          required: true
+          schema:
+            enum:
+              - person1
+              - person2
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NameInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Set what the app calls a person
       tags:
         - Macros
   /api/macros/diary:

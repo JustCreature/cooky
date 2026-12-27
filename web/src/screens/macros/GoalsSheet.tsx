@@ -5,20 +5,26 @@ import { api, change } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
 import { parseWhole } from "../../ui/numbers";
+import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
+import { saveName } from "./NamesCard";
 import type { Profile } from "./stats";
 
-const goals = [
-  { key: "kcal", label: "Kcal" },
-  { key: "carbs", label: "Carbs g" },
-  { key: "fat", label: "Fat g" },
-  { key: "protein", label: "Protein g" },
+const kinds = [
+  { value: "calories", label: "Calories" },
+  { value: "macros", label: "Carbs, fat and protein" },
+] as const;
+
+const grams = [
+  { key: "carbs", label: "Carbs g", kcal: 4 },
+  { key: "fat", label: "Fat g", kcal: 9 },
+  { key: "protein", label: "Protein g", kcal: 4 },
 ] as const;
 
 export function GoalsSheet({ people, onClose }: { people: Profile[]; onClose: () => void }) {
   return (
-    <Sheet title="Daily goals" onClose={onClose}>
+    <Sheet title="Names and daily goals" onClose={onClose}>
       {people.map((person) => (
         <Goals key={person.person} profile={person} />
       ))}
@@ -27,40 +33,59 @@ export function GoalsSheet({ people, onClose }: { people: Profile[]; onClose: ()
 }
 
 function Goals({ profile }: { profile: Profile }) {
-  const [name, setName] = useState(profile.display_name);
-  const [numbers, setNumbers] = useState(() => ({
-    kcal: String(profile.goals.kcal),
-    carbs: String(profile.goals.carbs),
-    fat: String(profile.goals.fat),
-    protein: String(profile.goals.protein),
-  }));
+  const { person, goals } = profile;
+  const known = profile.has_name ? profile.display_name : "";
+  const [name, setName] = useState(known);
+  const [by, setBy] = useState(goals.by);
+  const [kcal, setKcal] = useState(String(goals.kcal));
+  const [amounts, setAmounts] = useState(() => ({ carbs: text(goals.carbs), fat: text(goals.fat), protein: text(goals.protein) }));
   const [busy, run] = useBusy();
+  const total = grams.reduce((sum, { key, kcal }) => sum + kcal * (parseWhole(amounts[key]) ?? 0), 0);
+
+  const sameName = name.trim() === known;
+  const sameGoals = by === goals.by && (by === "calories" ? parseWhole(kcal) === goals.kcal : grams.every(({ key }) => (parseWhole(amounts[key]) ?? 0) === (goals[key] ?? 0)));
   const save = () =>
     run(async () => {
-      const read = { kcal: 0, carbs: 0, fat: 0, protein: 0 };
-      for (const { key, label } of goals) {
-        const value = parseWhole(numbers[key]);
-        if (value === undefined) throw new Error(`${label}: enter a whole number`);
-        read[key] = value;
-      }
-      const body = { display_name: name, goals: read };
-      await change("macros", api.PUT("/api/household/{person}", { params: { path: { person: profile.person } }, body }));
+      const read = (value: string, label: string) => {
+        const amount = parseWhole(value);
+        if (amount === undefined) throw new Error(`${label}: enter a whole number`);
+        return amount;
+      };
+      const body = { by, kcal: 0, carbs: 0, fat: 0, protein: 0 };
+      if (by === "calories") body.kcal = read(kcal, "Kcal");
+      else for (const { key, label } of grams) body[key] = read(amounts[key], label);
+      if (!sameName) await saveName(person, name);
+      if (!sameGoals) await change("macros", api.PUT("/api/household/{person}/goals", { params: { path: { person } }, body }));
     });
-  const saved = name === profile.display_name && goals.every(({ key }) => parseWhole(numbers[key]) === profile.goals[key]);
+  const saved = sameName && sameGoals;
   return (
     <View role="group" aria-label={`Goals of ${profile.display_name}`} style={styles.person}>
       <View style={styles.row}>
-        <Field aria-label="Name" value={name} onChangeText={setName} />
+        <Field aria-label="Name" placeholder={profile.display_name} maxLength={40} value={name} onChangeText={setName} />
         <Button label={saved ? "Saved" : "Save"} name="Save goals" kind={saved ? "plain" : "primary"} disabled={saved || busy} onPress={save} />
       </View>
+      <Pills label="Goal" options={kinds} value={by} onChange={setBy} />
       <View style={styles.row}>
-        {goals.map(({ key, label }) => (
-          <View key={key} style={styles.goal}>
-            <Text style={styles.label}>{label}</Text>
-            <Field aria-label={label} inputMode="numeric" value={numbers[key]} onChangeText={(value) => setNumbers({ ...numbers, [key]: value })} />
-          </View>
-        ))}
+        {by === "calories" ? (
+          <Amount label="Kcal" value={kcal} onChange={setKcal} />
+        ) : (
+          grams.map(({ key, label }) => (
+            <Amount key={key} label={label} value={amounts[key]} onChange={(value) => setAmounts({ ...amounts, [key]: value })} />
+          ))
+        )}
       </View>
+      <Text style={styles.label}>{by === "calories" ? "Carbs, fat and protein are only counted." : `That is ${total} kcal a day.`}</Text>
+    </View>
+  );
+}
+
+const text = (amount?: number) => (amount === undefined ? "" : String(amount));
+
+function Amount({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <View style={styles.goal}>
+      <Text style={styles.label}>{label}</Text>
+      <Field aria-label={label} placeholder="0" inputMode="numeric" value={value} onChangeText={onChange} />
     </View>
   );
 }

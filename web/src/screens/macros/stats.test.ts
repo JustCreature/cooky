@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { addDays, addMonths, type DayTotal, monthPeriod, monthWeeks, ratio, status, trend, trendPeriod } from "./stats";
 
-const day = (date: string, kcal: number, person: "me" | "wife" = "me"): DayTotal => ({ date, person, kcal, protein: 100, fat: 0, carbs: 0, source: "manual", confidence: 100 });
+const day = (date: string, kcal: number, person: "person1" | "person2" = "person1"): DayTotal => ({ date, person, kcal, protein: 100, fat: 0, carbs: 0, source: "manual", confidence: 100 });
 
 test("dates move over month ends and daylight saving", () => {
   expect(addDays("2026-03-28", 2)).toBe("2026-03-30");
@@ -50,8 +50,8 @@ test.each([
 });
 
 test("the trend averages logged days only and keeps the people apart", () => {
-  const totals = [day("2026-12-23", 1000), day("2026-12-25", 2000), day("2026-12-25", 9000, "wife")];
-  const result = trend(totals, "me", 2000, "2026-12-25", 7);
+  const totals = [day("2026-12-23", 1000), day("2026-12-25", 2000), day("2026-12-25", 9000, "person2")];
+  const result = trend(totals, "person1", 2000, "2026-12-25", 7);
   expect(result.days).toHaveLength(7);
   expect(result.days[5]).toEqual({ date: "2026-12-24", kcal: 0 });
   expect(result.averageKcal).toBe(1500);
@@ -63,10 +63,10 @@ test.each([
   ["breaks when today is over the goal", 3000, 0],
 ])("the streak %s", (_name, kcal, streak) => {
   const totals = [day("2026-12-22", 5000), day("2026-12-23", 1900), day("2026-12-24", 2000), day("2026-12-25", kcal)];
-  expect(trend(totals, "me", 2000, "2026-12-25", 7).streak).toBe(streak);
+  expect(trend(totals, "person1", 2000, "2026-12-25", 7).streak).toBe(streak);
 });
 
 test("the streak is longer than the days in the chart", () => {
   const totals = Array.from({ length: 45 }, (_, index) => day(addDays("2026-12-25", -index), 2000));
-  expect(trend(totals, "me", 2000, "2026-12-25", 7).streak).toBe(45);
+  expect(trend(totals, "person1", 2000, "2026-12-25", 7).streak).toBe(45);
 });

@@ -14,7 +14,7 @@ const today = "2026-12-25"
 
 func (k kitchen) log(t *testing.T, entry map[string]any) {
 	t.Helper()
-	body := map[string]any{"date": today, "person": "me", "meal": "lunch"}
+	body := map[string]any{"date": today, "person": "person1", "meal": "lunch"}
 	for key, value := range entry {
 		body[key] = value
 	}
@@ -45,15 +45,15 @@ func TestFoodDiary(t *testing.T) {
 	k.log(t, map[string]any{"product_id": tofu.ID, "amount": 150})
 	k.log(t, map[string]any{"product_id": eggs.ID, "amount": 2, "unit": "pcs", "meal": "breakfast"})
 	k.log(t, map[string]any{"recipe_id": recipe.ID, "percent": 55, "meal": "dinner"})
-	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "wife"})
+	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "person2"})
 	k.log(t, map[string]any{"name": "Apple", "macros": map[string]any{"kcal": 80, "protein": 0, "fat": 0, "carbs": 20}, "date": "2026-12-24"})
 
-	want := "me lunch Tofu 150 g 216\nme breakfast Eggs 2 pcs 180\nme dinner Spicy Miso Ramen 55% 484\nwife lunch Croissant  230"
+	want := "person1 lunch Tofu 150 g 216\nperson1 breakfast Eggs 2 pcs 180\nperson1 dinner Spicy Miso Ramen 55% 484\nperson2 lunch Croissant  230"
 	if got := k.diary(t); got != want {
 		t.Errorf("diary =\n%s\nwant\n%s", got, want)
 	}
 	totals := call[[]domain.DayTotal](t, k, http.MethodGet, "/api/macros/totals?from=2026-12-01&to=2026-12-31", nil)
-	if len(totals) != 3 || totals[0].Date != "2026-12-24" || math.Round(totals[1].Kcal) != 880 || totals[2].Person != "wife" {
+	if len(totals) != 3 || totals[0].Date != "2026-12-24" || math.Round(totals[1].Kcal) != 880 || totals[2].Person != "person2" {
 		t.Errorf("totals = %+v", totals)
 	}
 
@@ -122,7 +122,7 @@ func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
 		"unknown product":          {map[string]any{"product_id": 99, "amount": 5}, 404},
 		"not a date":               {map[string]any{"name": "Cake", "date": "25.12."}, 422},
 	} {
-		body := map[string]any{"date": today, "person": "me", "meal": "lunch"}
+		body := map[string]any{"date": today, "person": "person1", "meal": "lunch"}
 		for key, value := range tc.body {
 			body[key] = value
 		}
@@ -137,12 +137,99 @@ func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
 
 func TestGoals(t *testing.T) {
 	k := start(t)
-	call[any](t, k, http.MethodPut, "/api/household/me", map[string]any{
-		"display_name": "Alex", "goals": map[string]any{"kcal": 2300, "protein": 140, "fat": 70, "carbs": 260},
-	})
-	people := call[[]domain.Profile](t, k, http.MethodGet, "/api/household", nil)
-	if len(people) != 2 || people[0].DisplayName != "Alex" || people[0].Goals.Kcal != 2300 || people[1].Goals.Kcal != 2000 {
-		t.Errorf("people = %+v", people)
+	people := func() []domain.Profile {
+		t.Helper()
+		return call[[]domain.Profile](t, k, http.MethodGet, "/api/household", nil)
+	}
+	set := func(person string, goals map[string]any) int {
+		t.Helper()
+		code, _ := k.send(t, http.MethodPut, "/api/household/"+person+"/goals", goals)
+		return code
+	}
+	both := map[string]any{"by": "calories", "kcal": 1500, "protein": 120, "fat": 65, "carbs": 220} // these grams have 1945 kcal
+	if code := set("person1", both); code != 204 {
+		t.Fatalf("calories = %d", code)
+	}
+	if got := people(); got[0].Goals != (domain.Goals{By: "calories", Kcal: 1500}) || got[1].Goals != (domain.Goals{By: "calories", Kcal: 2000}) {
+		t.Errorf("people = %+v, want only calories", got)
+	}
+	both["by"] = "macros"
+	if code := set("person2", both); code != 204 {
+		t.Fatalf("macros = %d", code)
+	}
+	if got := people(); got[0].Goals.Kcal != 1500 || got[1].Goals != (domain.Goals{By: "macros", Kcal: 1945, Protein: 120, Fat: 65, Carbs: 220}) {
+		t.Errorf("people = %+v, want the calories of the grams", got)
+	}
+	for _, by := range []string{"calories", "macros", "steps"} {
+		if code := set("person1", map[string]any{"by": by, "kcal": 0}); code != 422 {
+			t.Errorf("no goal by %s = %d, want 422", by, code)
+		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	k := start(t)
+	names := func() string {
+		t.Helper()
+		var out []string
+		for _, p := range call[[]domain.Profile](t, k, http.MethodGet, "/api/household", nil) {
+			out = append(out, fmt.Sprint(p.DisplayName, " ", p.HasName))
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := names(); got != "Person 1 false, Person 2 false" {
+		t.Errorf("before = %s", got)
+	}
+	call[any](t, k, http.MethodPut, "/api/household/person1/name", map[string]any{"name": " Mary  Ann "})
+	if code, answer := k.send(t, http.MethodPut, "/api/household/person2/name", map[string]any{"name": "mary ann"}); code != 422 || !strings.Contains(string(answer), "already called Mary Ann") {
+		t.Errorf("the same name = %d %s", code, answer)
+	}
+	if got := names(); got != "Mary Ann true, Person 2 false" {
+		t.Errorf("after = %s", got)
+	}
+	call[any](t, k, http.MethodPut, "/api/household/person1/name", map[string]any{"name": ""})
+	if got := names(); got != "Person 1 false, Person 2 false" {
+		t.Errorf("forgotten = %s", got)
+	}
+}
+
+func TestTheBotAsksForNamesOnce(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	const question = "should the app call you “Alex”, as in Telegram?"
+	asked := func(want int, when string) {
+		t.Helper()
+		if n := strings.Count(k.remote.telegram.messages(), question); n != want {
+			t.Errorf("asked %d times %s, want %d", n, when, want)
+		}
+	}
+	k.operate(plan(t, "Really delete the tofu?", 0), plan(t, "Done.", 0), plan(t, "Hello!", 0), plan(t, "What do you mean?", 0), plan(t, "Hi there!", 0))
+	k.remote.telegram.receive(partnerA, "/task Soak beans")
+	k.waitForMessage(t, "Added to the kitchen tasks: Soak beans")
+	k.remote.telegram.receive(partnerA, "delete the tofu")
+	k.waitForMessage(t, "to 101: Really delete the tofu?")
+	asked(0, "between a question and its answer")
+	k.remote.telegram.receive(partnerA, "yes")
+	k.waitForMessage(t, "to 101: Done.\n\nBy the way, "+question)
+	k.remote.telegram.receive(partnerA, "Yes!")
+	k.waitForMessage(t, "to 101: Nice to meet you, Alex.")
+	k.remote.telegram.receive(partnerA, "hi")
+	k.waitForMessage(t, "to 101: Hello!")
+	k.remote.telegram.receive(partnerA, "yes") // to what?
+	k.waitForMessage(t, "to 101: What do you mean?")
+	asked(1, "for one person")
+
+	k.remote.telegram.receive(partnerB, "/start")
+	eventually(t, "the question after the help", func() bool { return strings.Count(k.remote.telegram.messages(), question) == 2 })
+	k.remote.telegram.receive(partnerB, "/name")
+	k.waitForMessage(t, "to 102: Sorry, that did not work: invalid: the other person is already called Alex")
+	k.remote.telegram.receive(partnerA, "/name Sam")
+	k.waitForMessage(t, "to 101: Nice to meet you, Sam.")
+	k.remote.telegram.receive(partnerB, "hi")
+	k.waitForMessage(t, "to 102: Hi there!")
+	asked(2, "for two people")
+	if got := k.seen(); !strings.Contains(got, `The people are "person1" (called Sam) "person2" (name not known). You talk with "person2", whose first name is Alex.`) {
+		t.Error("the assistant does not know the names")
 	}
 }
 
@@ -181,10 +268,10 @@ func TestEveryCalorieHasASourceAndAConfidence(t *testing.T) {
 		t.Fatalf("used = %+v", session.Used)
 	}
 	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{
-		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "me_percent": 100},
+		"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "person1_percent": 100},
 	})
 	k.log(t, map[string]any{"name": "Döner", "macros": map[string]any{"kcal": 432, "protein": 0, "fat": 0, "carbs": 0}, "source": "estimate", "confidence": 50})
-	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "wife"})
+	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "person2"})
 
 	var got []string
 	for _, e := range call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+today, nil) {
@@ -193,7 +280,7 @@ func TestEveryCalorieHasASourceAndAConfidence(t *testing.T) {
 	for _, d := range call[[]domain.DayTotal](t, k, http.MethodGet, "/api/macros/totals?from="+today+"&to="+today, nil) {
 		got = append(got, fmt.Sprintf("%s %s %d", d.Person, d.Source, sure(d.Origin)))
 	}
-	want := "Spicy Miso Ramen mixed 80, Döner estimate 50, Croissant manual 100, me mixed 65, wife manual 100"
+	want := "Spicy Miso Ramen mixed 80, Döner estimate 50, Croissant manual 100, person1 mixed 65, person2 manual 100"
 	if strings.Join(got, ", ") != want {
 		t.Errorf("origins =\n%s\nwant\n%s", strings.Join(got, ", "), want)
 	}
@@ -207,7 +294,7 @@ func TestCorrectingADiaryEntry(t *testing.T) {
 	}
 	path := fmt.Sprintf("/api/macros/diary/%d", entry().ID)
 	call[any](t, k, http.MethodPatch, path, map[string]any{"meal": "dinner", "name": " Dürüm "})
-	if e := entry(); e.Name != "Dürüm" || e.Meal != "dinner" || e.Person != "me" || e.Kcal != 650 || sure(e.Origin) != 55 {
+	if e := entry(); e.Name != "Dürüm" || e.Meal != "dinner" || e.Person != "person1" || e.Kcal != 650 || sure(e.Origin) != 55 {
 		t.Errorf("another name and meal changed the calories: %+v", e)
 	}
 	call[any](t, k, http.MethodPatch, path, map[string]any{"macros": map[string]any{"kcal": 800, "protein": 40, "fat": 35, "carbs": 70}})

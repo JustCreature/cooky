@@ -51,6 +51,8 @@ Then "/list REWE" sorts the shopping list for that store.
 
 Shortcuts: /cook ramen, /task take out the compost, /list, /fridge (for photos of groceries), /memory we danced in the rain (also as the caption of a photo)
 
+What should the app call you? /name Alex
+
 Something in this app does not work well, or is missing? /feedback the timer is too small. We collect it and plan with it later.`
 )
 
@@ -69,6 +71,7 @@ type Bot struct {
 	operator  *service.Operator
 	videos    *service.MediaRecipes
 	feedback  *service.Feedback
+	household *service.Macros
 	now       func() time.Time
 
 	mu    sync.Mutex
@@ -76,10 +79,10 @@ type Bot struct {
 }
 
 // New returns a bot for the given Telegram user ids.
-func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, videos *service.MediaRecipes, feedback *service.Feedback, now func() time.Time) *Bot {
+func New(t *telegram.Client, allowed []int64, assistant *service.Assistant, home *service.Home, fridge *service.Fridge, recipes *service.Recipes, media *service.Media, memories *service.Memories, stores *service.Stores, groceries *service.Groceries, operator *service.Operator, videos *service.MediaRecipes, feedback *service.Feedback, household *service.Macros, now func() time.Time) *Bot {
 	return &Bot{
 		telegram: t, allowed: allowed, assistant: assistant, home: home, fridge: fridge, recipes: recipes, media: media,
-		memories: memories, stores: stores, groceries: groceries, operator: operator, videos: videos, feedback: feedback, now: now,
+		memories: memories, stores: stores, groceries: groceries, operator: operator, videos: videos, feedback: feedback, household: household, now: now,
 		chats: map[int64]shared{},
 	}
 }
@@ -164,9 +167,14 @@ func (b *Bot) accepts(ctx context.Context, m telegram.Message) bool {
 func (b *Bot) answer(ctx context.Context, t *turn) {
 	var reply, noted string
 	var err error
-	if t.photos != nil {
+	var naming bool
+	b.change(t.message.Chat.ID, func(s *shared) { naming, s.naming = s.naming, false })
+	switch {
+	case t.photos != nil:
 		reply, err = b.sortFiles(ctx, t)
-	} else {
+	case naming && agrees(t.message.Text):
+		reply, err = b.setName(ctx, t.message, "")
+	default:
 		reply, err = b.handle(ctx, t)
 	}
 	if err != nil {
@@ -179,6 +187,8 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 				noted = reply
 			}
 		}
+	} else {
+		reply += b.nameQuestion(ctx, t.message, reply)
 	}
 	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), cmp.Or(noted, reply)) // first, because the next message can follow at once
 	b.send(ctx, t.message.Chat.ID, reply)
@@ -219,6 +229,8 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
 		return b.remember(ctx, text)
+	case command == "/name":
+		return b.setName(ctx, m, text)
 	case command == "/list" && text != "":
 		return b.route(ctx, text)
 	case command == "/list":
@@ -292,9 +304,8 @@ func (b *Bot) addLink(ctx context.Context, m telegram.Message, text string) (str
 
 // person says who of the household has a Telegram id. ALLOWED_TELEGRAM_USER_IDS has them in the order of the app.
 func (b *Bot) person(id int64) string {
-	people := []string{"me", "wife"}
-	if at := slices.Index(b.allowed, id); at >= 0 && at < len(people) {
-		return people[at]
+	if at := slices.Index(b.allowed, id); at >= 0 && at < len(domain.People) {
+		return domain.People[at]
 	}
 	return ""
 }

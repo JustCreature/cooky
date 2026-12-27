@@ -20,13 +20,16 @@ make run                # http://127.0.0.1:8080
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and put the token into `TELEGRAM_BOT_TOKEN`.
 2. Start the app and write anything to the bot. The log shows `ignored a telegram message` with your `user_id`.
-3. Put both of your ids into `ALLOWED_TELEGRAM_USER_IDS`, separated by a comma, and restart. The first one is *You* in the food diary,
-   the second one is the other person.
+3. Put both of your ids into `ALLOWED_TELEGRAM_USER_IDS`, separated by a comma, and restart. In the food diary, the first one is Person 1 and
+   the second one Person 2.
 4. Each of you sends `/start` once. Telegram does not let bots write first, so timer alerts need this.
 
 Just write what you want: "I had two eggs and a döner", "The tofu has 150 kcal, not 178", "How much protein is left for today?",
 "Pause the music". The assistant knows every endpoint of the app, chooses the right ones and calls them. It asks before it deletes
 something, and answers ordinary questions, too. "We split a big döner 50/50" logs half of it for each of you. It sees the last 10 messages of the chat; "read the last 30" gives it more.
+
+The bot asks each of you once for your name. `/name Alex`, "call me Alex" or *Names & goals* on the Macros tab change it. There you also choose
+what you want to reach every day: either calories, or grams of carbs, fat and protein, from which the app calculates the calories.
 
 **Privacy:** for this, the last 500 messages of each chat are stored in the database, which is part of the backups. With every message, Gemini
 gets the last ones, the fridge, the shopping list, today's calendar and today's food diary.

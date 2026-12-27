@@ -34,13 +34,36 @@ func NewMacros(r *repo.Macros, products *repo.Products, recipes *Recipes, hub *e
 // Profiles returns both people with their goals.
 func (s *Macros) Profiles(ctx context.Context) ([]domain.Profile, error) { return s.repo.Profiles(ctx) }
 
-// SaveProfile changes the name and goals of a person.
-func (s *Macros) SaveProfile(ctx context.Context, p domain.Profile) error {
-	p.DisplayName = strings.TrimSpace(p.DisplayName)
-	if p.DisplayName == "" || p.Goals.Kcal < 1 {
-		return fmt.Errorf("%w: a name and a calorie goal are required", domain.ErrInvalid)
+// SetName changes the name of a person. An empty one forgets it. Two people with one name could not be told apart.
+func (s *Macros) SetName(ctx context.Context, person, name string) error {
+	name = strings.Join(strings.Fields(name), " ")
+	people, err := s.repo.Profiles(ctx)
+	if err != nil {
+		return err
 	}
-	err := s.repo.SaveProfile(ctx, p)
+	for _, p := range people {
+		if p.Person != person && strings.EqualFold(p.DisplayName, name) {
+			return fmt.Errorf("%w: the other person is already called %s", domain.ErrInvalid, p.DisplayName)
+		}
+	}
+	return s.profileChanged(s.repo.SetName(ctx, person, name))
+}
+
+// SetGoals changes the daily goals of a person.
+func (s *Macros) SetGoals(ctx context.Context, person string, goals domain.Goals) error {
+	goals, err := goals.Settled()
+	if err != nil {
+		return err
+	}
+	return s.profileChanged(s.repo.SetGoals(ctx, person, goals))
+}
+
+// AskName reports whether to ask a person for their name: when nobody has entered or asked for it.
+func (s *Macros) AskName(ctx context.Context, person string) (bool, error) {
+	return s.repo.AskName(ctx, person)
+}
+
+func (s *Macros) profileChanged(err error) error {
 	if err == nil {
 		s.hub.Publish(TopicMacros)
 	}
