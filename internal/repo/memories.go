@@ -9,7 +9,9 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const memoryColumns = "n.id, n.content_text, coalesce(n.event_date, ''), coalesce(n.photo_path, '')"
+const memoryColumns = `n.id, n.content_text, coalesce(n.event_date, ''), coalesce(n.photo_path, ''), n.person, n.description,
+	(SELECT coalesce(group_concat(iif(p.display_name = '', 'Person ' || substr(p.person, 7), p.display_name), ' & '), '')
+		FROM household_profiles p WHERE n.person IN (p.person, 'both'))`
 
 // Memories stores notes about the past and the story of each day.
 type Memories struct{ db *sql.DB }
@@ -17,7 +19,9 @@ type Memories struct{ db *sql.DB }
 // NewMemories returns a Memories repo.
 func NewMemories(db *sql.DB) *Memories { return &Memories{db: db} }
 
-func memoryFields(m *domain.Memory) []any { return []any{&m.ID, &m.Text, &m.EventDate, &m.Photo} }
+func memoryFields(m *domain.Memory) []any {
+	return []any{&m.ID, &m.Text, &m.EventDate, &m.Photo, &m.Person, &m.Description, &m.From}
+}
 
 // List returns all memories, the latest events first and those without a date last.
 func (r *Memories) List(ctx context.Context) ([]domain.Memory, error) {
@@ -27,18 +31,45 @@ func (r *Memories) List(ctx context.Context) ([]domain.Memory, error) {
 	}, "SELECT "+memoryColumns+" FROM memory_notes n ORDER BY n.event_date DESC, n.id DESC")
 }
 
-// Create stores a memory and returns it with its id.
-func (r *Memories) Create(ctx context.Context, m domain.Memory) (domain.Memory, error) {
-	return m, createMemory(ctx, r.db, &m)
+// Save stores a new memory, or changes the one with this id. The fingerprint belongs to a new photo, and the source is what it was imported from;
+// both can be empty. It returns false when that source was imported before.
+func (r *Memories) Save(ctx context.Context, m domain.Memory, fingerprint []byte, source string) (domain.Memory, bool, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return m, false, fmt.Errorf("save memory: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if source != "" {
+		result, err := tx.ExecContext(ctx, "INSERT INTO memory_files (name) VALUES (?) ON CONFLICT DO NOTHING", source)
+		if err != nil {
+			return m, false, fmt.Errorf("save memory: %w", err)
+		}
+		if n, err := result.RowsAffected(); n == 0 || err != nil {
+			return m, false, err
+		}
+	}
+	if m.ID != 0 {
+		err = mustAffect(tx.ExecContext(ctx, "UPDATE memory_notes SET content_text = ?, event_date = nullif(?, ''), person = ? WHERE id = ?", m.Text, m.EventDate, m.Person, m.ID))
+	} else {
+		err = tx.QueryRowContext(ctx, `INSERT INTO memory_notes (source_type, content_text, event_date, photo_path, person, description)
+			VALUES (iif(?3 = '', 'text', 'photo'), ?1, nullif(?2, ''), nullif(?3, ''), ?4, ?5) RETURNING id`,
+			m.Text, m.EventDate, m.Photo, m.Person, m.Description).Scan(&m.ID)
+	}
+	if err == nil && len(fingerprint) > 0 {
+		_, err = tx.ExecContext(ctx, "INSERT INTO memory_photos (fingerprint, note_id) VALUES (?, ?)", fingerprint, m.ID)
+	}
+	if err != nil {
+		return m, false, fmt.Errorf("save memory: %w", err)
+	}
+	return m, true, tx.Commit()
 }
 
-func createMemory(ctx context.Context, db rowQuerier, m *domain.Memory) error {
-	err := db.QueryRowContext(ctx, `INSERT INTO memory_notes (source_type, content_text, event_date, photo_path)
-		VALUES (iif(?3 = '', 'text', 'photo'), ?1, nullif(?2, ''), nullif(?3, '')) RETURNING id`, m.Text, m.EventDate, m.Photo).Scan(&m.ID)
-	if err != nil {
-		return fmt.Errorf("save memory: %w", err)
-	}
-	return nil
+// Photos returns what the photos of all memories look like, also of deleted ones.
+func (r *Memories) Photos(ctx context.Context) ([]domain.MemoryPhoto, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.MemoryPhoto, error) {
+		var p domain.MemoryPhoto
+		return p, rows.Scan(&p.MemoryID, &p.Fingerprint)
+	}, "SELECT coalesce(note_id, 0), fingerprint FROM memory_photos")
 }
 
 // Get returns one memory.
@@ -50,26 +81,6 @@ func (r *Memories) Get(ctx context.Context, id int64) (domain.Memory, error) {
 // Delete removes a memory together with the days it was shown.
 func (r *Memories) Delete(ctx context.Context, id int64) error {
 	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM memory_notes WHERE id = ?", id))
-}
-
-// Import stores the memory of a file. It returns false when the file was imported before.
-func (r *Memories) Import(ctx context.Context, file string, m domain.Memory) (bool, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("import memory: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, "INSERT INTO memory_files (name) VALUES (?) ON CONFLICT DO NOTHING", file)
-	if err != nil {
-		return false, fmt.Errorf("import memory: %w", err)
-	}
-	if n, err := result.RowsAffected(); n == 0 || err != nil {
-		return false, err
-	}
-	if err := createMemory(ctx, tx, &m); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
 }
 
 // Skip remembers a file that cannot become a memory, so that it is not read again.

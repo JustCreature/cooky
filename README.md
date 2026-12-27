@@ -170,7 +170,8 @@ Add memories on the Home screen, send `/memory …` to the bot (also as the capt
 photos, `.txt` files or a data export from Instagram into `data/memories`. [docs/memories.md](docs/memories.md) explains step by step
 how to get them and what happens with them.
 
-Each file becomes one memory; a name like `2024-07-31 beach.txt` sets the date. Without a text, Gemini describes the photo and reads the
+The same photo from two sources is one memory, a folder with your name says whose memories they are, and one JSON file can hold many texts.
+Every other file becomes one memory; a name like `2024-07-31 beach.txt` sets the date. Without a text, Gemini describes the photo and reads the
 writing on it. The date is the one that the camera saved in the file. Photos sent through Telegram come without it, and so do HEIC photos
 and photos over 8 MB that are added on Home: type the date in there.
 

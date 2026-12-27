@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
-import { api, change, unwrap } from "../../api/client";
+import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
@@ -13,6 +13,10 @@ import { pictureUrl } from "../fridge/products";
 
 export const formatDay = (day: string) =>
   new Date(`${day}T12:00:00`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+
+/** Whose memory it is, when it happened, and which file it comes from. */
+export const originOf = ({ from, event_date, description }: Schemas["Memory"]) =>
+  [from, event_date && formatDay(event_date), description].filter(Boolean).join(" · ");
 
 export function MemoriesSheet({ onClose }: { onClose: () => void }) {
   const { data } = useData("memories", () => unwrap(api.GET("/api/memories")));
@@ -48,7 +52,7 @@ export function MemoriesSheet({ onClose }: { onClose: () => void }) {
           {memory.photo && <Image source={{ uri: pictureUrl(memory.photo) }} style={styles.photo} />}
           <View style={styles.fill}>
             <Text numberOfLines={3} style={styles.memory}>{memory.text}</Text>
-            {memory.event_date && <Text style={styles.date}>{formatDay(memory.event_date)}</Text>}
+            {originOf(memory) !== "" && <Text numberOfLines={1} style={styles.date}>{originOf(memory)}</Text>}
           </View>
           <Button
             label="✕"

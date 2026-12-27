@@ -141,8 +141,9 @@ func (f *telegramFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply(true, updates)
 }
 
-// runJobs starts the bot and the alerts, and stops them before the database closes.
-func (k kitchen) runJobs(t *testing.T) {
+// runJobs starts the bot, the alerts and the import of memories, and stops them before the database closes. A test that wants another round has
+// to stop the first one.
+func (k kitchen) runJobs(t *testing.T) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -150,10 +151,12 @@ func (k kitchen) runJobs(t *testing.T) {
 		defer close(done)
 		k.app.Run(ctx)
 	}()
-	t.Cleanup(func() {
+	stop = func() {
 		cancel()
 		<-done
-	})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 // eventually is patient, because starting the fake yt-dlp takes seconds on a busy computer.

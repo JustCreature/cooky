@@ -6,7 +6,7 @@ import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Note } from "../../ui/controls";
 import { pictureUrl } from "../fridge/products";
-import { formatDay, MemoriesSheet } from "./MemoriesSheet";
+import { MemoriesSheet, originOf } from "./MemoriesSheet";
 
 export function MemoryCard({ day }: { day: string }) {
   const [open, setOpen] = useState(false);
@@ -22,7 +22,7 @@ export function MemoryCard({ day }: { day: string }) {
         <>
           {memory.photo && <Image source={{ uri: pictureUrl(memory.photo) }} resizeMode="cover" style={styles.photo} />}
           <Text style={styles.story} numberOfLines={8}>{memory.story}</Text>
-          {memory.event_date && <Text style={styles.date}>{formatDay(memory.event_date)}</Text>}
+          {originOf(memory) !== "" && <Text numberOfLines={2} style={styles.date}>{originOf(memory)}</Text>}
         </>
       ) : (
         <Note>Write down a few memories, and one of them comes back every day.</Note>
