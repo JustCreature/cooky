@@ -10,9 +10,12 @@ const (
 
 // Feedback is what somebody says about the app itself, such as a problem or an idea.
 type Feedback struct {
-	Text   string
-	Source string
-	Sender string // first name, if known
-	Page   string // what the screen showed, such as "#cook/12"
-	At     time.Time
+	ID          int64      `json:"id"`
+	Text        string     `json:"text"`
+	Source      string     `json:"source" enum:"app,telegram"`
+	Sender      string     `json:"sender,omitempty" doc:"First name, if known"`
+	Page        string     `json:"page,omitempty" example:"#cook/12" doc:"What the screen showed"`
+	At          time.Time  `json:"created_at"`
+	AddressedAt *time.Time `json:"addressed_at,omitempty" doc:"Missing as long as nobody has done anything about it"`
+	PullRequest string     `json:"pr_url,omitempty" doc:"What has addressed it"`
 }

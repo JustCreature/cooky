@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("stores feedback that was typed and said", async ({ page }) => {
   const stored: unknown[] = [];
   await page.route("**/api/feedback", async (route) => {
-    stored.push(route.request().postDataJSON());
+    if (route.request().method() === "POST") stored.push(route.request().postDataJSON());
     await route.continue();
   });
   await page.goto("/#macros");
@@ -39,6 +39,24 @@ test("stores feedback that was typed and said", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("Stored, thank you");
   await expect(form).toBeHidden();
   expect(stored).toEqual([{ text: "The numbers are small. The colors are hard to read.", page: "#macros" }]);
+});
+
+test("shows what has become of feedback", async ({ page, request }) => {
+  const text = "The oven symbol looks like a washing machine";
+  await request.post("/api/feedback", { data: { text, page: "#cook" } });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Feedback" }).click();
+  const item = page.getByRole("dialog", { name: "Feedback" }).getByRole("group", { name: text });
+  page.once("dialog", (question) => void question.dismiss());
+  await item.getByRole("button", { name: "Done" }).click();
+  await expect(item.getByRole("button", { name: "Reopen" })).toHaveCount(0); // changed their mind
+  page.once("dialog", (question) => void question.accept("https://github.com/JustCreature/cooky/pull/36"));
+  await item.getByRole("button", { name: "Done" }).click();
+  await expect(item).toContainText("done");
+  await expect(item.getByRole("button", { name: "Open the pull request" })).toHaveText("#36");
+  await item.getByRole("button", { name: "Reopen" }).click();
+  await expect(item).not.toContainText("done");
+  await expect(item.getByRole("button", { name: "Open the pull request" })).toHaveCount(0);
 });
 
 test("keeps the text when it cannot be stored", async ({ page }) => {

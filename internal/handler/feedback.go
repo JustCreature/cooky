@@ -19,6 +19,22 @@ type feedbackInput struct {
 	}
 }
 
+type listFeedbackInput struct {
+	Open bool `query:"open" doc:"Only what nobody has addressed"`
+}
+
+type feedbackOutput struct {
+	Body []domain.Feedback `nullable:"false"`
+}
+
+type addressFeedbackInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Addressed   bool   `json:"addressed" doc:"false opens it again and forgets the pull request"`
+		PullRequest string `json:"pr_url,omitempty" pattern:"^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+$" maxLength:"200" example:"https://github.com/JustCreature/cooky/pull/36" doc:"What has addressed it"`
+	}
+}
+
 type recordingInput struct {
 	Body struct {
 		Audio []byte `json:"audio" doc:"WAV recording, base64 encoded"`
@@ -40,6 +56,22 @@ func registerFeedback(api huma.API, svc *service.Feedback) {
 		DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *feedbackInput) (*struct{}, error) {
 		return nil, svc.Store(ctx, domain.Feedback{Text: in.Body.Text, Source: domain.FeedbackApp, Page: in.Body.Page})
+	})
+
+	register(api, huma.Operation{
+		OperationID: "list-feedback", Method: http.MethodGet, Path: "/api/feedback", Tags: tags,
+		Summary: "What people have said about this app itself, the newest first, and what has become of it",
+	}, func(ctx context.Context, in *listFeedbackInput) (*feedbackOutput, error) {
+		list, err := svc.List(ctx, in.Open)
+		return &feedbackOutput{Body: list}, err
+	})
+
+	register(api, huma.Operation{
+		OperationID: "address-feedback", Method: http.MethodPatch, Path: "/api/feedback/{id}", Tags: tags,
+		Summary:       "Mark feedback as addressed, with the pull request that did it, or as open again. Only when somebody asks for that",
+		DefaultStatus: http.StatusNoContent, Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *addressFeedbackInput) (*struct{}, error) {
+		return nil, svc.Address(ctx, in.ID, in.Body.Addressed, in.Body.PullRequest)
 	})
 
 	register(api, huma.Operation{

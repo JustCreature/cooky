@@ -140,10 +140,13 @@ The speech bubble in the bottom bar takes notes about everything that does not w
 Gemini writes down what you say, and you can correct it before you save. In Telegram, send `/feedback the timer is too small`, or `/feedback`
 alone and then a text or voice message. Below a screenshot it works as well, but only the words are stored.
 
-It is only stored in the database, to plan work from it later. To read all of it:
+It is only stored in the database, to plan work from it later. Below the form, you see what is still open and what was done last. *Done* marks an
+entry, best with the link of the pull request that did it. The same from a terminal:
 
 ```bash
-sqlite3 -header -column data/kitchen.db "SELECT created_at, source, sender, page, text FROM feedback ORDER BY id"
+curl -s "localhost:8090/api/feedback?open=true"
+curl -X PATCH localhost:8090/api/feedback/7 -H 'Content-Type: application/json' \
+  -d '{"addressed": true, "pr_url": "https://github.com/JustCreature/cooky/pull/43"}'
 ```
 
 ## Voice control

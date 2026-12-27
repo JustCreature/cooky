@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
 )
 
 const transcriptOf = "Write down what is said in a recording"
@@ -36,6 +38,46 @@ func TestFeedbackFromTheScreen(t *testing.T) {
 	var at time.Time
 	if err := k.conn.QueryRowContext(t.Context(), "SELECT created_at FROM feedback").Scan(&at); err != nil || !at.Equal(k.clock.Now()) {
 		t.Errorf("time = %s, %v", at, err)
+	}
+}
+
+func TestFeedbackIsAddressed(t *testing.T) {
+	k := start(t)
+	for _, text := range []string{"Too small", "Too loud", "Too slow"} {
+		call[any](t, k, http.MethodPost, "/api/feedback", map[string]any{"text": text, "page": "#home"})
+	}
+	list := func(query string) string {
+		t.Helper()
+		var out []string
+		for _, f := range call[[]domain.Feedback](t, k, http.MethodGet, "/api/feedback"+query, nil) {
+			state := "open"
+			if f.AddressedAt != nil {
+				state = "done " + f.AddressedAt.Format(time.DateOnly) + " " + f.PullRequest
+			}
+			out = append(out, fmt.Sprintf("%d %s %s: %s", f.ID, f.Page, f.Text, strings.TrimSpace(state)))
+		}
+		return strings.Join(out, "\n")
+	}
+	const pr = "https://github.com/JustCreature/cooky/pull/36"
+	call[any](t, k, http.MethodPatch, "/api/feedback/1", map[string]any{"addressed": true, "pr_url": pr})
+	call[any](t, k, http.MethodPatch, "/api/feedback/3", map[string]any{"addressed": true}) // without any work, for example a question
+	if got := list(""); got != "3 #home Too slow: done "+today+"\n2 #home Too loud: open\n1 #home Too small: done "+today+" "+pr {
+		t.Errorf("feedback =\n%s", got)
+	}
+	if got := list("?open=true"); got != "2 #home Too loud: open" {
+		t.Errorf("open feedback = %s", got)
+	}
+	call[any](t, k, http.MethodPatch, "/api/feedback/1", map[string]any{"addressed": false, "pr_url": pr}) // it did not help
+	if got := list("?open=true"); got != "2 #home Too loud: open\n1 #home Too small: open" {
+		t.Errorf("open again = %s", got)
+	}
+	for name, c := range map[string]struct {
+		id, code int
+		url      string
+	}{"no such feedback": {9, 404, pr}, "a script": {1, 422, "javascript:alert(1)//github.com/a/b/pull/1"}, "another website": {1, 422, "https://example.com/a/b/pull/1"}} {
+		if code, _ := k.send(t, http.MethodPatch, fmt.Sprintf("/api/feedback/%d", c.id), map[string]any{"addressed": true, "pr_url": c.url}); code != c.code {
+			t.Errorf("%s = %d, want %d", name, code, c.code)
+		}
 	}
 }
 

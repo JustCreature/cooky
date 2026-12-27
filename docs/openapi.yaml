@@ -118,6 +118,22 @@ components:
       required:
         - name
       type: object
+    AddressFeedbackInputBody:
+      additionalProperties: false
+      properties:
+        addressed:
+          description: false opens it again and forgets the pull request
+          type: boolean
+        pr_url:
+          description: What has addressed it
+          examples:
+            - https://github.com/JustCreature/cooky/pull/36
+          maxLength: 200
+          pattern: ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+$
+          type: string
+      required:
+        - addressed
+      type: object
     Aisle:
       additionalProperties: false
       properties:
@@ -407,6 +423,43 @@ components:
           type: string
       required:
         - name
+      type: object
+    Feedback:
+      additionalProperties: false
+      properties:
+        addressed_at:
+          description: Missing as long as nobody has done anything about it
+          format: date-time
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        page:
+          description: What the screen showed
+          examples:
+            - "#cook/12"
+          type: string
+        pr_url:
+          description: What has addressed it
+          type: string
+        sender:
+          description: First name, if known
+          type: string
+        source:
+          enum:
+            - app
+            - telegram
+          type: string
+        text:
+          type: string
+      required:
+        - id
+        - text
+        - source
+        - created_at
       type: object
     FeedbackInputBody:
       additionalProperties: false
@@ -2470,6 +2523,34 @@ paths:
       tags:
         - System
   /api/feedback:
+    get:
+      operationId: list-feedback
+      parameters:
+        - description: Only what nobody has addressed
+          explode: false
+          in: query
+          name: open
+          schema:
+            description: Only what nobody has addressed
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/Feedback"
+                type: array
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: What people have said about this app itself, the newest first, and what has become of it
+      tags:
+        - Feedback
     post:
       operationId: store-feedback
       requestBody:
@@ -2525,6 +2606,46 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
       summary: Write down what a recording says, without storing it
+      tags:
+        - Feedback
+  /api/feedback/{id}:
+    patch:
+      operationId: address-feedback
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddressFeedbackInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Mark feedback as addressed, with the pull request that did it, or as open again. Only when somebody asks for that
       tags:
         - Feedback
   /api/fridge/barcode:
