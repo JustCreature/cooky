@@ -56,7 +56,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	ambient := service.NewAmbient(
 		&weather.Client{HTTP: client, BaseURL: cfg.WeatherURL, Latitude: cfg.Latitude, Longitude: cfg.Longitude},
 		&photos.Client{HTTP: client, BaseURL: cfg.PhotosURL},
-		cfg.BackgroundDir(), cfg.Zone, now,
+		cfg.BackgroundDir(), hub, cfg.Zone, now,
 	)
 
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)

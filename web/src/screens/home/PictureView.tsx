@@ -1,11 +1,12 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { api, unwrap } from "../../api/client";
+import { api, change, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { open } from "../../shell/tabs";
 import { color, compactWidth } from "../../theme";
 import { Icon, type IconName } from "../../ui/Icon";
 import { clockTime, dayKey, longDate, useMinute } from "../../ui/time";
+import { useBusy } from "../../ui/useBusy";
 import { css } from "../../ui/web";
 import { useWeather } from "./useWeather";
 
@@ -16,6 +17,8 @@ export function PictureView({ onLeave }: { onLeave: () => void }) {
   const weather = useWeather(now);
   const { data: home } = useData("home", () => unwrap(api.GET("/api/home")), day);
   const { data: today } = useData("memories", () => unwrap(api.GET("/api/memories/today")), day);
+  const [busy, run] = useBusy();
+  const next = () => run(() => change("background", api.POST("/api/home/background/next")));
   const goHome = () => {
     onLeave();
     open("home");
@@ -28,7 +31,13 @@ export function PictureView({ onLeave }: { onLeave: () => void }) {
         <Text style={styles.line}>{longDate(now)}</Text>
         {weather && <Text aria-label="Weather" style={styles.line}>{`${Math.round(weather.temperature_c)}°C ${weather.condition}`}</Text>}
       </View>
-      {today?.memory && <Text aria-label="Memory of the Day" numberOfLines={5} style={styles.memory}>{today.memory.story}</Text>}
+      <View style={styles.bottom}>
+        {today?.memory && <Text aria-label="Memory of the Day" numberOfLines={5} style={styles.memory}>{today.memory.story}</Text>}
+        <Pressable role="button" aria-label="Next picture" disabled={busy} onPress={next} style={[styles.chip, busy && styles.busy]}>
+          <Icon name="picture" color={color.text} />
+          <Text style={styles.count}>{busy ? "Loading…" : "Next picture"}</Text>
+        </Pressable>
+      </View>
       {home && <Shortcut icon="calendar" count={home.events.length} name="events today" style={styles.events} onPress={goHome} />}
       {home && (
         <Shortcut
@@ -53,7 +62,7 @@ interface ShortcutProps {
 
 function Shortcut({ icon, count, name, style, onPress }: ShortcutProps) {
   return (
-    <Pressable role="button" aria-label={`${count} ${name}`} onPress={onPress} style={[styles.shortcut, style]}>
+    <Pressable role="button" aria-label={`${count} ${name}`} onPress={onPress} style={[styles.chip, styles.shortcut, style]}>
       <Icon name={icon} color={color.text} />
       {count > 0 && <Text style={styles.count}>{count}</Text>}
     </Pressable>
@@ -67,21 +76,18 @@ const styles = StyleSheet.create({
   top: { position: "absolute", top: 4, left: 8, pointerEvents: "none" },
   clock: { color: color.text, fontSize: 56, lineHeight: 62, fontWeight: "700", fontVariant: ["tabular-nums"], ...shadow },
   line: { color: color.text, fontSize: 18, lineHeight: 26, fontWeight: "600", ...shadow },
+  bottom: { position: "absolute", left: 0, bottom: 0, width: "60%", maxWidth: compactWidth, alignItems: "flex-start", gap: 10, pointerEvents: "box-none" },
   memory: {
-    position: "absolute",
-    left: 8,
-    bottom: 8,
-    width: "60%",
-    maxWidth: compactWidth,
+    paddingLeft: 8,
     color: color.text,
     fontSize: 17,
     lineHeight: 25,
     pointerEvents: "none",
     ...shadow,
   },
-  shortcut: {
-    position: "absolute",
-    right: 0,
+  shortcut: { position: "absolute", right: 0 },
+  busy: { opacity: 0.6 },
+  chip: {
     minWidth: 52,
     minHeight: 52,
     paddingHorizontal: 14,

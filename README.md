@@ -55,6 +55,9 @@ Another tap brings the app back. The picture also comes by itself when nobody ha
 15 minutes on another one, and a tap leads back to where you were. It stays away while a dialog is open or a video plays, and on the other
 tabs also while you cook. Black-and-white pictures are skipped.
 
+There is a new picture every day. *Next picture* below the memory shows another one, and so does "show another picture" in Telegram or by voice.
+It appears on all screens and stays until midnight.
+
 The app cannot keep the iPad awake. For a screen that is always on, set *Settings → Display & Brightness → Auto-Lock* to *Never*.
 
 ## At the supermarket

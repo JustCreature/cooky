@@ -88,7 +88,7 @@ createServer((req, res) => {
     res.end(JSON.stringify({ current: { temperature_2m: 7.6, weather_code: 3 } }));
   } else if (pathname.startsWith("/seed/")) {
     res.setHeader("Content-Type", "image/webp");
-    res.end(pixel);
+    res.end(Buffer.concat([pixel, Buffer.from(pathname)])); // every address has another picture, although they look the same
   } else if (pathname === "/authorize") {
     // Without show_dialog, Spotify takes the account that the browser used last.
     const link = (name) => `<a href="${searchParams.get("redirect_uri")}?code=${name}&state=${searchParams.get("state")}">Continue as ${name}</a>`;

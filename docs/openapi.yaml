@@ -2053,6 +2053,14 @@ components:
         - carbs
         - source
       type: object
+    VersionOutputBody:
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+      required:
+        - version
+      type: object
     VoiceInputBody:
       additionalProperties: false
       properties:
@@ -2813,6 +2821,52 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Service Unavailable
       summary: Background photo of the day
+      tags:
+        - Home
+  /api/home/background/next:
+    post:
+      operationId: next-background
+      responses:
+        "204":
+          description: No Content
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Show another picture in the background, on all screens. It stays until midnight
+      tags:
+        - Home
+  /api/home/background/version:
+    get:
+      operationId: get-background-version
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionOutputBody"
+          description: OK
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Service Unavailable
+      summary: Which background photo is shown now. It changes with the photo
       tags:
         - Home
   /api/home/items:

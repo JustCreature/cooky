@@ -40,6 +40,36 @@ test("a tap shows the picture with time, weather and memory, and another one bri
   await request.delete(`/api/home/items/${task.id}`);
 });
 
+test("the button below the memory shows another picture on all screens, and it stays", async ({ page, request, context }) => {
+  await request.post("/api/memories", { data: { text: "The goose at the lake" } });
+  const phone = await context.newPage();
+  await Promise.all([page.goto("/"), phone.goto("/")]);
+  const shown = (screen: Page) => screen.evaluate(() => document.querySelector<HTMLElement>("[style*='/api/home/background']")?.style.backgroundImage);
+  await expect.poll(() => shown(page)).toContain("version=");
+  await expect.poll(() => shown(phone)).toBe(await shown(page));
+  const first = await shown(page);
+
+  await page.mouse.click(between.x, between.y);
+  const button = page.getByRole("button", { name: "Next picture" });
+  const memory = await picture(page).getByText("Remember the goose?").boundingBox();
+  const place = await button.boundingBox();
+  expect(place && memory && place.y >= memory.y + memory.height && place.x < 100).toBe(true);
+  await button.click();
+  await expect.poll(() => shown(page)).not.toBe(first);
+  const second = await shown(page);
+  await expect.poll(() => shown(phone)).toBe(second);
+  await expect(picture(page)).toBeVisible(); // the tap did not lead back to the app
+  await page.reload();
+  await expect.poll(() => shown(page)).toBe(second);
+
+  await page.mouse.click(between.x, between.y);
+  await page.route("**/api/home/background/next", (route) => route.fulfill({ status: 503, json: { detail: "no other picture" } }));
+  await button.click();
+  await expect(page.getByRole("alert")).toContainText("no other picture");
+  await expect(button).toBeEnabled();
+  expect(await shown(page)).toBe(second);
+});
+
 test("the picture comes when nobody touches the home screen for three minutes", async ({ page }) => {
   await page.clock.install();
   await page.goto("/");

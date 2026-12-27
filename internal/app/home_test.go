@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -206,6 +208,80 @@ func TestBackgroundIsColourful(t *testing.T) {
 	k.remote.pale.Store(1000)
 	if !gray(tint()) || k.remote.pictures.Load() != 10 {
 		t.Errorf("%d downloads, want a gray picture after six of them", k.remote.pictures.Load()-4)
+	}
+}
+
+func TestAnotherBackground(t *testing.T) {
+	k := start(t)
+	show := func() (version, picture string) {
+		t.Helper()
+		v := call[struct{ Version string }](t, k, http.MethodGet, "/api/home/background/version", nil)
+		status, data := k.send(t, http.MethodGet, "/api/home/background?version="+v.Version, nil)
+		if status != 200 || v.Version == "" {
+			t.Fatalf("version %q, status %d", v.Version, status)
+		}
+		return v.Version, string(data)
+	}
+	const next = "/api/home/background/next"
+	version, picture := show()
+	feed, stop := k.hub.Subscribe()
+	defer stop()
+
+	seen := map[string]bool{picture: true}
+	for range 3 {
+		before := version
+		call[any](t, k, http.MethodPost, next, nil)
+		if event := <-feed; event.Type != "background" {
+			t.Errorf("published %q, want background", event.Type)
+		}
+		if version, picture = show(); version == before || seen[picture] {
+			t.Errorf("version %s after %s, seen before: %t", version, before, seen[picture])
+		}
+		seen[picture] = true
+	}
+	if again, same := show(); again != version || same != picture {
+		t.Error("the picture changed by itself")
+	}
+
+	k.remote.down.Store(true)
+	if code, answer := k.send(t, http.MethodPost, next, nil); code != 503 || !strings.Contains(string(answer), "another picture could not be loaded") {
+		t.Errorf("without a network = %d %s", code, answer)
+	}
+	if again, same := show(); again != version || same != picture {
+		t.Error("the picture is gone after a failure")
+	}
+	k.remote.down.Store(false)
+	k.remote.pale.Store(1000) // these all look the same
+	call[any](t, k, http.MethodPost, next, nil)
+	if code, _ := k.send(t, http.MethodPost, next, nil); code != 503 {
+		t.Errorf("the same picture again = %d, want 503", code)
+	}
+	k.remote.pale.Store(0)
+	k.clock.Advance(24 * time.Hour)
+	if tomorrow, _ := show(); !strings.HasPrefix(tomorrow, "2026-12-26-001") {
+		t.Errorf("the next day has %s", tomorrow)
+	}
+	if files, err := filepath.Glob(filepath.Join(k.dir, "backgrounds", "*")); err != nil || len(files) != 1 {
+		t.Errorf("files = %v, %v, want only the current one", files, err)
+	}
+}
+
+func TestBackgroundOfAnEarlierVersionOfTheApp(t *testing.T) {
+	k := start(t)
+	dir := filepath.Join(k.dir, "backgrounds")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	old := backdrop("/seed/"+today+"-1/2048/1536.webp", true) // the picture that comes first today
+	if err := os.WriteFile(filepath.Join(dir, today+".webp"), old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, data := k.send(t, http.MethodGet, "/api/home/background", nil); !bytes.Equal(data, old) || k.remote.pictures.Load() != 0 {
+		t.Errorf("%d downloads, want the picture that is there", k.remote.pictures.Load())
+	}
+	call[any](t, k, http.MethodPost, "/api/home/background/next", nil)
+	if _, data := k.send(t, http.MethodGet, "/api/home/background", nil); bytes.Equal(data, old) {
+		t.Error("the next picture is the same one")
 	}
 }
 
