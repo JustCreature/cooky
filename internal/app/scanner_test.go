@@ -90,7 +90,7 @@ const oatLabel = `{"found":true,"name":"Hafer Barista","barcode":"","category":"
 
 func TestScanningABarcode(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 500}) // not needed
+	k.remote.gemini.set("", down(500)) // not needed
 	found := scan(t, k, misoCode)
 	if d := found.Draft; found.Source != "off" || sure(found.Origin) != 95 || d.Name != "Misopaste (Arche)" || d.Barcode != misoCode || d.Kcal != 198 || d.Protein != 12 {
 		t.Fatalf("found = %+v", found)
@@ -134,7 +134,7 @@ func TestScanningANutritionTable(t *testing.T) {
 	if unknown := scan(t, k, unknownCode); unknown.Draft.Barcode != unknownCode || unknown.Draft.Name != "Hafer Barista" {
 		t.Errorf("unknown barcode = %+v", unknown)
 	}
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	if name := scan(t, k, mysteryCode); name.Draft.Name != "Oat drink" || name.Source != "shopping" || name.Confidence != nil {
 		t.Errorf("without Gemini = %+v", name)
 	}

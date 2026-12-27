@@ -42,7 +42,7 @@ func onePost(file, caption string) []byte {
 
 func TestInstagramExportBecomesMemories(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	picture := photo(t, "")
 	k.library(t, map[string][]byte{
 		"instagram-alex/your_instagram_activity/media/posts_1.json":                       []byte(instagramPosts),

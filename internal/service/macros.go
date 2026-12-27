@@ -109,6 +109,9 @@ func (s *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal
 // It returns what is in the diary now, because the app calculates the values of a portion.
 func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry, error) {
 	entry := domain.MacroEntry{Date: n.Date, Person: n.Person, Meal: n.Meal}
+	if n.ProductID == 0 || n.Packaged() {
+		n.Unit = cmp.Or(n.Unit, "g")
+	}
 	var err error
 	switch {
 	case n.Packaged():
@@ -156,6 +159,7 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	if !product.HasNutrition() {
 		return fmt.Errorf("%w: add the nutrition of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
+	n.Unit = cmp.Or(n.Unit, product.DefaultUnit) // two eggs, not 2 g of egg
 	grams, ok := product.Grams(amount, n.Unit)
 	if !ok {
 		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)

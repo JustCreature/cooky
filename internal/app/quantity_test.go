@@ -173,7 +173,7 @@ func TestAPhotoReplacesWhatTheCheckMarkCounted(t *testing.T) {
 	twice := func(quantity int) string {
 		return strings.Replace(milk, `"photo":1`, fmt.Sprintf(`"photo":0,"package_quantity":1000,"quantity":%d`, quantity), 1)
 	}
-	k.remote.gemini.when(matchesOf, `{"matches":[{"bought":0,"fridge_id":1,"list_ids":[]},{"bought":1,"fridge_id":1,"list_ids":[]}]}`)
+	k.remote.gemini.pick("The purchase: Frische Vollmilch", "Milk")
 	k.remote.gemini.when(groceriesOf, `{"products":[`+twice(2000)+`,`+twice(1000)+`]}`) // the same milk from two sides
 	k.photograph(t, "", "", "", "")
 	k.waitForMessage(t, "• Milk (2.5 l): ")
@@ -189,7 +189,7 @@ func TestPhotosThatFailAreNotCountedTwice(t *testing.T) {
 	miso := measured("Miso", "g", 100, 300)
 	miso["barcode"] = misoCode
 	k.addProduct(t, miso)
-	k.remote.gemini.set("", map[string]int{"fast": 500})
+	k.remote.gemini.set("", down(500))
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "", misoCode, "") // the barcode is known, but Gemini has to look at the second one
 	k.waitForMessage(t, "Send /fridge to try these photos again")

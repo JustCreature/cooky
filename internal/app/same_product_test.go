@@ -14,9 +14,7 @@ import (
 )
 
 // matching makes Gemini say that everything that was bought is this product.
-func (k kitchen) matching(id int64) {
-	k.remote.gemini.when(matchesOf, fmt.Sprintf(`{"matches":[{"bought":0,"fridge_id":%d,"list_ids":[]}]}`, id))
-}
+func (k kitchen) matching(name string) { k.remote.gemini.pick("The purchase: ", name) }
 
 func (k kitchen) tick(t *testing.T, name string) {
 	t.Helper()
@@ -68,7 +66,7 @@ func TestScanningTheSamePackageAgain(t *testing.T) {
 
 	// Under another name, Gemini recognises it.
 	k.remote.gemini.set(strings.Replace(oatLabel, "Hafer Barista", "Oat Drink Barista (Oatly)", 1), nil)
-	k.matching(oat.ID)
+	k.matching(oat.Name)
 	if again := scan(t, k, ""); again.ProductID != oat.ID || again.Draft.Name != "Hafer Barista" {
 		t.Errorf("another name = %+v, want the same product with its own name", again)
 	}
@@ -91,13 +89,13 @@ func TestTickingOffSomethingTheFridgeKnowsUnderAnotherName(t *testing.T) {
 	k := start(t)
 	eggs := k.addProduct(t, product("Bio-Eier (Alnatura)", "out"))
 	k.remote.gemini.set("", nil)
-	k.matching(eggs.ID)
+	k.matching(eggs.Name)
 	k.tick(t, "Eggs")
 	if got := k.stock(t); got != "Bio-Eier (Alnatura) have" {
 		t.Errorf("fridge = %q, want the eggs that it knows", got)
 	}
 
-	k.remote.gemini.set("", map[string]int{"fast": 503}) // from now on the name is known, also without Gemini
+	k.remote.gemini.set("", down(503)) // from now on the name is known, also without Gemini
 	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", eggs.ID), map[string]any{"stock_status": "out"})
 	call[any](t, k, http.MethodPost, "/api/shopping/clear-bought", nil)
 	k.tick(t, "eggs")
@@ -157,7 +155,7 @@ func TestFactsReplaceAnEstimateOfTheSameProduct(t *testing.T) {
 func TestTypingALearnedNameMakesNoSecondEntry(t *testing.T) {
 	k := start(t)
 	eggs := k.addProduct(t, product("Bio-Eier (Alnatura)", "out"))
-	k.matching(eggs.ID)
+	k.matching(eggs.Name)
 	k.tick(t, "Eggs")
 	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", eggs.ID), map[string]any{"stock_status": "out"})
 	if got := k.addProduct(t, product("eggs", "have")); got.ID != eggs.ID || got.Name != "Bio-Eier (Alnatura)" || got.StockStatus != "have" {
@@ -193,7 +191,7 @@ func TestAScannedNameIsLearnedWhenItIsSaved(t *testing.T) {
 	recipe["ingredients"] = []map[string]any{{"name": "Oat Drink Barista (Oatly)", "amount": 200, "unit": "ml", "store_category": "dairy"}}
 	waiting := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", recipe)
 	k.remote.gemini.set(strings.Replace(oatLabel, "Hafer Barista", "Oat Drink Barista (Oatly)", 1), nil)
-	k.matching(oat.ID)
+	k.matching(oat.Name)
 
 	seen := scan(t, k, "")
 	if seen.ProductID != oat.ID || seen.PackageName != "Oat Drink Barista (Oatly)" {

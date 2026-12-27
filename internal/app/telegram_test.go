@@ -210,7 +210,7 @@ func TestTasksFromTelegram(t *testing.T) {
 	if models := strings.Join(k.remote.gemini.models, ","); models != "fast" {
 		t.Errorf("understood by %s, want the fast model", models)
 	}
-	k.remote.gemini.set("", map[string]int{"fast": 503})
+	k.remote.gemini.set("", down(503))
 	k.remote.telegram.receive(partnerB, "something else")
 	k.waitForMessage(t, "Gemini is overloaded")
 }

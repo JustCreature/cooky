@@ -38,7 +38,8 @@ var fileDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 // Memories keeps notes about the past and tells one of them every day.
 type Memories struct {
 	repo    *repo.Memories
-	gemini  *gemini.Client
+	teller  *gemini.Client
+	quick   *gemini.Client
 	uploads *Uploads
 	dir     string // files to import
 	hub     *events.Hub
@@ -49,9 +50,10 @@ type Memories struct {
 	retryAt time.Time  // when to ask Gemini again after a failure
 }
 
-// NewMemories returns a Memories service that imports files from dir.
-func NewMemories(r *repo.Memories, g *gemini.Client, uploads *Uploads, dir string, hub *events.Hub, zone *time.Location, now func() time.Time) *Memories {
-	return &Memories{repo: r, gemini: g, uploads: uploads, dir: dir, hub: hub, zone: zone, now: now}
+// NewMemories returns a Memories service that imports files from dir. The teller writes one story a day, and the quick client
+// describes the photos, which can be hundreds.
+func NewMemories(r *repo.Memories, teller, quick *gemini.Client, uploads *Uploads, dir string, hub *events.Hub, zone *time.Location, now func() time.Time) *Memories {
+	return &Memories{repo: r, teller: teller, quick: quick, uploads: uploads, dir: dir, hub: hub, zone: zone, now: now}
 }
 
 // List returns all memories.
@@ -131,7 +133,7 @@ func (s *Memories) tell(ctx context.Context, m domain.Memory, day string) (strin
 	if m.EventDate != "" {
 		note += " It happened on " + m.EventDate + "."
 	}
-	err := s.gemini.JSON(ctx, storyRequests, note+"\nNote:\n"+m.Text, object(map[string]any{"story": text()}, "story"), &answer)
+	err := s.teller.JSON(ctx, storyRequests, note+"\nNote:\n"+m.Text, object(map[string]any{"story": text()}, "story"), &answer)
 	if err == nil && strings.TrimSpace(answer.Story) == "" {
 		err = errors.New("empty story")
 	}
@@ -186,7 +188,7 @@ func (s *Memories) look(ctx context.Context, m domain.Memory, data []byte, descr
 			return m, err
 		}
 		schema := object(map[string]any{"text": text(), "writing": text(), "date": text()}, "text", "writing", "date")
-		err = s.gemini.JSON(ctx, "You look at the private photos of a household.", photoRequest, schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large})
+		err = s.quick.JSON(ctx, "You look at the private photos of a household.", photoRequest, schema, &seen, gemini.Attachment{MIME: "image/jpeg", Data: large})
 		if err != nil && (m.Text == "" || !errors.Is(err, domain.ErrInvalid)) { // invalid: Gemini refuses this photo for good
 			return m, err
 		}

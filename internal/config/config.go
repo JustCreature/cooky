@@ -41,10 +41,12 @@ type Config struct {
 
 	YTDLP string // command that downloads reels
 
-	GeminiKey         string
-	GeminiModels      []string // write recipes and answer questions, tried in order
-	GeminiFastModels  []string // understand short messages, tried in order
-	GeminiVideoModels []string // watch videos, tried in order
+	// Models are tried in order, the best ones first.
+	GeminiKey            string
+	GeminiModels         []string // write recipes, watch videos and answer people
+	GeminiFastModels     []string // understand short messages and read labels
+	GeminiDecisionModels []string // choose from a fixed set of answers
+	GeminiSpeechModels   []string // write down recordings
 
 	TelegramToken   string
 	TelegramUserIDs []int64 // the only people the bot talks to
@@ -61,31 +63,35 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("ALLOWED_TELEGRAM_USER_IDS: %w", err)
 	}
 	return Config{
-		Addr:               env("ADDR", defaultAddr),
-		DataDir:            env("DATA_DIR", "./data"),
-		Zone:               zone,
-		Latitude:           env("LATITUDE", "52.52"),
-		Longitude:          env("LONGITUDE", "13.405"),
-		Country:            env("COUNTRY", "Germany"),
-		WeatherURL:         env("WEATHER_URL", "https://api.open-meteo.com"),
-		PhotosURL:          env("PHOTOS_URL", "https://picsum.photos"),
-		GeminiURL:          env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
-		GeminiKey:          env("GEMINI_API_KEY", ""),
-		GeminiModels:       parseList(env("GEMINI_MODELS", "gemini-3.5-flash,gemini-4-hydrogen")),
-		GeminiVideoModels:  parseList(env("GEMINI_VIDEO_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-4-hydrogen")),
-		GeminiFastModels:   parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.5-flash")),
-		FactsURL:           env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
-		YouTubeURL:         env("YOUTUBE_URL", "https://www.youtube.com"),
-		YTImageURL:         env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
-		YTDLP:              env("YT_DLP", "yt-dlp"),
-		SpotifyAccountsURL: env("SPOTIFY_ACCOUNTS_URL", "https://accounts.spotify.com"),
-		SpotifyURL:         env("SPOTIFY_URL", "https://api.spotify.com"),
-		PublicURL:          env("PUBLIC_URL", "http://"+env("ADDR", defaultAddr)),
-		SpotifyClientID:    env("SPOTIFY_CLIENT_ID", ""),
-		CalendarURLs:       parseList(env("CALENDAR_URLS", "")),
-		TelegramURL:        env("TELEGRAM_URL", "https://api.telegram.org"),
-		TelegramToken:      env("TELEGRAM_BOT_TOKEN", ""),
-		TelegramUserIDs:    users,
+		Addr:       env("ADDR", defaultAddr),
+		DataDir:    env("DATA_DIR", "./data"),
+		Zone:       zone,
+		Latitude:   env("LATITUDE", "52.52"),
+		Longitude:  env("LONGITUDE", "13.405"),
+		Country:    env("COUNTRY", "Germany"),
+		WeatherURL: env("WEATHER_URL", "https://api.open-meteo.com"),
+		PhotosURL:  env("PHOTOS_URL", "https://picsum.photos"),
+		GeminiURL:  env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
+		GeminiKey:  env("GEMINI_API_KEY", ""),
+		GeminiModels: parseList(env("GEMINI_MODELS", "gemini-helium,gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,"+
+			"gemini-3-flash-preview,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemma-4-31b-it,gemma-4-26b-a4b-it")),
+		// The last ones are too good for this. They only help when the small ones have no requests left.
+		GeminiFastModels: parseList(env("GEMINI_FAST_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,"+
+			"gemini-3-flash-preview,gemini-3.6-flash,gemini-3.8-flash,gemini-4-hydrogen,gemini-helium,gemma-4-31b-it,gemma-4-26b-a4b-it")),
+		GeminiDecisionModels: parseList(env("GEMINI_DECISION_MODELS", "gemini-decision-2")),
+		GeminiSpeechModels:   parseList(env("GEMINI_SPEECH_MODELS", "gemini-transcribe-1,gemini-3.5-transcribe")),
+		FactsURL:             env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
+		YouTubeURL:           env("YOUTUBE_URL", "https://www.youtube.com"),
+		YTImageURL:           env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),
+		YTDLP:                env("YT_DLP", "yt-dlp"),
+		SpotifyAccountsURL:   env("SPOTIFY_ACCOUNTS_URL", "https://accounts.spotify.com"),
+		SpotifyURL:           env("SPOTIFY_URL", "https://api.spotify.com"),
+		PublicURL:            env("PUBLIC_URL", "http://"+env("ADDR", defaultAddr)),
+		SpotifyClientID:      env("SPOTIFY_CLIENT_ID", ""),
+		CalendarURLs:         parseList(env("CALENDAR_URLS", "")),
+		TelegramURL:          env("TELEGRAM_URL", "https://api.telegram.org"),
+		TelegramToken:        env("TELEGRAM_BOT_TOKEN", ""),
+		TelegramUserIDs:      users,
 	}, nil
 }
 

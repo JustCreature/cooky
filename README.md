@@ -83,6 +83,24 @@ to forget one. One account plays at a time.
 Spotify ends a sign-in after six months; then choose the account again. The sign-ins are stored in
 `data/spotify.json`, which is not part of the backups.
 
+## Gemini models
+
+Kitchen Hub asks the best model first and goes down the list when one is overloaded, retired or has no requests left. The lists use every model
+that a free key can use, also the older ones, because each has its own requests:
+
+| Setting | Used for | Models, in this order |
+| --- | --- | --- |
+| `GEMINI_MODELS` | recipes, videos, the assistant, photos of groceries, the memory of the day | Helium, 4 Hydrogen, 3.8 Flash, 3.6 Flash, 3 Flash, 3.5 Flash-Lite, 3.1 Flash-Lite, Gemma 4 |
+| `GEMINI_FAST_MODELS` | what a message is about, voice commands, the shopping list, one label | 3.5 Flash-Lite, 3.1 Flash-Lite, 3 Flash, then the better ones, Gemma 4 |
+| `GEMINI_DECISION_MODELS` | which product of the fridge something is, and in which aisle | Decision 2, otherwise the fast models |
+| `GEMINI_SPEECH_MODELS` | feedback as a recording | Transcribe 1, 3.5 Transcribe, otherwise the fast models |
+
+- **A slow model is not given up.** After a few seconds (longer for recipes and videos) the next one is asked as well, and the first answer counts.
+  The slow one is asked last for ten minutes, and longer every time it is slow again.
+- **Used-up requests come back** at midnight in California, 9:00 in Germany. Google says how long that takes, and until then nobody asks the model.
+- **A paid key** also opens Neon and Carbon. Put them in front of `GEMINI_MODELS` in `.env`.
+- The log shows which model has answered: look for `gemini answered`.
+
 ## Recipes
 
 New recipes, their names and their ingredients are always in the language of the household, also when a video or a message is in another one.
@@ -145,8 +163,9 @@ Each file becomes one memory; a name like `2024-07-31 beach.txt` sets the date. 
 writing on it. The date is the one that the camera saved in the file. Photos sent through Telegram come without it, and so do HEIC photos
 and photos over 8 MB that are added on Home: type the date in there.
 
-**Privacy:** Gemini gets the text of one memory a day to write the story, and once every photo that has no text. With a free Google AI Studio key,
-Google may use what you send to improve its products, so leave out what nobody else should see.
+**Privacy:** Gemini gets the text of one memory a day to write the story, and once every photo that has no text. With a free key,
+Google may use what you send to improve its products, and people may read it, so leave out what nobody else should see. In the EU, the UK and
+Switzerland, the [terms](https://ai.google.dev/gemini-api/terms) rule that out for free keys as well.
 
 ## Keep it running
 

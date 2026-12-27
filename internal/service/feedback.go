@@ -21,13 +21,14 @@ Never translate, shorten, answer or correct it. "text" is empty when nobody says
 // Feedback collects what people say about the app. Nothing else happens with it here.
 type Feedback struct {
 	repo   *repo.Feedback
-	gemini *gemini.Client
+	speech *gemini.Client
+	quick  *gemini.Client
 	now    func() time.Time
 }
 
-// NewFeedback returns a Feedback service. The client writes down recordings while someone waits, so it should be fast.
-func NewFeedback(r *repo.Feedback, g *gemini.Client, now func() time.Time) *Feedback {
-	return &Feedback{repo: r, gemini: g, now: now}
+// NewFeedback returns a Feedback service. The speech client writes down recordings. When it cannot, the quick one tries it.
+func NewFeedback(r *repo.Feedback, speech, quick *gemini.Client, now func() time.Time) *Feedback {
+	return &Feedback{repo: r, speech: speech, quick: quick, now: now}
 }
 
 // Store keeps feedback exactly as it was said.
@@ -42,11 +43,14 @@ func (s *Feedback) Store(ctx context.Context, f domain.Feedback) error {
 
 // Transcribe writes down what a recording says. It stores nothing.
 func (s *Feedback) Transcribe(ctx context.Context, recording []byte, mime string) (string, error) {
+	if words, err := s.speech.Transcribe(ctx, gemini.Attachment{MIME: mime, Data: recording}); err == nil && strings.TrimSpace(words) != "" {
+		return strings.TrimSpace(words), nil
+	}
 	var heard struct {
 		Text string `json:"text"`
 	}
 	schema := object(map[string]any{"text": text()}, "text")
-	if err := s.gemini.JSON(ctx, transcriptRules, "The recording:", schema, &heard, gemini.Attachment{MIME: mime, Data: recording}); err != nil {
+	if err := s.quick.JSON(ctx, transcriptRules, "The recording:", schema, &heard, gemini.Attachment{MIME: mime, Data: recording}); err != nil {
 		return "", err
 	}
 	if heard.Text = strings.TrimSpace(heard.Text); heard.Text == "" {

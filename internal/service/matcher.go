@@ -2,25 +2,30 @@ package service
 
 import (
 	"context"
-	"encoding/json"
-	"slices"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
 )
 
-const matchRules = `A household has bought some products. Find out which entries of its fridge and its shopping list they are.
-- "bought" is the number of the product.
-- "fridge_id" is the fridge entry for the same thing, or 0. A general entry such as "Milk" fits "Frische Vollmilch 3,5 % (Weihenstephan)",
-  and the other way round, also in another language. Something else, such as oat milk, or another brand does not fit.
-- "list_ids" are the entries of the shopping list that the product covers. It is empty when there are none.
-Leave out products that match nothing.`
+const (
+	// The first question goes through the fridge, the second one through the purchases.
+	fridgeRule = `Which entry of the fridge is the same food as this purchase? A general entry such as "Milk" fits "Frische Vollmilch 3,5 %% (Weihenstephan)",
+and the other way round, also in another language. Another kind of food, such as oat milk instead of milk, or another brand does not fit. The purchase: %s`
+	listRule = `Which purchase is what this entry of the shopping list asks for? Another kind of food does not fit. The entry: %s`
+
+	noMatch = "none"
+	// sureMatch is how sure Gemini has to be. A product that is there twice is easier to notice than the milk that became oat milk.
+	sureMatch = 0.6
+)
 
 // Matcher recognises things that the fridge or the shopping list know under another name.
-type Matcher struct{ gemini *gemini.Client }
+type Matcher struct{ judge *gemini.Judge }
 
 // NewMatcher returns a Matcher.
-func NewMatcher(g *gemini.Client) *Matcher { return &Matcher{gemini: g} }
+func NewMatcher(judge *gemini.Judge) *Matcher { return &Matcher{judge: judge} }
 
 // purchase is what was bought. The barcode can be empty.
 type purchase struct{ name, barcode string }
@@ -36,57 +41,47 @@ func (m *Matcher) match(ctx context.Context, bought []purchase, products []domai
 	if len(bought) == 0 || len(products)+len(items) == 0 {
 		return matches, nil
 	}
-	type entry struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
+	fridge, purchases := map[string]string{noMatch: "None of them"}, map[string]string{noMatch: "None of them"}
+	for i, p := range products {
+		fridge[fmt.Sprintf("product%d", i)] = p.Name
 	}
-	question := struct {
-		Bought []entry `json:"bought"`
-		Fridge []entry `json:"fridge"`
-		List   []entry `json:"list"`
-	}{Fridge: []entry{}, List: []entry{}}
+	names := make([]string, len(bought))
 	for i, b := range bought {
-		question.Bought = append(question.Bought, entry{int64(i), b.name})
+		names[i], purchases[fmt.Sprintf("purchase%d", i)] = b.name, b.name
 	}
-	for _, p := range products {
-		question.Fridge = append(question.Fridge, entry{p.ID, p.Name})
+	questions := map[string]gemini.Choice{}
+	for i, b := range bought {
+		if len(products) > 0 {
+			questions[fmt.Sprintf("purchase%d", i)] = gemini.Choice{Question: fmt.Sprintf(fridgeRule, b.name), Options: fridge}
+		}
 	}
-	for _, i := range items {
-		question.List = append(question.List, entry{i.ID, i.Name})
+	for i, item := range items {
+		questions[fmt.Sprintf("item%d", i)] = gemini.Choice{Question: fmt.Sprintf(listRule, item.Name), Options: purchases}
 	}
-	raw, err := json.Marshal(question)
+	picks, err := m.judge.Choose(ctx, "A household has bought: "+strings.Join(names, "; "), questions)
 	if err != nil {
 		return matches, err
 	}
-	var answer struct {
-		Matches []struct {
-			Bought   int     `json:"bought"`
-			FridgeID int64   `json:"fridge_id"`
-			ListIDs  []int64 `json:"list_ids"`
-		} `json:"matches"`
-	}
-	integer := map[string]any{"type": "integer"}
-	schema := object(map[string]any{"matches": list(object(map[string]any{
-		"bought": integer, "fridge_id": integer, "list_ids": list(integer),
-	}, "bought", "fridge_id", "list_ids"))}, "matches")
-	if err := m.gemini.JSON(ctx, matchRules, string(raw), schema, &answer); err != nil {
-		return matches, err
-	}
-	for _, found := range answer.Matches {
-		if found.Bought < 0 || found.Bought >= len(bought) {
-			continue
+	// picked returns the number of the option, or -1.
+	picked := func(question, option string) int {
+		if pick := picks[question]; pick.Confidence >= sureMatch {
+			if n, err := strconv.Atoi(strings.TrimPrefix(pick.Option, option)); err == nil {
+				return n
+			}
 		}
-		to := &matches[found.Bought]
-		if at := slices.IndexFunc(products, func(p domain.Product) bool { return p.ID == found.FridgeID }); at >= 0 {
+		return -1
+	}
+	for i, b := range bought {
+		if at := picked(fmt.Sprintf("purchase%d", i), "product"); at >= 0 {
 			// The fridge entry stays another product when its barcode says so.
-			if code, own := products[at].Barcode, bought[found.Bought].barcode; code == "" || own == "" || code == own {
-				to.product = &products[at]
+			if code := products[at].Barcode; code == "" || b.barcode == "" || code == b.barcode {
+				matches[i].product = &products[at]
 			}
 		}
-		for _, id := range found.ListIDs {
-			if slices.ContainsFunc(items, func(i domain.ShoppingItem) bool { return i.ID == id }) {
-				to.items = append(to.items, id)
-			}
+	}
+	for i, item := range items {
+		if at := picked(fmt.Sprintf("item%d", i), "purchase"); at >= 0 {
+			matches[at].items = append(matches[at].items, item.ID)
 		}
 	}
 	return matches, nil

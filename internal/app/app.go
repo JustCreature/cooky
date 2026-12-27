@@ -62,24 +62,20 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
 	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
 	uploads := service.NewUploads(cfg.UploadDir(), systemRepo, now)
-	// Recipes can take more than half a minute when Gemini is busy.
-	ai, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiModels, 75*time.Second)
+	g, err := gemini.Connect(ctx, cfg.GeminiKey, cfg.GeminiURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	quick, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiFastModels, 15*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	video, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiVideoModels, 2*time.Minute)
-	if err != nil {
-		return nil, err
-	}
-	patient, err := gemini.New(ctx, cfg.GeminiKey, cfg.GeminiURL, cfg.GeminiFastModels, time.Minute) // for many photos at once
-	if err != nil {
-		return nil, err
-	}
-	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, service.NewMatcher(quick), hub, now)
+	// The best models are often overloaded. How long to wait for them depends on what somebody is doing meanwhile.
+	writing := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 20 * time.Second, Timeout: 2 * time.Minute})
+	watching := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 30 * time.Second, Timeout: 3 * time.Minute})
+	looking := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 10 * time.Second, Timeout: 75 * time.Second}) // at photos
+	talking := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 45 * time.Second})
+	quick := g.For(gemini.Task{Models: cfg.GeminiFastModels, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
+	speech := g.For(gemini.Task{Models: cfg.GeminiSpeechModels, Patience: 5 * time.Second, Timeout: 15 * time.Second})
+	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.GeminiDecisionModels, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
+	matcher := service.NewMatcher(judge)
+	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
@@ -88,17 +84,17 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		HTTP: client, AccountsURL: cfg.SpotifyAccountsURL, APIURL: cfg.SpotifyURL, ClientID: cfg.SpotifyClientID,
 		RedirectURL: spotify.CallbackURL(cfg.PublicURL), File: cfg.SpotifyFile(), Now: now,
 	}, hub)
-	memories := service.NewMemories(repo.NewMemories(db), quick, uploads, cfg.MemoryDir(), hub, cfg.Zone, now)
-	stores := service.NewStores(repo.NewStores(db), fridge, quick, uploads, settings, hub, ctx.Done())
-	assistant := service.NewAssistant(ai, quick, recipes, cooking, fridge, settings, ctx.Done())
-	mediaRecipes := service.NewMediaRecipes(assistant, media, video)
-	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, uploads, settings, fridge)
+	memories := service.NewMemories(repo.NewMemories(db), talking, quick, uploads, cfg.MemoryDir(), hub, cfg.Zone, now)
+	stores := service.NewStores(repo.NewStores(db), fridge, quick, judge, uploads, settings, hub, ctx.Done())
+	assistant := service.NewAssistant(writing, talking, quick, recipes, cooking, fridge, settings, ctx.Done())
+	mediaRecipes := service.NewMediaRecipes(assistant, media, watching)
+	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, matcher, uploads, settings, fridge)
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, scanner, hub)
 
-	feedback := service.NewFeedback(repo.NewFeedback(db), quick, now)
+	feedback := service.NewFeedback(repo.NewFeedback(db), speech, quick, now)
 
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
-	operator := service.NewOperator(quick, ai, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)
+	operator := service.NewOperator(talking, looking, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
@@ -109,7 +105,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	jobs := []func(context.Context){uploads.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
-			service.NewGroceries(scanner, fridge, patient), operator, mediaRecipes, feedback, macros, now)
+			service.NewGroceries(scanner, fridge, matcher, looking), operator, mediaRecipes, feedback, macros, now)
 		jobs = append(jobs, chat.Run)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify

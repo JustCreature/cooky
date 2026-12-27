@@ -151,7 +151,6 @@ func TestAVideoIsNotInTheWayOfGroceries(t *testing.T) {
 	k.waitForMessage(t, "to 101: What is it?")
 	k.remote.gemini.unplanned()
 	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
-	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
 	k.remote.telegram.receive(partnerA, "/fridge")
 	k.waitForMessage(t, "• Tomaten: 18 kcal")
 	if n := strings.Count(k.remote.gemini.askedAbout(groceriesOf), `"inlineData"`); n != 2 {

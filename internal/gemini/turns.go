@@ -1,0 +1,212 @@
+package gemini
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"google.golang.org/genai"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const (
+	longestWait = 25 * time.Second // how long it is better to wait for a model than to give up
+	shortRest   = 10 * time.Minute // how long a slow model is asked last. It doubles every time, because overload can last for hours
+	longestRest = 2 * time.Hour
+)
+
+// turn is a model that will be asked when it is ready.
+type turn struct {
+	model string
+	ready time.Time
+}
+
+// rest is how long a slow model is asked last.
+type rest struct {
+	until time.Time
+	takes time.Duration
+}
+
+// first asks the models in their order and returns the first answer. A model that needs longer than the patience is not given
+// up: the next one is asked as well. So nobody waits for an overloaded model, and a request that counts already can still win.
+func first[T any](ctx context.Context, c *Client, ask func(context.Context, string) (T, error)) (T, error) {
+	var none T
+	if c.shared.api == nil {
+		return none, fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // ends the questions that nobody needs any more
+
+	type answer struct {
+		model string
+		value T
+		err   error
+	}
+	turns := c.turns()
+	if len(turns) == 0 {
+		return none, c.shared.usedUp(c.task.Models)
+	}
+	answers := make(chan answer, 2*len(turns)) // nobody reads the late ones
+	asked, running := map[string]int{}, []string{}
+	patience, next := c.task.Patience, true
+	for {
+		at := slices.IndexFunc(turns, func(t turn) bool { return !t.ready.After(time.Now()) })
+		if at >= 0 && (next || len(running) == 0) {
+			model := turns[at].model
+			turns, next = slices.Delete(turns, at, at+1), false
+			running = append(running, model)
+			asked[model]++
+			go func() {
+				ctx, cancel := context.WithTimeout(ctx, c.task.Timeout)
+				defer cancel()
+				value, err := ask(ctx, model)
+				answers <- answer{model, value, err}
+			}()
+		}
+		wait := patience
+		if len(running) == 0 {
+			if len(turns) == 0 {
+				return none, fmt.Errorf("%w: Gemini is overloaded, please try again in a minute", domain.ErrUnavailable)
+			}
+			wait = time.Until(slices.MinFunc(turns, func(a, b turn) int { return a.ready.Compare(b.ready) }).ready)
+		}
+		select {
+		case <-ctx.Done():
+			return none, ctx.Err()
+		case <-time.After(wait):
+			if len(running) > 0 {
+				c.tooSlow(running[len(running)-1])
+				patience, next = c.task.Patience/2, true // somebody has waited for a while already
+			}
+		case a := <-answers:
+			if ctx.Err() != nil {
+				return none, ctx.Err()
+			}
+			running, next = slices.DeleteFunc(running, func(model string) bool { return model == a.model }), true
+			if a.err == nil {
+				c.fastEnough(a.model)
+				return a.value, nil
+			}
+			if hopeless(a.err) {
+				return none, a.err
+			}
+			if errors.Is(a.err, context.DeadlineExceeded) {
+				c.tooSlow(a.model)
+			}
+			delay := c.shared.failed(a.model, a.err)
+			slog.WarnContext(ctx, "gemini model failed", "model", a.model, "err", brief(a.err), "again_in", delay)
+			if delay > 0 && delay <= longestWait && asked[a.model] < 2 {
+				turns = append(turns, turn{a.model, time.Now().Add(delay)})
+			}
+		}
+	}
+}
+
+// turns returns the models in their order. Slow ones come last, and those without quota not at all, unless they have some soon.
+func (c *Client) turns() []turn {
+	now := time.Now()
+	c.shared.mu.Lock()
+	defer c.shared.mu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var awake, slow []turn
+	for _, model := range c.task.Models {
+		t := turn{model, c.shared.closed[model]}
+		switch {
+		case t.ready.After(now.Add(longestWait)):
+		case c.slow[model].until.After(now):
+			slow = append(slow, t)
+		default:
+			awake = append(awake, t)
+		}
+	}
+	return append(awake, slow...)
+}
+
+func (c *Client) tooSlow(model string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	takes := min(max(2*c.slow[model].takes, shortRest), longestRest)
+	c.slow[model] = rest{time.Now().Add(takes), takes}
+}
+
+func (c *Client) fastEnough(model string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.slow, model)
+}
+
+// failed remembers when the model has quota again, and says how long to wait for a second try, or 0.
+func (g *Gemini) failed(model string, err error) time.Duration {
+	var api genai.APIError
+	if !errors.As(err, &api) {
+		return 0
+	}
+	var delay time.Duration
+	switch api.Code {
+	case 503: // a sudden high demand is often over after a moment
+		return time.Second
+	case 404: // retired, or not for this key
+		delay = 24 * time.Hour
+	case 429: // the requests of this minute, or those of the whole day
+		for _, detail := range api.Details {
+			text, _ := detail["retryDelay"].(string)
+			if d, err := time.ParseDuration(text); err == nil {
+				delay = d
+			}
+		}
+	}
+	if delay > 0 {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.closed[model] = time.Now().Add(delay)
+	}
+	return delay
+}
+
+// usedUp explains that none of the models has requests left.
+func (g *Gemini) usedUp(models []string) error {
+	if len(models) == 0 {
+		return fmt.Errorf("%w: no Gemini model is configured for this", domain.ErrUnavailable)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	back := g.closed[models[0]]
+	for _, model := range models {
+		if g.closed[model].Before(back) {
+			back = g.closed[model]
+		}
+	}
+	return fmt.Errorf("%w: the free Gemini requests are used up, and there are new ones in %s", domain.ErrUnavailable, roughly(time.Until(back)))
+}
+
+// brief leaves out the instructions and links that Google adds to its errors.
+func brief(err error) string {
+	var api genai.APIError
+	if !errors.As(err, &api) {
+		return err.Error()
+	}
+	message, _, _ := strings.Cut(api.Message, ".")
+	return fmt.Sprintf("%d %s", api.Code, message)
+}
+
+func roughly(d time.Duration) string {
+	if d < 2*time.Hour {
+		return fmt.Sprintf("%d minutes", int(d.Minutes())+1)
+	}
+	return fmt.Sprintf("%d hours", int(d.Hours())+1)
+}
+
+// hopeless reports whether the other models would fail as well: the question is refused, or the key.
+func hopeless(err error) bool {
+	var api genai.APIError
+	if errors.As(err, &api) {
+		return api.Code == 401 || api.Code == 403 || api.Code == 400 && strings.Contains(api.Message, "API key")
+	}
+	return errors.Is(err, domain.ErrInvalid)
+}

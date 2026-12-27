@@ -35,11 +35,17 @@ function structured(schema, question) {
   if (schema.properties.story) return { story: "Remember the goose?" };
   if (schema.properties.writing) return { text: "A menu at the sea", writing: "Fish 12", date: "" };
   if (Object.keys(schema.properties).join() === "text") return { text: "The colors are hard to read." };
-  if (schema.properties.places) {
-    const { aisles, items } = JSON.parse(question);
-    return { places: items.map(({ id, name }) => ({ item: id, aisle: aisles.find((aisle) => aisle.goods?.includes(name.toLowerCase()))?.id ?? 0 })) };
-  }
   return recipe;
+}
+
+/** Finds the aisle whose sign names an item. The question ends with the item, like "Milk (dairy)". */
+function decide({ questions }) {
+  const answers = Object.entries(questions).map(([id, { instructions, criteria }]) => {
+    const item = instructions.split(": ").at(-1).split(" (")[0].toLowerCase();
+    const choice = Object.keys(criteria).find((option) => option.startsWith("aisle") && criteria[option].includes(item)) ?? "none";
+    return [id, { type: "choice", choice, confidence: 0.9, probabilities: { [choice]: 0.9 } }];
+  });
+  return { answers: Object.fromEntries(answers) };
 }
 
 /** Returns structured data when JSON is requested, and otherwise repeats the last question. */
@@ -47,9 +53,10 @@ async function answerAsGemini(req, res) {
   let raw = "";
   for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw);
-  const question = body.contents.at(-1).parts[0].text;
-  const text = body.generationConfig?.responseMimeType ? JSON.stringify(structured(body.generationConfig.responseJsonSchema, question)) : `You asked: ${question}`;
   res.setHeader("Content-Type", "application/json");
+  if (body.questions) return res.end(JSON.stringify(decide(body)));
+  const question = body.contents.at(-1).parts[0].text;
+  const text = body.generationConfig?.responseMimeType ? JSON.stringify(structured(body.generationConfig.responseJsonSchema, question)) : question ? `You asked: ${question}` : "The colors are hard to read."; // a recording has no text
   res.end(JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text }] } }] }));
 }
 
@@ -110,7 +117,7 @@ createServer((req, res) => {
   } else if (pathname === "/api/v2/product/4012345678901.json") {
     const nutriments = { "energy-kcal_100g": 198, proteins_100g: 12, fat_100g: 6, carbohydrates_100g: 26 };
     res.end(JSON.stringify({ status: 1, product: { product_name: "Miso paste", nutriments } }));
-  } else if (pathname.startsWith("/v1/models/")) {
+  } else if (pathname.startsWith("/v1beta/")) {
     answerAsGemini(req, res);
   } else {
     res.statusCode = 404;
