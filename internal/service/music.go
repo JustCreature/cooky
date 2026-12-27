@@ -75,8 +75,13 @@ func (s *Music) FinishLogin(ctx context.Context, state, code, refusal string) er
 		s.spotify.CancelLogin(state)
 		return nil
 	}
-	if err := s.spotify.FinishLogin(ctx, state, code); err != nil {
+	undo, err := s.spotify.FinishLogin(ctx, state, code)
+	if err != nil {
 		return err
+	}
+	// Signing in works with every account. Only a request shows whether Spotify lets it use the app.
+	if _, err := s.spotify.Playback(ctx); errors.Is(err, spotify.ErrUnknownAccount) {
+		return errors.Join(err, undo())
 	}
 	s.update(func(m *domain.Music) { m.Connected = true })
 	s.refreshSoon()

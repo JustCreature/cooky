@@ -56,6 +56,10 @@ You need Spotify Premium.
    so use the `https://….ts.net` address for the iPad.
 3. Put `PUBLIC_URL` and `SPOTIFY_CLIENT_ID` into `.env`, restart, and press *Connect Spotify* in the top bar.
 
+Spotify only lets accounts use your app that you have added. You as its owner are always allowed. For everybody else, also members of your family
+plan, open the app in the dashboard and add their name and the email address of their Spotify account under *User Management*, up to five people.
+Then they can press *Connect Spotify* with the same client id. Kitchen Hub is connected with one account at a time, the last one.
+
 Spotify ends the sign-in after six months; then press the button again. The sign-in is stored in
 `data/spotify.json`, which is not part of the backups.
 

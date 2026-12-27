@@ -20,6 +20,7 @@ import (
 // spotifyFake plays both the sign-in server and the player of Spotify.
 type spotifyFake struct {
 	mu        sync.Mutex
+	stranger  bool   // the account is not registered in the dashboard
 	challenge string // from the sign-in page
 	tokens    int    // number of tokens given out; only the newest pair is valid
 	expired   bool   // the sign-in is older than six months
@@ -68,6 +69,11 @@ func (f *spotifyFake) player(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.requests++
+	if f.stranger {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("Check settings on https://developer.spotify.com/dashboard, the user may not be registered."))
+		return
+	}
 	if f.limited {
 		w.Header().Set("Retry-After", "20")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -247,6 +253,42 @@ func TestSpotifyProblems(t *testing.T) {
 	}
 	if !k.music(t).Connected {
 		t.Error("a temporary problem must not end the sign-in")
+	}
+}
+
+func TestSpotifyAccountsMustBeRegistered(t *testing.T) {
+	k := start(t)
+	_, stop := k.hub.Subscribe()
+	defer stop()
+	arrive := func(want string, connected bool) {
+		t.Helper()
+		_, page := k.location(t, "/api/music/login")
+		k.remote.spotify.set(func(f *spotifyFake) { f.challenge = page.Query().Get("code_challenge") })
+		if _, to := k.location(t, "/api/music/callback?code=good&state="+page.Query().Get("state")); to.String() != want {
+			t.Errorf("callback = %s, want %s", to, want)
+		}
+		if got := k.music(t).Connected; got != connected {
+			t.Errorf("connected = %v, want %v", got, connected)
+		}
+	}
+	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = true })
+	arrive("/?music=unknown", false)
+	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = false })
+	arrive("/", true)
+
+	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = true }) // removed from the dashboard later
+	if code, body := k.send(t, http.MethodPost, "/api/music/control/play", nil); code != 409 || !strings.Contains(string(body), "User Management") {
+		t.Errorf("refused later = %d %s, want the reason", code, body)
+	}
+
+	// The account from before stays connected.
+	before, err := os.ReadFile(filepath.Join(k.dir, "spotify.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrive("/?music=unknown", true)
+	if after, _ := os.ReadFile(filepath.Join(k.dir, "spotify.json")); string(after) != string(before) {
+		t.Error("the refused account replaced the one before")
 	}
 }
 
