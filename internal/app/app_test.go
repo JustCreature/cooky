@@ -57,8 +57,9 @@ type remote struct {
 	calendar atomic.Bool // there is a Google calendar
 	photo    []byte
 	photoIDs atomic.Int32
-	photos   sync.Map        // more photos that Telegram has, by name
-	together *sync.WaitGroup // when set, YouTube answers after this many requests for a title have arrived
+	photos   sync.Map         // more photos that Telegram has, by name
+	together *sync.WaitGroup  // when set, YouTube answers after this many requests for a title have arrived
+	live     http.HandlerFunc // conversations by voice; without it, Gemini cannot talk
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -88,6 +89,8 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.telegramFile(w, r)
 	case r.URL.Path == "/images/miso.jpg":
 		_, _ = w.Write(f.photo)
+	case strings.HasPrefix(r.URL.Path, "/ws/") && f.live != nil:
+		f.live(w, r)
 	case strings.HasPrefix(r.URL.Path, "/v1beta/"):
 		f.gemini.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/botsecret-token/"):
@@ -135,7 +138,7 @@ func startAlone(t *testing.T, files ...file) kitchen {
 	cfg.SpotifyAccountsURL, cfg.SpotifyURL, cfg.SpotifyClientID = external.URL, external.URL, "client"
 	cfg.PublicURL = "https://kitchen.example"
 	cfg.CalendarURLs = []string{external.URL + "/secret/basic.ics", external.URL + "/missing.ics", external.URL + "/partner/basic.ics"}
-	cfg.GeminiFastModels, cfg.GeminiDecisionModels, cfg.GeminiSpeechModels = []string{"fast"}, []string{"decide"}, []string{"speech"}
+	cfg.GeminiFastModels, cfg.GeminiDecisionModels, cfg.GeminiSpeechModels, cfg.GeminiLiveModels = []string{"fast"}, []string{"decide"}, []string{"speech"}, []string{"talker"}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())
 	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)

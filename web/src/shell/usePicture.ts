@@ -8,7 +8,7 @@ const touches = ["pointerdown", "touchmove", "wheel", "keydown", "input"] as con
 
 /** Whether something is going on that the picture must not cover, although nobody touches the screen. */
 function occupied(): boolean {
-  if (document.querySelector("[role=dialog], iframe")) return true; // a YouTube video does not say whether it plays
+  if (document.querySelector("[role=dialog], [aria-label=Conversation], iframe")) return true; // a YouTube video does not say whether it plays
   if (Array.from(document.querySelectorAll("video")).some((video) => !video.paused)) return true;
   const field = document.activeElement;
   return (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value !== "";

@@ -32,11 +32,47 @@ const subscribe = (listener: () => void) => {
 
 export const useMicrophoneHeld = () => useSyncExternalStore(subscribe, () => holds > 0);
 
-/** Records until the returned function is called, which gives a base64 encoded WAV file. */
-export async function record(): Promise<() => Promise<string>> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => {
+let context: AudioContext | undefined;
+
+/** Conversations go through one context: Safari allows only a few, and plays nothing before a tap has started it. */
+export function soundContext(): AudioContext {
+  context ??= new AudioContext();
+  void context.resume();
+  return context;
+}
+
+const permission = (audio: MediaTrackConstraints | true) =>
+  navigator.mediaDevices.getUserMedia({ audio }).catch(() => {
     throw new Error("The microphone is not available. Allow it in the settings of the browser.");
   });
+
+/** Reports everything that the microphone hears until the returned function is called. It does not hear what the app itself says. */
+export async function openMicrophone(sound: AudioContext, onSound: (samples: Float32Array) => void): Promise<() => void> {
+  const stream = await permission({ echoCancellation: true, noiseSuppression: true, autoGainControl: true });
+  const close = () => {
+    for (const track of stream.getTracks()) track.stop(); // turns off the red light
+  };
+  try {
+    await sound.audioWorklet.addModule("/microphone.js"); // the browser loads it only once
+  } catch (error) {
+    close();
+    throw error;
+  }
+  const source = sound.createMediaStreamSource(stream);
+  const listener = new AudioWorkletNode(sound, "microphone");
+  listener.port.onmessage = ({ data }: MessageEvent<Float32Array>) => onSound(data);
+  source.connect(listener).connect(sound.destination); // it plays nothing, but Safari only runs what leads to the speaker
+  return () => {
+    listener.port.onmessage = null;
+    source.disconnect();
+    listener.disconnect();
+    close();
+  };
+}
+
+/** Records until the returned function is called, which gives a base64 encoded WAV file. */
+export async function record(): Promise<() => Promise<string>> {
+  const stream = await permission(true);
   const recorder = new MediaRecorder(stream);
   const parts: Blob[] = [];
   recorder.ondataavailable = ({ data }) => parts.push(data);
@@ -138,7 +174,10 @@ export function listen(onSentence: (text: string) => void, onRefused: () => void
 
 /** Safari only speaks after a tap made it speak. Answers come seconds later, so the first tap on the page says nothing aloud. */
 export function unlockSpeech(): () => void {
-  const unlock = () => window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
+  const unlock = () => {
+    window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
+    void soundContext().suspend(); // from now on, it can start without a tap
+  };
   const options = { capture: true, once: true };
   window.addEventListener("click", unlock, options);
   return () => window.removeEventListener("click", unlock, options);

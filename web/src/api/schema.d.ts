@@ -1166,6 +1166,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Talk with the kitchen (WebSocket)
+         * @description Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. Text messages from the server are JSON like {"type":"said","text":"Two minutes"}. The types are ready, heard, said, interrupted, finished, end, answered (read the text aloud, Gemini cannot talk) and unavailable (record a sentence for POST /api/voice instead).
+         */
+        get: operations["converse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2115,6 +2135,13 @@ export interface components {
         };
         VersionOutputBody: {
             version: string;
+        };
+        VoiceEvent: {
+            /** @example en */
+            language?: string;
+            text?: string;
+            /** @enum {string} */
+            type: "ready" | "heard" | "said" | "interrupted" | "finished" | "end" | "answered" | "unavailable";
         };
         VoiceInputBody: {
             /** @description WAV recording, base64 encoded; used when there is no text */
@@ -5678,6 +5705,36 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
+            };
+        };
+    };
+    converse: {
+        parameters: {
+            query?: {
+                /** @description What was said together with the wake word */
+                text?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A conversation that lasts until nobody says anything */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceEvent"];
+                };
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

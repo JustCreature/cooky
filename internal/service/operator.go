@@ -95,6 +95,7 @@ type API interface {
 type Operator struct {
 	gemini   *gemini.Client
 	patient  *gemini.Client // for photos and videos
+	hurried  *gemini.Client // for people who talk
 	scanner  *Scanner
 	api      API
 	macros   *Macros
@@ -114,9 +115,10 @@ type pending struct {
 	fresh bool // asked in the message that is being answered
 }
 
-// NewOperator returns an Operator service. Someone is waiting for the answer of g. The patient client gets the photos.
-func NewOperator(g, patient *gemini.Client, api API, scanner *Scanner, macros *Macros, chats *repo.Chats, settings *Settings, zone *time.Location, now func() time.Time) *Operator {
-	return &Operator{gemini: g, patient: patient, scanner: scanner, api: api, macros: macros, chats: chats, settings: settings, zone: zone, now: now, unclaimed: map[int64]pending{}}
+// NewOperator returns an Operator service. Someone is waiting for the answer of g. The patient client gets the photos, and
+// the hurried one what is said aloud: silence feels longer than an empty chat.
+func NewOperator(g, patient, hurried *gemini.Client, api API, scanner *Scanner, macros *Macros, chats *repo.Chats, settings *Settings, zone *time.Location, now func() time.Time) *Operator {
+	return &Operator{gemini: g, patient: patient, hurried: hurried, scanner: scanner, api: api, macros: macros, chats: chats, settings: settings, zone: zone, now: now, unclaimed: map[int64]pending{}}
 }
 
 // Request is a message to the assistant.
@@ -221,8 +223,11 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 			Reply        string         `json:"reply"`
 		}
 		client := s.gemini
-		if len(attachments) > 0 {
+		switch {
+		case len(attachments) > 0:
 			client = s.patient
+		case r.Spoken:
+			client = s.hurried
 		}
 		if err := client.Converse(ctx, system, conversation, schema, &plan, attachments...); err != nil {
 			return answer, err

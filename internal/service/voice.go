@@ -28,17 +28,21 @@ const (
 	voiceNothing  = "nothing"
 )
 
-const voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:
-- "start": start or resume the timer. "stop": stop or pause the timer, or silence its alarm.
+const (
+	voiceKinds = `- "start": start or resume the timer. "stop": stop or pause the timer, or silence its alarm.
 - "next": the current step is finished. "repeat": read the current step again. "left": how much time is left.
 - "adjust": change the timer; "minutes" says by how much, negative for less time.
 - "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping; "text" is the task.
 - "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
   "the tofu has 150 kcal", recipes, planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, or a yes or no to your last question.
-- "answer": anything else, mostly questions about cooking. Answer in "text" in the language of the speaker, in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
+`
+
+	voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:
+` + voiceKinds + `- "answer": anything else, mostly questions about cooking. Answer in "text" in the language of the speaker, in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
 - "nothing": noise, or talk that is not meant for you.
 "heard" is exactly what was said, in the original language. "language" is the language of the speaker, like "en" or "de".
 "minutes" is 0 and "text" is empty when they do not apply.`
+)
 
 // voicePause is how long a yes still belongs to the last question.
 const voicePause = 3 * time.Minute
@@ -73,13 +77,15 @@ type Voice struct {
 	cooking   *Cooking
 	home      *Home
 	operator  *Operator
+	live      *gemini.Client
+	stopping  <-chan struct{}
 
 	lastRead atomic.Int64 // timer of the step that was read aloud last
 }
 
-// NewVoice returns a Voice service.
-func NewVoice(assistant *Assistant, cooking *Cooking, home *Home, operator *Operator) *Voice {
-	return &Voice{assistant: assistant, cooking: cooking, home: home, operator: operator}
+// NewVoice returns a Voice service. The live client has conversations, which end when the stopping channel closes.
+func NewVoice(assistant *Assistant, cooking *Cooking, home *Home, operator *Operator, live *gemini.Client, stopping <-chan struct{}) *Voice {
+	return &Voice{assistant: assistant, cooking: cooking, home: home, operator: operator, live: live, stopping: stopping}
 }
 
 // Say acts on a sentence, or on a WAV recording of one.
@@ -90,15 +96,21 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 	if len(recording) > 0 && !isWAV(recording) {
 		return domain.VoiceReply{}, fmt.Errorf("%w: the recording must be a WAV file", domain.ErrInvalid)
 	}
+	wish, known := phrase(sentence)
+	if !known {
+		var err error
+		if wish, err = s.understand(ctx, sentence, recording); err != nil {
+			return domain.VoiceReply{}, err
+		}
+	}
+	return s.act(ctx, wish)
+}
+
+// act does what somebody wants, and says what came of it.
+func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, error) {
 	session, now, err := s.cooking.Active(ctx)
 	if err != nil {
 		return domain.VoiceReply{}, err
-	}
-	wish, known := phrase(sentence)
-	if !known {
-		if wish, err = s.understand(ctx, session, sentence, recording); err != nil {
-			return domain.VoiceReply{}, err
-		}
 	}
 	l := replyLanguage(wish.Language)
 	reply := domain.VoiceReply{Heard: wish.Heard, Language: string(l)}
@@ -129,7 +141,7 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 		// The recipe is in the language of the household, which can be one without fixed replies.
 		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), spokenIn(cmp.Or(wish.Language, reply.Language))
 	}
-	if err == nil && !known && wish.Kind != voiceNothing {
+	if _, known := phrase(wish.Heard); err == nil && !known && wish.Kind != voiceNothing {
 		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)
 	}
 	return reply, err
@@ -157,20 +169,32 @@ func plainWords(sentence string) string {
 	}), " ")
 }
 
-func (s *Voice) understand(ctx context.Context, session *domain.Session, sentence string, recording []byte) (voiceWish, error) {
+// situation says what is on the stove, and what has just been said.
+func (s *Voice) situation(ctx context.Context) (string, error) {
+	session, _, err := s.cooking.Active(ctx)
+	if err != nil {
+		return "", err
+	}
 	situation := "Nobody is cooking right now."
 	if session != nil {
-		var err error
 		if situation, err = s.assistant.situation(ctx, session.RecipeID); err != nil {
-			return voiceWish{}, err
+			return "", err
 		}
 	}
 	before, err := s.operator.chats.Last(ctx, kitchenChat, 1)
 	if err != nil {
-		return voiceWish{}, err
+		return "", err
 	}
 	if len(before) > 0 && s.operator.now().Sub(before[0].At) < voicePause {
 		situation += "\nThe last thing you said, a moment ago: " + before[0].Text
+	}
+	return situation, nil
+}
+
+func (s *Voice) understand(ctx context.Context, sentence string, recording []byte) (voiceWish, error) {
+	situation, err := s.situation(ctx)
+	if err != nil {
+		return voiceWish{}, err
 	}
 	question, sound := "They said: "+sentence, []gemini.Attachment(nil)
 	if len(recording) > 0 {

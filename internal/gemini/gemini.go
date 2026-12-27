@@ -27,7 +27,8 @@ const (
 
 // Gemini is the connection that all clients share, together with what counts for all of them: the quota belongs to the key.
 type Gemini struct {
-	api *genai.Client // nil without a key
+	api  *genai.Client // nil without a key
+	live *genai.Client // for conversations by voice
 
 	mu      sync.Mutex
 	closed  map[string]time.Time // models without quota, and when they have some again
@@ -48,6 +49,13 @@ func Connect(ctx context.Context, key, baseURL string, client *http.Client) (*Ge
 		return nil, fmt.Errorf("create gemini client: %w", err)
 	}
 	g.api = api
+	// The SDK takes every address as encrypted that does not say that it belongs to a WebSocket.
+	g.live, err = genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey: key, Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{BaseURL: strings.Replace(baseURL, "http", "ws", 1), APIVersion: "v1beta"},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create gemini client: %w", err)
+	}
 	return g, nil
 }
 

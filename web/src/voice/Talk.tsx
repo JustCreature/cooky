@@ -11,13 +11,15 @@ interface TalkProps {
   longest?: number;
   kind?: "primary" | "plain";
   disabled?: boolean;
+  /** Starts without a tap, because there was one already. */
+  immediately?: boolean;
   /** Called with true when somebody starts to talk, and with false when the recording was handled. */
   onActive?: (active: boolean) => void;
 }
 
 /** The button to record something. */
-export function Talk({ onRecorded, longest = 15_000, kind = "primary", disabled = false, onActive }: TalkProps) {
-  const [state, setState] = useState<"ready" | "starting" | "recording" | "thinking">("ready");
+export function Talk({ onRecorded, longest = 15_000, kind = "primary", disabled = false, immediately = false, onActive }: TalkProps) {
+  const [state, setState] = useState<"ready" | "starting" | "recording" | "thinking">(immediately ? "starting" : "ready");
   const stop = useRef<() => Promise<string>>(undefined);
   const release = useRef<() => void>(undefined);
   const timer = useRef<number>(undefined);
@@ -44,9 +46,7 @@ export function Talk({ onRecorded, longest = 15_000, kind = "primary", disabled 
     await end().catch(() => undefined);
     free?.();
   };
-  const begin = async () => {
-    setState("starting"); // the browser may ask for permission first
-    onActive?.(true);
+  const start = async () => {
     release.current = holdMicrophone();
     try {
       window.speechSynthesis?.cancel();
@@ -62,14 +62,23 @@ export function Talk({ onRecorded, longest = 15_000, kind = "primary", disabled 
     setState("recording");
     timer.current = window.setTimeout(() => void finish(), longest);
   };
+  const begin = () => {
+    setState("starting"); // the browser may ask for permission first
+    onActive?.(true);
+    void start();
+  };
   // Closing the dialog must also turn off the microphone.
   const close = useEffectEvent(() => {
     closed.current = true;
     window.clearTimeout(timer.current);
     void discard();
   });
+  const open = useEffectEvent(() => {
+    if (immediately && !closed.current) void start();
+  });
   useEffect(() => {
     closed.current = false;
+    queueMicrotask(open);
     return () => close();
   }, []);
   const labels = { ready: "Tap and talk", starting: "Starting…", recording: "Listening… tap when you are done", thinking: "Thinking…" };
@@ -79,7 +88,7 @@ export function Talk({ onRecorded, longest = 15_000, kind = "primary", disabled 
       icon="mic"
       kind={state === "recording" ? "primary" : kind}
       disabled={disabled || state === "starting" || state === "thinking"}
-      onPress={() => void (state === "recording" ? finish() : begin())}
+      onPress={() => (state === "recording" ? void finish() : begin())}
     />
   );
 }
