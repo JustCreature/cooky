@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { soundContext } from "../voice/microphone";
 
 const beep = 0.12; // seconds, shorter than any word: the assistant must not take the alarm for somebody who talks (see Ears)
@@ -5,7 +7,7 @@ const every = 0.45;
 const beeps = 6;
 
 /** Says that a timer is over. Browsers play nothing before the first tap on the page. */
-export async function ring() {
+async function ring() {
   const asked = Date.now();
   const sound = soundContext();
   await sound.resume();
@@ -23,4 +25,15 @@ export async function ring() {
     tone.start(start);
     tone.stop(start + beep);
   }
+}
+
+/** Rings when another timer is over, but not for the ones that were over before the page was opened. */
+export function useAlarm(over: { id: number }[]) {
+  const ids = over.map(({ id }) => id).join();
+  const known = useRef(ids);
+  useEffect(() => {
+    const before = known.current.split(",");
+    known.current = ids;
+    if (ids.split(",").some((id) => id !== "" && !before.includes(id))) void ring();
+  }, [ids]);
 }

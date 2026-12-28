@@ -36,6 +36,11 @@ export function runningTimers(session: Session, now: number): Timer[] {
     .sort((a, b) => remaining(a, now) - remaining(b, now));
 }
 
+/** Timers in overtime, also paused ones: going on with one of them is no new alarm. */
+export function overdue(session: Session, now: number): Timer[] {
+  return session.timers.filter((timer) => (timer.status === "running" || timer.status === "paused") && remaining(timer, now) <= 0);
+}
+
 /** Text for the alert above the cooking pill, or undefined when nothing is due within two minutes. */
 export function timerAlert(session: Session, now: number): string | undefined {
   const [timer] = runningTimers(session, now);

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { addRecipe, emptyKitchen } from "./kitchen";
+import { addRecipe, countBeeps, emptyKitchen } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 
@@ -8,21 +8,8 @@ const red = "rgb(239, 68, 68)";
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Timers" });
 const bubble = (page: Page) => page.getByRole("group", { name: "Running timers" });
 
-/** Counts the beeps of the page. */
-async function listen(page: Page) {
-  await page.addInitScript(() => {
-    const { start } = OscillatorNode.prototype;
-    const counter = Object.assign(window, { beeps: 0 });
-    OscillatorNode.prototype.start = function (...args) {
-      counter.beeps++;
-      return start.apply(this, args);
-    };
-  });
-  return () => page.evaluate(() => (window as unknown as { beeps: number }).beeps);
-}
-
 test("runs countdowns and stopwatches next to everything else", async ({ page }) => {
-  const beeps = await listen(page);
+  const beeps = await countBeeps(page);
   await page.goto("/");
   await expect(bubble(page)).toBeHidden();
   await page.getByRole("button", { name: "Timers" }).click();

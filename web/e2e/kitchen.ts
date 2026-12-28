@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect } from "@playwright/test";
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
@@ -40,4 +40,17 @@ export async function addRecipe(request: APIRequestContext, title: string, needs
   });
   expect(response.status()).toBe(201);
   return ((await response.json()) as { id: number }).id;
+}
+
+/** Counts the beeps of the page. */
+export async function countBeeps(page: Page) {
+  await page.addInitScript(() => {
+    const { start } = OscillatorNode.prototype;
+    const counter = Object.assign(window, { beeps: 0 });
+    OscillatorNode.prototype.start = function (...args) {
+      counter.beeps++;
+      return start.apply(this, args);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { beeps: number }).beeps);
 }
