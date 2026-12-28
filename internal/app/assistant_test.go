@@ -84,7 +84,7 @@ func (g *geminiFake) decide(body []byte) map[string]any {
 		}
 		sure := 0.9
 		if g.doubt != "" && strings.Contains(q.Instructions, g.doubt) {
-			sure = 0.58
+			sure = 0.5
 		}
 		answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": sure, "probabilities": map[string]any{choice: sure}}
 	}

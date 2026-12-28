@@ -1010,9 +1010,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The language of the kitchen */
+        /** The language of the kitchen, and the name of the assistant */
         get: operations["get-settings"];
-        /** Change the language of the assistant and of new recipes and goods */
+        /** Change the language of the assistant and of new recipes and goods, or what people call the assistant */
         put: operations["update-settings"];
         post?: never;
         delete?: never;
@@ -1984,6 +1984,8 @@ export interface components {
             photo: string;
         };
         Product: {
+            /** @description What it is in the language of the kitchen, and other words for it. Only for finding it, never shown */
+            additional_info?: string;
             barcode?: string;
             /** Format: double */
             carbs_100g: number;
@@ -2232,6 +2234,8 @@ export interface components {
             used: components["schemas"]["Used"][];
         };
         Settings: {
+            /** @description What people call the assistant, such as Jay. When it is missing, it stays as it is */
+            assistant_name?: string;
             /**
              * @description Of the kitchen: recipes and goods are in this language, and the assistant answers in it, whatever language people use
              * @enum {string}

@@ -51,8 +51,9 @@ type Talk struct {
 	silent  bool       // what it says is only a note that it does not want to say anything
 }
 
-// Talk starts a conversation with the first model that has time. It needs models of the Live API.
-func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool) (*Talk, error) {
+// Talk starts a conversation with the first model that has time. It needs models of the Live API. The names are words that people here say and
+// that a model does not expect: without them, it writes "citronella incense" for the "Zitronenkuchen" of somebody with an accent.
+func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool, names []string) (*Talk, error) {
 	if c.shared.live == nil {
 		return nil, fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
 	}
@@ -64,7 +65,7 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool) (*
 		ResponseModalities:       []genai.Modality{genai.ModalityAudio},
 		SystemInstruction:        genai.NewContentFromText(instructions, genai.RoleUser),
 		Tools:                    []*genai.Tool{{FunctionDeclarations: functions}},
-		InputAudioTranscription:  &genai.AudioTranscriptionConfig{},
+		InputAudioTranscription:  &genai.AudioTranscriptionConfig{CustomVocabulary: names},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
 	}
 	for _, t := range c.turns() {

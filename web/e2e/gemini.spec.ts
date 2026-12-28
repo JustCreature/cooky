@@ -52,6 +52,20 @@ test("chooses the language of the kitchen", async ({ page }) => {
   await expect(button).toHaveText("Deutsch");
 });
 
+test("chooses what the assistant is called", async ({ page, request }) => {
+  await page.goto("/#cook");
+  await expect(page.getByRole("switch", { name: "Assistant Jay" })).toBeVisible();
+  await page.getByRole("button", { name: "Language of the kitchen" }).click();
+  const name = page.getByRole("textbox", { name: "Name of the assistant" });
+  await expect(name).toHaveValue("Jay");
+  await expect(page.getByRole("button", { name: "Save the name" })).toBeDisabled();
+  await name.fill("Max");
+  await page.getByRole("button", { name: "Save the name" }).click();
+  await expect(page.getByText("“Max, …” always reaches the assistant")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Assistant Max", includeHidden: true })).toBeAttached();
+  await request.put("/api/settings", { data: { language: "en", assistant_name: "Jay" } });
+});
+
 test("says why the language is missing", async ({ page }) => {
   await page.route("**/api/settings", (route) => route.fulfill({ status: 503, json: { detail: "The kitchen is closed" } }));
   await page.goto("/#cook");

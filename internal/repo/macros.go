@@ -131,6 +131,17 @@ func moveStock(ctx context.Context, tx *sql.Tx, e *domain.MacroEntry, before flo
 	return changeStock(ctx, tx, *e.ProductID, func(d *domain.ProductDraft) { e.MoveStock(d, before) })
 }
 
+// Habits returns what the household has eaten at least twice since a day, the most frequent first, with the last amount of it.
+func (r *Macros) Habits(ctx context.Context, since string, most int) ([]domain.Habit, error) {
+	// SQLite takes the amount from the row with the highest id.
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.Habit, error) {
+		var h domain.Habit
+		var last int64
+		return h, rows.Scan(&h.Name, &h.Amount, &h.Times, &last)
+	}, `SELECT entry_name, coalesce(grams_or_portion, ''), count(DISTINCT log_date || meal_type) AS times, max(id) FROM macro_logs
+		WHERE log_date >= ? GROUP BY entry_name HAVING times > 1 ORDER BY times DESC, entry_name LIMIT ?`, since, most)
+}
+
 // Totals sums up each day from one date to another, both included. Days without entries are missing.
 func (r *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal, error) {
 	entries, err := collect(ctx, r.db, func(rows *sql.Rows) (domain.DayTotal, error) {

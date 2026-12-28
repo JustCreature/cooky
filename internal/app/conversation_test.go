@@ -202,10 +202,10 @@ func butter(id string) string {
 
 func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 	k := start(t)
-	for heard, who := range map[string]string{"your mother": "private talk", "the salt": "private talk", "need butter": "an order", "any milk": "an order", "your day": "private talk", "it enough": "private talk"} {
+	for heard, who := range map[string]string{"your mother": "private talk", "the salt": "private talk", "need butter": "an order", "any milk": "an order", "your day": "private talk", "it enough": "a question or an order"} {
 		k.remote.gemini.pick(heard, who)
 	}
-	k.remote.gemini.doubt = "it enough" // then the model knows better
+	k.remote.gemini.doubt = "it enough" // then nothing happens, unless they say the name
 	k.remote.gemini.when("Update a household", addButter)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished,
@@ -220,10 +220,11 @@ func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 		}
 		gemini.send(said("Butter is on the list."), finished, // people talk about something else by now, but want to know that
 			heard("How was your day?"), said("Busy!"), finished, heard("Is there any milk?"), said("Yes."), finished,
-			heard("Is it enough?"), said("Probably."), finished, goodbye)
+			heard("Is it enough?"), said("Probably."), finished,
+			heard("Jay, is it enough?"), said("Certainly."), finished, goodbye)
 	})
 	conn, _ := k.converse(t, true, k.URL)
-	want := "ready\nheard We need butter.\nsaid One moment.\nsound 3\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nheard Is there any milk?\nsaid Yes.\nsound 3\nfinished\nheard Is it enough?\nsaid Probably.\nsound 3\nfinished\nend"
+	want := "ready\nheard We need butter.\nsaid One moment.\nsound 3\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nheard Is there any milk?\nsaid Yes.\nsound 3\nfinished\nheard Jay, is it enough?\nsaid Certainly.\nsound 3\nfinished\nend"
 	if got := happenings(t, conn); got != want {
 		t.Errorf("events =\n%s\nwant\n%s", got, want)
 	}
@@ -232,12 +233,12 @@ func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 	}
 }
 
-// Another model decides then. Only when it is certain, the assistant ignores what somebody has said.
+// Another model decides then. Only when it is certain, or when they say the name, the assistant answers.
 func TestPrivateTalkWithoutTheDecisionModel(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set("", map[string]int{"decide": 503})
-	k.remote.gemini.when("your mother", `{"meant":{"option":"other","sure":"certain"}}`)
-	k.remote.gemini.when("on today", `{"meant":{"option":"other","sure":"likely"}}`)
+	k.remote.gemini.when("your mother", `{"meant":{"option":"assistant","sure":"likely"}}`)
+	k.remote.gemini.when("on today", `{"meant":{"option":"assistant","sure":"certain"}}`)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished, heard("What is on today?"), said("Nothing."), finished, goodbye)
 	})

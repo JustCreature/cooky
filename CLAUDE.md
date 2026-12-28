@@ -39,7 +39,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
   The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
 - With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
-  of an answer passes. What was private is never shown. A result that nobody has heard after 5 s is given to the model again (`Remind`).
+  of an answer passes, unless they say the name of the assistant (`Settings.Assistant`). Not sure means private: nothing happens. What was private is never shown. A result that nobody has heard after 5 s is given to the model again (`Remind`).
 - Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
@@ -51,6 +51,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the kitchen and goods of its country. Its answers follow
   `Settings.answerRule`: always the language of the kitchen, never that of the speaker, because people mix languages.
+- A product keeps the name of its package, also a German one. `ProductInfos` writes down once what it is in the language of the kitchen (`additional_info`), which only
+  models see. `Voice.words` gives them these names, the recipes and habits, and also as vocabulary to the Live API: without it, an accent makes "citronella incense" of "Zitronenkuchen".
 - A product is in the fridge once. Everything that adds food goes through `Fridge.AddProduct`, `restock`, `Remember` or `Buy`, which find it by barcode,
   by name, by a name learned earlier (`product_names`), or with Gemini (`Matcher`). Another barcode is another product.
 - The table `feedback` only collects what people say about the app. Turn it into issues or work when the owner asks for that, and then mark it with the
