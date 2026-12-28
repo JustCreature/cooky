@@ -1,0 +1,75 @@
+package domain
+
+// GivenMacros are values that somebody states: a person, a nutrition table or a model. Unlike Macros, they can leave the fiber out.
+type GivenMacros struct {
+	Kcal    float64  `json:"kcal" minimum:"0" maximum:"20000"`
+	Protein float64  `json:"protein" minimum:"0" maximum:"2000"`
+	Fat     float64  `json:"fat" minimum:"0" maximum:"2000"`
+	Carbs   float64  `json:"carbs" minimum:"0" maximum:"2000" doc:"Without the fiber, as on European labels"`
+	Fiber   *float64 `json:"fiber,omitempty" minimum:"0" maximum:"1000" doc:"Leave it out when nobody knows it. 0 means that there is none"`
+}
+
+// Macros are the values as an amount that can be added up. The source says whether the fiber is only an estimate.
+func (g GivenMacros) Macros(source string) Macros {
+	return Macros{Kcal: g.Kcal, Protein: g.Protein, Fat: g.Fat, Carbs: g.Carbs}.withFiber(g.Fiber, source)
+}
+
+func (m Macros) withFiber(fiber *float64, source string) Macros {
+	m.Fiber, m.FiberEstimated, m.FiberUnknown = 0, 0, 0
+	switch {
+	case fiber == nil:
+		m.FiberUnknown = m.Kcal
+	case source == SourceEstimate:
+		m.Fiber, m.FiberEstimated = *fiber, *fiber
+	default:
+		m.Fiber = *fiber
+	}
+	return m
+}
+
+// Corrected are the values that a person has typed. What they do not say about the fiber stays as it was.
+func (m Macros) Corrected(g GivenMacros) Macros {
+	typed := g.Macros(SourceManual)
+	if g.Fiber != nil {
+		return typed
+	}
+	typed.Fiber, typed.FiberEstimated = m.Fiber, m.FiberEstimated
+	if m.Kcal > 0 {
+		typed.FiberUnknown = typed.Kcal * m.FiberUnknown / m.Kcal
+	}
+	return typed
+}
+
+// fiberRank says how good a source of fiber is. What is on a package goes before an estimate, and what a person has typed before everything.
+func (d ProductDraft) fiberRank() int {
+	if d.Fiber == nil {
+		return 0
+	}
+	switch d.FiberSource {
+	case SourceEstimate:
+		return 1
+	case SourceLabel:
+		return 2
+	case SourceFacts:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// LearnFiber takes the fiber of another draft of the same product when that knows it better.
+func (d *ProductDraft) LearnFiber(from ProductDraft) {
+	if from.fiberRank() > d.fiberRank() {
+		d.Fiber, d.FiberSource = from.Fiber, from.FiberSource
+	}
+}
+
+// SettleFiber makes the source fit the value: without a source, somebody has typed it, and nothing has no source.
+func (d *ProductDraft) SettleFiber() {
+	switch {
+	case d.Fiber == nil:
+		d.FiberSource = ""
+	case d.FiberSource == "":
+		d.FiberSource = SourceManual
+	}
+}

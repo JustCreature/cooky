@@ -1,7 +1,7 @@
 import type { Schemas } from "../../api/client";
 import { blend, type Origin } from "../../ui/origin";
 
-export type Macros = Schemas["Macros"];
+export type Macros = Pick<Schemas["MacroEntry"], "kcal" | "protein" | "fat" | "carbs" | "fiber" | "fiber_estimated" | "fiber_unknown_kcal">;
 export type DayTotal = Schemas["DayTotal"];
 export type Profile = Schemas["Profile"];
 export type Person = Profile["person"];
@@ -52,18 +52,32 @@ export function status(kcal: number | undefined, goal: number): Status {
 }
 
 export function sum(items: Macros[]): Macros {
-  const total = { kcal: 0, protein: 0, fat: 0, carbs: 0 };
+  const total = { kcal: 0, protein: 0, fat: 0, carbs: 0, fiber: 0, fiber_estimated: 0, fiber_unknown_kcal: 0 };
   for (const item of items) {
     total.kcal += item.kcal;
     total.protein += item.protein;
     total.fat += item.fat;
     total.carbs += item.carbs;
+    total.fiber += item.fiber;
+    total.fiber_estimated += item.fiber_estimated ?? 0;
+    total.fiber_unknown_kcal += item.fiber_unknown_kcal ?? 0;
   }
   return total;
 }
 
+/** "18 g", or "at least 18 g" when nobody knows the fiber of some of the food. Undefined when nobody knows any of it. */
+export function fiberOf({ kcal, fiber, fiber_estimated: estimated = 0, fiber_unknown_kcal: unknown = 0 }: Macros): { amount: string; note: string } | undefined {
+  const some = unknown >= 0.5;
+  if (some && fiber < 0.05) return undefined;
+  const notes = [
+    estimated >= 0.5 && `${estimated > fiber - 0.5 ? "" : `${Math.round(estimated)} g `}estimated`,
+    some && `unknown for ${Math.round(unknown)} of ${Math.round(kcal)} kcal`,
+  ];
+  return { amount: `${some ? "at least " : ""}${Math.round(fiber)} g`, note: notes.filter(Boolean).join(" · ") };
+}
+
 /** Share of the calories that come from carbs, fat and protein. Whole percent that add up to 100. */
-export function ratio({ carbs, fat, protein }: Macros): { carbs: number; fat: number; protein: number } {
+export function ratio({ carbs, fat, protein }: Pick<Macros, "carbs" | "fat" | "protein">): { carbs: number; fat: number; protein: number } {
   const total = carbs * 4 + fat * 9 + protein * 4;
   if (total === 0) return { carbs: 0, fat: 0, protein: 0 };
   const c = Math.round((carbs * 400) / total);

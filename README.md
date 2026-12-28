@@ -138,6 +138,14 @@ only a tap on the lock opens it again. When you cook a locked recipe in another 
 dish, because it was never in there. The second one is right for both of you and puts the food back into the fridge. *Portion* changes how much of the dish
 you had, and *Open recipe* goes to its recipe, which none of this changes. The assistant and the bot do the same: "I did not eat the sauce", "there were only 400 g of chicken in it".
 
+## Fiber
+
+The Macros tab shows the fiber of the day. It comes from Open Food Facts, or from the nutrition table on the package. Many of them leave it out: then Gemini estimates what this food
+typically has, and the fridge shows that with a "~". Type a better value into the product, and it stays.
+
+What nobody knows never counts as 0: then the day says "at least 18 g", and for how many calories the fiber is unknown. That is also the case for everything that you ate before the app
+knew about fiber. The carbs do not include it, as on all European labels.
+
 ## Improvising
 
 *New improvisation* on the Cook tab, or "let us improvise", is for cooking without a recipe. Say what you do and what you add, in any language and in your words:

@@ -21,6 +21,8 @@ type ProductDraft struct {
 	Protein       float64  `json:"protein_100g" minimum:"0" maximum:"100"`
 	Fat           float64  `json:"fat_100g" minimum:"0" maximum:"100"`
 	Carbs         float64  `json:"carbs_100g" minimum:"0" maximum:"100"`
+	Fiber         *float64 `json:"fiber_100g,omitempty" minimum:"0" maximum:"100" doc:"Missing when nobody knows it"`
+	FiberSource   string   `json:"fiber_source,omitempty" enum:"manual,off,label,estimate" doc:"Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated"`
 	Quantity      *float64 `json:"quantity,omitempty" minimum:"0" maximum:"1000000" doc:"How much is at home, in default_unit. Missing when nobody knows; 0 means out"`
 	Package       *float64 `json:"package_quantity,omitempty" exclusiveMinimum:"0" maximum:"1000000" doc:"What one package holds, in default_unit. Buying the product again adds it"`
 	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`

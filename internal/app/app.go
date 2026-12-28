@@ -113,7 +113,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	})
 
 	var notify func(context.Context, string) error
-	infos := service.NewProductInfos(productRepo, quick, settings)
+	infos := service.NewProductInfos(productRepo, quick, settings, hub)
 	jobs := []func(context.Context){uploads.Run, infos.Run, improviser.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,

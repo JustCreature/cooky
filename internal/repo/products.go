@@ -11,7 +11,7 @@ import (
 )
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
-	kcal_100g, protein_100g, fat_100g, carbs_100g, source, confidence, quantity, package_quantity,
+	kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g, iif(fiber_100g IS NULL, '', coalesce(fiber_source, '')), source, confidence, quantity, package_quantity,
 	coalesce(image_path, ''), updated_at, additional_info,
 	coalesce((SELECT group_concat(n.name, char(10)) FROM product_names n WHERE n.product_id = fridge_products.id), '')`
 
@@ -24,7 +24,7 @@ func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
 func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
-		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Image, &p.UpdatedAt, &p.Info,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Fiber, &p.FiberSource, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Image, &p.UpdatedAt, &p.Info,
 		(*lines)(&p.OtherNames),
 	}
 }
@@ -127,10 +127,10 @@ func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, o dom
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
 		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g,
-		source, confidence, quantity, package_quantity, image_path)
-		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
+		fiber_100g, fiber_source, source, confidence, quantity, package_quantity, image_path)
+		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Quantity, d.Package, d.Image).Scan(&id)
+		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber, d.FiberSource, o.Source, o.Confidence, d.Quantity, d.Package, d.Image).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create product: %w", barcodeTaken(err))
 	}
@@ -176,10 +176,10 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		source = ?, confidence = ?, quantity = ?, package_quantity = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP,
+		fiber_100g = ?, fiber_source = nullif(?, ''), source = ?, confidence = ?, quantity = ?, package_quantity = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP,
 		additional_info = iif(name = ?, additional_info, '') WHERE id = ?`, // under another name, it is probably something else
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Quantity, d.Package, d.Image, d.Name, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber, d.FiberSource, o.Source, o.Confidence, d.Quantity, d.Package, d.Image, d.Name, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {
@@ -197,9 +197,10 @@ func refreshUsed(ctx context.Context, tx *sql.Tx, id int64, d domain.ProductDraf
 	perGram := d.In(1)
 	if _, err := tx.ExecContext(ctx, `UPDATE session_ingredients
 		SET kcal = grams_used * ?, protein = grams_used * ?, fat = grams_used * ?, carbs = grams_used * ?,
+			fiber = grams_used * ?, fiber_estimated = grams_used * ?, fiber_unknown_kcal = grams_used * ?,
 			source = ?, confidence = ?
 		WHERE product_id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`,
-		perGram.Kcal, perGram.Protein, perGram.Fat, perGram.Carbs, o.Source, o.Confidence, id); err != nil {
+		all(macroValues(perGram), o.Source, o.Confidence, id)...); err != nil {
 		return fmt.Errorf("refresh used product: %w", err)
 	}
 	return nil

@@ -328,6 +328,18 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        fiber:
+          description: As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+          format: double
+          type: number
+        fiber_estimated:
+          description: How many grams of the fiber are only an estimate
+          format: double
+          type: number
+        fiber_unknown_kcal:
+          description: "Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much"
+          format: double
+          type: number
         kcal:
           format: double
           maximum: 20000
@@ -359,6 +371,7 @@ components:
         - protein
         - fat
         - carbs
+        - fiber
         - source
       type: object
     DishChange:
@@ -391,6 +404,18 @@ components:
           format: double
           maximum: 2000
           minimum: 0
+          type: number
+        fiber:
+          description: As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+          format: double
+          type: number
+        fiber_estimated:
+          description: How many grams of the fiber are only an estimate
+          format: double
+          type: number
+        fiber_unknown_kcal:
+          description: "Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much"
+          format: double
           type: number
         grams:
           description: What this person ate of it
@@ -436,6 +461,7 @@ components:
         - protein
         - fat
         - carbs
+        - fiber
         - source
       type: object
     EatInputBody:
@@ -456,7 +482,7 @@ components:
           format: date
           type: string
         macros:
-          $ref: "#/components/schemas/Macros"
+          $ref: "#/components/schemas/GivenMacros"
           description: Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual
         meal:
           enum:
@@ -640,6 +666,42 @@ components:
           type: string
       required:
         - wish
+      type: object
+    GivenMacros:
+      additionalProperties: false
+      properties:
+        carbs:
+          description: Without the fiber, as on European labels
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        fat:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+        fiber:
+          description: Leave it out when nobody knows it. 0 means that there is none
+          format: double
+          maximum: 1000
+          minimum: 0
+          type: number
+        kcal:
+          format: double
+          maximum: 20000
+          minimum: 0
+          type: number
+        protein:
+          format: double
+          maximum: 2000
+          minimum: 0
+          type: number
+      required:
+        - kcal
+        - protein
+        - fat
+        - carbs
       type: object
     Goals:
       additionalProperties: false
@@ -1023,6 +1085,18 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        fiber:
+          description: As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+          format: double
+          type: number
+        fiber_estimated:
+          description: How many grams of the fiber are only an estimate
+          format: double
+          type: number
+        fiber_unknown_kcal:
+          description: "Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much"
+          format: double
+          type: number
         id:
           format: int64
           type: integer
@@ -1087,36 +1161,8 @@ components:
         - protein
         - fat
         - carbs
+        - fiber
         - source
-      type: object
-    Macros:
-      additionalProperties: false
-      properties:
-        carbs:
-          format: double
-          maximum: 2000
-          minimum: 0
-          type: number
-        fat:
-          format: double
-          maximum: 2000
-          minimum: 0
-          type: number
-        kcal:
-          format: double
-          maximum: 20000
-          minimum: 0
-          type: number
-        protein:
-          format: double
-          maximum: 2000
-          minimum: 0
-          type: number
-      required:
-        - kcal
-        - protein
-        - fat
-        - carbs
       type: object
     MealLog:
       additionalProperties: false
@@ -1348,7 +1394,7 @@ components:
           pattern: ^[0-9a-f]{32}\.jpg$
           type: string
         macros:
-          $ref: "#/components/schemas/Macros"
+          $ref: "#/components/schemas/GivenMacros"
           description: With name. Together with percent, these are the values of the whole dish, and the app calculates the part
         meal:
           enum:
@@ -1362,7 +1408,7 @@ components:
           maxLength: 120
           type: string
         per_100g:
-          $ref: "#/components/schemas/Macros"
+          $ref: "#/components/schemas/GivenMacros"
           description: "With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"
         percent:
           description: The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros
@@ -1439,6 +1485,18 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        fiber:
+          description: As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+          format: double
+          type: number
+        fiber_estimated:
+          description: How many grams of the fiber are only an estimate
+          format: double
+          type: number
+        fiber_unknown_kcal:
+          description: "Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much"
+          format: double
+          type: number
         kcal:
           format: double
           maximum: 20000
@@ -1469,6 +1527,7 @@ components:
         - protein
         - fat
         - carbs
+        - fiber
         - source
       type: object
     PartAmount:
@@ -1560,6 +1619,20 @@ components:
           maximum: 100
           minimum: 0
           type: number
+        fiber_100g:
+          description: Missing when nobody knows it
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        fiber_source:
+          description: "Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated"
+          enum:
+            - manual
+            - "off"
+            - label
+            - estimate
+          type: string
         grams_per_piece:
           description: Required when default_unit is pcs
           format: double
@@ -1668,6 +1741,20 @@ components:
           maximum: 100
           minimum: 0
           type: number
+        fiber_100g:
+          description: Missing when nobody knows it
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        fiber_source:
+          description: "Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated"
+          enum:
+            - manual
+            - "off"
+            - label
+            - estimate
+          type: string
         grams_per_piece:
           description: Required when default_unit is pcs
           format: double
@@ -1762,6 +1849,20 @@ components:
           maximum: 100
           minimum: 0
           type: number
+        fiber_100g:
+          description: Missing when nobody knows it
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        fiber_source:
+          description: "Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated"
+          enum:
+            - manual
+            - "off"
+            - label
+            - estimate
+          type: string
         grams_per_piece:
           description: Required when default_unit is pcs
           format: double
@@ -2561,6 +2662,20 @@ components:
           maximum: 100
           minimum: 0
           type: number
+        fiber_100g:
+          description: Missing when nobody knows it
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        fiber_source:
+          description: "Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated"
+          enum:
+            - manual
+            - "off"
+            - label
+            - estimate
+          type: string
         grams_per_piece:
           description: Required when default_unit is pcs
           format: double
@@ -2746,6 +2861,18 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        fiber:
+          description: As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+          format: double
+          type: number
+        fiber_estimated:
+          description: How many grams of the fiber are only an estimate
+          format: double
+          type: number
+        fiber_unknown_kcal:
+          description: "Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much"
+          format: double
+          type: number
         grams:
           format: double
           type: number
@@ -2784,6 +2911,7 @@ components:
         - protein
         - fat
         - carbs
+        - fiber
         - source
       type: object
     VersionOutputBody:

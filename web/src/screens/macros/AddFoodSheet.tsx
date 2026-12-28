@@ -156,13 +156,14 @@ const byHand = [
   { key: "carbs", label: "Carbs g" },
   { key: "fat", label: "Fat g" },
   { key: "protein", label: "Protein g" },
+  { key: "fiber", label: "Fiber g" },
 ] as const;
 
 interface ByHandProps {
   label: string;
   /** What to correct. */
   entry?: Schemas["MacroEntry"];
-  onSave: (food: () => { name: string; macros: Schemas["Macros"] }) => void;
+  onSave: (food: () => { name: string; macros: Schemas["GivenMacros"] }) => void;
 }
 
 /** Name and nutrition of what somebody ate, typed in. */
@@ -171,19 +172,21 @@ export function ByHand({ label, entry, onSave }: ByHandProps) {
   const show = (value?: number) => (value === undefined ? "" : String(Math.round(value * 10) / 10));
   const [numbers, setNumbers] = useState({
     kcal: show(entry?.kcal), carbs: show(entry?.carbs), fat: show(entry?.fat), protein: show(entry?.protein),
+    fiber: entry?.fiber_unknown_kcal ? "" : show(entry?.fiber), // empty means that nobody knows it
   });
   const read = () => ({
     kcal: readAmount(numbers.kcal, "Kcal") ?? 0,
     carbs: readAmount(numbers.carbs, "Carbs") ?? 0,
     fat: readAmount(numbers.fat, "Fat") ?? 0,
     protein: readAmount(numbers.protein, "Protein") ?? 0,
+    fiber: readAmount(numbers.fiber, "Fiber"),
   });
   return (
     <>
       <Field aria-label="Food name" placeholder="What was it?" value={name} onChangeText={setName} />
       <View style={styles.row}>
         {byHand.map(({ key, label }) => (
-          <NumberField key={key} label={label} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
+          <NumberField key={key} label={label} placeholder={key === "fiber" ? "?" : undefined} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
         ))}
       </View>
       <View style={styles.end}>

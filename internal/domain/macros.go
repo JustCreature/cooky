@@ -6,21 +6,31 @@ type Macros struct {
 	Protein float64 `json:"protein" minimum:"0" maximum:"2000"`
 	Fat     float64 `json:"fat" minimum:"0" maximum:"2000"`
 	Carbs   float64 `json:"carbs" minimum:"0" maximum:"2000"`
+
+	Fiber          float64 `json:"fiber" doc:"As far as it is known, see fiber_unknown_kcal. The carbs do not include it"`
+	FiberEstimated float64 `json:"fiber_estimated,omitempty" doc:"How many grams of the fiber are only an estimate"`
+	FiberUnknown   float64 `json:"fiber_unknown_kcal,omitempty" doc:"Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much"`
 }
 
 // Plus adds two amounts.
 func (m Macros) Plus(o Macros) Macros {
-	return Macros{m.Kcal + o.Kcal, m.Protein + o.Protein, m.Fat + o.Fat, m.Carbs + o.Carbs}
+	return Macros{
+		m.Kcal + o.Kcal, m.Protein + o.Protein, m.Fat + o.Fat, m.Carbs + o.Carbs,
+		m.Fiber + o.Fiber, m.FiberEstimated + o.FiberEstimated, m.FiberUnknown + o.FiberUnknown,
+	}
 }
 
 // Times multiplies an amount.
 func (m Macros) Times(factor float64) Macros {
-	return Macros{m.Kcal * factor, m.Protein * factor, m.Fat * factor, m.Carbs * factor}
+	return Macros{
+		m.Kcal * factor, m.Protein * factor, m.Fat * factor, m.Carbs * factor,
+		m.Fiber * factor, m.FiberEstimated * factor, m.FiberUnknown * factor,
+	}
 }
 
 // In returns the macros of some grams of a product.
 func (d ProductDraft) In(grams float64) Macros {
-	return Macros{d.Kcal, d.Protein, d.Fat, d.Carbs}.Times(grams / 100)
+	return GivenMacros{d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber}.Macros(d.FiberSource).Times(grams / 100)
 }
 
 // Grams converts an amount of a product. It returns false when the weight of a piece is not known.
@@ -87,21 +97,21 @@ func (e *MacroEntry) MoveStock(d *ProductDraft, before float64) {
 
 // NewEntry is a request to log food: a product with an amount, a part of a recipe, or a name with macros.
 type NewEntry struct {
-	Date      string   `json:"date" format:"date"`
-	Person    string   `json:"person" enum:"person1,person2"`
-	Meal      string   `json:"meal" enum:"breakfast,lunch,dinner,snack"`
-	ProductID int64    `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
-	Amount    float64  `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id or per_100g. Together with percent, the amount that people share"`
-	Unit      string   `json:"unit,omitempty" enum:"g,ml,pcs" doc:"Without it, the unit of the product, and otherwise g"`
-	RecipeID  int64    `json:"recipe_id,omitempty"`
-	Percent   *float64 `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros"`
-	Name      string   `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
-	Macros    *Macros  `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
-	Per100    *Macros  `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"`
-	Barcode   string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode"`
-	Category  string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other" doc:"Of a package, for the fridge"`
-	Package   float64  `json:"whole_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one"`
-	Image     string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it"`
+	Date      string       `json:"date" format:"date"`
+	Person    string       `json:"person" enum:"person1,person2"`
+	Meal      string       `json:"meal" enum:"breakfast,lunch,dinner,snack"`
+	ProductID int64        `json:"product_id,omitempty" doc:"Something from the fridge. The amount goes out of the fridge, too"`
+	Amount    float64      `json:"amount,omitempty" minimum:"0" maximum:"10000" doc:"With product_id or per_100g. Together with percent, the amount that people share"`
+	Unit      string       `json:"unit,omitempty" enum:"g,ml,pcs" doc:"Without it, the unit of the product, and otherwise g"`
+	RecipeID  int64        `json:"recipe_id,omitempty"`
+	Percent   *float64     `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros"`
+	Name      string       `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
+	Macros    *GivenMacros `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
+	Per100    *GivenMacros `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"`
+	Barcode   string       `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode"`
+	Category  string       `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other" doc:"Of a package, for the fridge"`
+	Package   float64      `json:"whole_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one"`
+	Image     string       `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it"`
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate,label,off" default:"manual" doc:"With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure the values are, in percent. Required unless the source is manual"`
@@ -117,13 +127,13 @@ type EntryChange struct {
 	Percent *float64     `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"Of a dish: another portion of this person. Not together with times"`
 	Parts   []PartChange `json:"parts,omitempty" maxItems:"50" doc:"Of a dish: how much this person ate of some of its parts, when that was not their portion. The other person, the fridge and the recipe stay as they are"`
 
-	Date   string   `json:"date,omitempty" format:"date"`
-	Person string   `json:"person,omitempty" enum:"person1,person2"`
-	Meal   string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
-	Name   string   `json:"name,omitempty" maxLength:"120"`
-	Amount *string  `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
-	Times  *float64 `json:"times,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros"`
-	Macros *Macros  `json:"macros,omitempty" doc:"Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual"`
+	Date   string       `json:"date,omitempty" format:"date"`
+	Person string       `json:"person,omitempty" enum:"person1,person2"`
+	Meal   string       `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`
+	Name   string       `json:"name,omitempty" maxLength:"120"`
+	Amount *string      `json:"amount,omitempty" maxLength:"60" doc:"The portion as text, such as 250 g. It does not change the calories"`
+	Times  *float64     `json:"times,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros"`
+	Macros *GivenMacros `json:"macros,omitempty" doc:"Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual"`
 }
 
 // Habit is something that people eat again and again.

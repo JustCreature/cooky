@@ -52,6 +52,7 @@ const typed = (draft: Draft) => ({
   protein_100g: show(draft.protein_100g),
   fat_100g: show(draft.fat_100g),
   carbs_100g: show(draft.carbs_100g),
+  fiber_100g: draft.fiber_100g === undefined ? "" : String(draft.fiber_100g), // empty means that nobody knows it
   grams_per_piece: show(draft.grams_per_piece),
 });
 
@@ -77,6 +78,9 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const [amount, setAmount] = useState(() => amounts(start.draft));
   // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
   const [origin, setOrigin] = useState<Origin & { numbers: typeof numbers }>({ ...start, numbers });
+  const [fiberSource, setFiberSource] = useState(start.draft.fiber_source);
+  const [fiberNow, fiberBefore] = [numbers.fiber_100g.trim(), origin.numbers.fiber_100g];
+  const fiberTyped = fiberNow !== "" && (fiberBefore === "" || amountOf(fiberNow) !== amountOf(fiberBefore));
   const [busy, run] = useBusy();
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
 
@@ -88,6 +92,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
 
   const fill = (found: Scan) => {
     setNumbers(typed(found.draft));
+    setFiberSource(found.draft.fiber_source);
     setOrigin({ ...found, numbers: typed(found.draft) });
   };
   // "shopping" means that the nutrition is unknown. Typing it, even a 0 for water, changes that. Otherwise "6,60" is still 6.6.
@@ -131,6 +136,8 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
       protein_100g: readAmount(numbers.protein_100g, "Protein") ?? 0,
       fat_100g: readAmount(numbers.fat_100g, "Fat") ?? 0,
       carbs_100g: readAmount(numbers.carbs_100g, "Carbs") ?? 0,
+      fiber_100g: readAmount(numbers.fiber_100g, "Fiber"),
+      fiber_source: fiberTyped ? "manual" : fiberSource,
       grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
       quantity: readQuantity(amount.home, draft.default_unit, "At home"),
       package_quantity: readQuantity(amount.pack, draft.default_unit, "One package") || undefined, // an empty package is no size
@@ -185,6 +192,12 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
         {nutrition.map(({ key, label }) => (
           <NumberField key={key} label={label} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
         ))}
+        <NumberField
+          label={fiberSource === "estimate" && !fiberTyped ? "Fiber (estimated)" : "Fiber"}
+          placeholder="?"
+          value={numbers.fiber_100g}
+          onChange={(fiber_100g) => setNumbers({ ...numbers, fiber_100g })}
+        />
       </View>
       <View style={styles.identity}>
         <Field

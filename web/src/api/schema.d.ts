@@ -1624,6 +1624,21 @@ export interface components {
             date: string;
             /** Format: double */
             fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
             /** Format: double */
             kcal: number;
             /** @enum {string} */
@@ -1646,6 +1661,21 @@ export interface components {
             confidence?: number;
             /** Format: double */
             fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
             /**
              * Format: double
              * @description What this person ate of it
@@ -1678,7 +1708,7 @@ export interface components {
             /** Format: date */
             date?: string;
             /** @description Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual */
-            macros?: components["schemas"]["Macros"];
+            macros?: components["schemas"]["GivenMacros"];
             /** @enum {string} */
             meal?: "breakfast" | "lunch" | "dinner" | "snack";
             name?: string;
@@ -1784,6 +1814,24 @@ export interface components {
         GenerateInputBody: {
             /** @example I want to cook ramen */
             wish: string;
+        };
+        GivenMacros: {
+            /**
+             * Format: double
+             * @description Without the fiber, as on European labels
+             */
+            carbs: number;
+            /** Format: double */
+            fat: number;
+            /**
+             * Format: double
+             * @description Leave it out when nobody knows it. 0 means that there is none
+             */
+            fiber?: number;
+            /** Format: double */
+            kcal: number;
+            /** Format: double */
+            protein: number;
         };
         Goals: {
             /**
@@ -2018,6 +2066,21 @@ export interface components {
             dish_id?: number;
             /** Format: double */
             fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
             /** Format: int64 */
             id: number;
             /** Format: double */
@@ -2048,16 +2111,6 @@ export interface components {
             recipe_id?: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
-        };
-        Macros: {
-            /** Format: double */
-            carbs: number;
-            /** Format: double */
-            fat: number;
-            /** Format: double */
-            kcal: number;
-            /** Format: double */
-            protein: number;
         };
         MealLog: {
             /** Format: date */
@@ -2185,13 +2238,13 @@ export interface components {
             /** @description Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it */
             image?: string;
             /** @description With name. Together with percent, these are the values of the whole dish, and the app calculates the part */
-            macros?: components["schemas"]["Macros"];
+            macros?: components["schemas"]["GivenMacros"];
             /** @enum {string} */
             meal: "breakfast" | "lunch" | "dinner" | "snack";
             /** @description For food that is neither a product nor a recipe. Short and without its parts, such as Döner */
             name?: string;
             /** @description With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge */
-            per_100g?: components["schemas"]["Macros"];
+            per_100g?: components["schemas"]["GivenMacros"];
             /**
              * Format: double
              * @description The part of the whole dish that this person ate, such as 50 when two people share it. Required with recipe_id, optional with product_id and macros
@@ -2237,6 +2290,21 @@ export interface components {
             confidence?: number;
             /** Format: double */
             fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
             /** Format: double */
             kcal: number;
             /** @description Ingredients without nutrition data; the totals do not include them */
@@ -2298,6 +2366,16 @@ export interface components {
             fat_100g: number;
             /**
              * Format: double
+             * @description Missing when nobody knows it
+             */
+            fiber_100g?: number;
+            /**
+             * @description Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated
+             * @enum {string}
+             */
+            fiber_source?: "manual" | "off" | "label" | "estimate";
+            /**
+             * Format: double
              * @description Required when default_unit is pcs
              */
             grams_per_piece?: number;
@@ -2344,6 +2422,16 @@ export interface components {
             fat_100g: number;
             /**
              * Format: double
+             * @description Missing when nobody knows it
+             */
+            fiber_100g?: number;
+            /**
+             * @description Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated
+             * @enum {string}
+             */
+            fiber_source?: "manual" | "off" | "label" | "estimate";
+            /**
+             * Format: double
              * @description Required when default_unit is pcs
              */
             grams_per_piece?: number;
@@ -2383,6 +2471,16 @@ export interface components {
             default_unit: "g" | "ml" | "pcs";
             /** Format: double */
             fat_100g: number;
+            /**
+             * Format: double
+             * @description Missing when nobody knows it
+             */
+            fiber_100g?: number;
+            /**
+             * @description Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated
+             * @enum {string}
+             */
+            fiber_source?: "manual" | "off" | "label" | "estimate";
             /**
              * Format: double
              * @description Required when default_unit is pcs
@@ -2762,6 +2860,16 @@ export interface components {
             fat_100g: number;
             /**
              * Format: double
+             * @description Missing when nobody knows it
+             */
+            fiber_100g?: number;
+            /**
+             * @description Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated
+             * @enum {string}
+             */
+            fiber_source?: "manual" | "off" | "label" | "estimate";
+            /**
+             * Format: double
              * @description Required when default_unit is pcs
              */
             grams_per_piece?: number;
@@ -2845,6 +2953,21 @@ export interface components {
             confidence?: number;
             /** Format: double */
             fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
             /** Format: double */
             grams: number;
             /** Format: int64 */

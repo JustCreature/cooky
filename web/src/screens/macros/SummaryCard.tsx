@@ -5,7 +5,7 @@ import type { Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Card } from "../../ui/controls";
 import { blend, describeOrigin } from "../../ui/origin";
-import { type Profile, ratio, status, sum } from "./stats";
+import { fiberOf, type Profile, ratio, status, sum } from "./stats";
 
 // Checked for colour blindness on the card background.
 const nutrients = [
@@ -20,6 +20,7 @@ export function SummaryCard({ person, entries }: { person: Profile; entries: Sch
   const left = Math.round(goals.kcal - eaten.kcal);
   const share = ratio(eaten);
   const origin = blend(entries);
+  const fiber = fiberOf(eaten);
   return (
     <Card style={styles.card}>
       <View role="group" aria-label={`Summary of ${person.display_name}`} style={styles.top}>
@@ -42,6 +43,14 @@ export function SummaryCard({ person, entries }: { person: Profile; entries: Sch
           <Text style={styles.grams}>{goals.by === "macros" ? `${Math.round(eaten[key])} / ${goals[key] ?? 0} g` : `${Math.round(eaten[key])} g`}</Text>
         </View>
       ))}
+      {entries.length > 0 && (
+        <View role="group" aria-label={`Fiber of ${person.display_name}`} style={styles.nutrient}>
+          <View style={styles.swatch} />
+          <Text style={styles.label}>Fiber</Text>
+          <Text style={[styles.muted, styles.fill]}>{fiber?.note ?? ""}</Text>
+          <Text style={styles.last}>{fiber?.amount ?? "unknown"}</Text>
+        </View>
+      )}
     </Card>
   );
 }
@@ -93,5 +102,6 @@ const styles = StyleSheet.create({
   nutrient: { flexDirection: "row", alignItems: "center", gap: 8 },
   swatch: { width: 10, height: 10, borderRadius: 3 },
   label: { color: color.text, fontSize: 15 },
+  last: { color: color.text, fontSize: 15, fontVariant: ["tabular-nums"] },
   grams: { flex: 1, color: color.text, fontSize: 15, textAlign: "right", fontVariant: ["tabular-nums"] },
 });

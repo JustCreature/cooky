@@ -50,7 +50,7 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Crackers",`+size+`"nutriments":{"energy-kcal_100g":440,"proteins_100g":10,"fat_100g":12,"carbohydrates_100g":70}}}`)
 	case misoCode:
 		_, _ = fmt.Fprintf(w, `{"status":1,"product":{"product_name":"Miso paste","product_name_de":"Misopaste","brands":"Arche, Other",`+size+`
-			"categories_tags":["en:condiments"],"image_front_url":%q,"nutriments":{"energy-kcal_100g":198,"proteins_100g":12.04,"fat_100g":6,"carbohydrates_100g":26}}}`, picture)
+			"categories_tags":["en:condiments"],"image_front_url":%q,"nutriments":{"energy-kcal_100g":198,"proteins_100g":12.04,"fat_100g":6,"carbohydrates_100g":26,"fiber_100g":"4.9"}}}`, picture)
 	case sizelessCode:
 		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Frische Vollmilch","brands":"Weihenstephan","categories_tags":["en:dairies"],
 			"nutriments":{"energy-kcal_100g":64,"proteins_100g":3.4,"fat_100g":3.5,"carbohydrates_100g":4.7}}}`)

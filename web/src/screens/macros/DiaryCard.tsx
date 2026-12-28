@@ -9,7 +9,7 @@ import { showError } from "../../ui/toast";
 import { type Meal, meals } from "./AddFoodSheet";
 import { DishParts } from "./DishLine";
 import { EditEntrySheet } from "./EditEntrySheet";
-import { formatDate, type Profile, sum } from "./stats";
+import { fiberOf, formatDate, type Profile, sum } from "./stats";
 
 type Entry = Schemas["MacroEntry"];
 
@@ -54,6 +54,7 @@ function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who
   const dish = entry.dish_id !== undefined;
   const eater = everyone.find(({ person }) => person === entry.person)?.display_name ?? "";
   const grams = (value: number) => Math.round(value);
+  const fiber = fiberOf(entry)?.amount;
   const line = (
     <View style={styles.row}>
       <Pressable
@@ -68,7 +69,7 @@ function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who
           {dish && <Text style={styles.arrow}>{unfolded ? "  ▲" : "  ▼"}</Text>}
         </Text>
         <Text style={styles.detail}>
-          {[who, entry.amount, `C ${grams(entry.carbs)} F ${grams(entry.fat)} P ${grams(entry.protein)}`].filter(Boolean).join(" · ")}
+          {[who, entry.amount, `C ${grams(entry.carbs)} F ${grams(entry.fat)} P ${grams(entry.protein)}`, fiber && `fiber ${fiber}`].filter(Boolean).join(" · ")}
         </Text>
         <Text style={styles.detail}>{describeOrigin(entry)}</Text>
       </Pressable>
