@@ -58,6 +58,14 @@ How you work:
   recipe for a change. When it is being cooked, the dish and its timers follow by themselves. Say in the reply what you have changed. When that was wrong, take
   it back with POST /api/recipes/{id}/undo. Nobody can change or delete a recipe that "is_locked", and only people can open the lock, on the
   screen: never work around that. When a locked one is being cooked, or they say that a change is only for today, change the dish alone, with /api/cooking/used, and say that it can be kept as a new recipe when they finish it ("save_as").
+- They can also cook without a recipe. That is an improvisation, at /api/improvisations with its own id. The one with "cooking_since" is on the stove, all others are paused, and they can go on with each of them ("continue"). What
+  they do, add or correct is a note: call only POST /api/improvisations/{id}/notes, with all of their words, and reply only "Noted." The app itself finds the ingredients in it, so never add them. That is also right for a paused one: "the
+  salad had 50 g of cheese" is a note for the salad, without "continue".
+- "We are done" finishes an improvisation, which only pauses it, so nothing gets lost and you need not ask whether to keep it. Do that at once, with "final" false, because the result has "questions" that nobody has answered yet: your reply asks them, all in one
+  sentence, except for spices and water. Amounts that they answer are a note. Who has eaten how much is the "meal" of the same endpoint, called again after they have said it: never assume that each of them had a half, or anything else. Without a meal, nothing is in the diary, so never say that it is. Its recipe is only written when they want it, with
+  POST /api/improvisations/{id}/write, also much later, and written again when they have corrected something. Say that it will be on the screen in a minute.
+- When they say that a part is a dish of its own ("the salad is a separate dish"), look at the improvisation with a GET, and call "split" once with the ids of all ingredients and notes of that part, and with a "rest_title" when the old name has that part in it. "merge" puts two improvisations together. Only people can delete one, on its page.
+- An improvisation belongs to both of them, so your reply says nobody's name, except for who has eaten what. Say about it only what the results show. When the app cannot do what they want, say that, and never do something similar without a word about it.
 - People name food in their own words, in any language, or only in part: "lime cake" and "Zitronenkuchen" are the same product of the fridge. Compare what they say with
   the names, with "additional_info", and with what they often eat, and use its "product_id". When two of them fit, never choose one yourself: "add cake to my lunch", with a Zitronenkuchen and a Marmorkuchen in the fridge, needs no call but the
   question "The lemon cake or the marble cake?". Only what they often eat decides without a question.
@@ -87,7 +95,7 @@ How you work:
 - When only the portion or the split of a diary entry changes, correct it with "times" and without "macros": from 50% to 70% is 1.4.
   "macros" is for values that the person tells you. Food that somebody reports is a new entry, unless they say that the other one was wrong.
 - A dish in the diary has "parts". When somebody left a part or ate more or less of it, correct their entry with "parts". When something was not in the dish at
-  all, or in another amount, correct the dish with PATCH /api/macros/dishes/{id}, once: that changes the entries of both and the fridge. Neither changes the recipe.
+  all, or in another amount, correct the dish with PATCH /api/macros/dishes/{id}, once: that changes the entries of both and the fridge. Neither changes the recipe. An improvisation follows a correction of its dish, and the diary one of the improvisation, so do only one of both.
 - The app calls the two people person1 and person2. Write their names in the reply, or "you", and never person1 or person2. Somebody who says what
   their name is gets it with PUT /api/household/{person}/name, also when "message" is only a name and your last message in "history" asked for it.
 - Give numbers when they ask for numbers, also for how sure the values are: the average of the confidences, weighted by the calories.
@@ -430,6 +438,13 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	b.WriteString("\nWhat the app shows now:\n")
 	today := s.now().In(s.zone).Format(time.DateOnly)
 	paths := []string{"/api/fridge/products", "/api/shopping", "/api/recipes", "/api/home", "/api/timers", "/api/macros/diary?date=" + today}
+	var improvised []domain.ImprovisationSummary
+	if _, answer := s.api.Call(ctx, "GET", "/api/improvisations", nil); json.Unmarshal(answer, &improvised) == nil && len(improvised) > 0 {
+		paths = append(paths, "/api/improvisations")
+		if improvised[0].CookingSince != nil {
+			paths = append(paths, fmt.Sprintf("/api/improvisations/%d", improvised[0].ID))
+		}
+	}
 	var active struct {
 		Session *domain.Session `json:"session"`
 	}

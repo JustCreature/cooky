@@ -12,6 +12,7 @@ type RecipeSummary struct {
 	IsPlanned     bool   `json:"is_planned" doc:"Somebody wants to cook it, so what is missing is on the shopping list"`
 	IsCooked      bool   `json:"is_cooked" doc:"It was cooked at least once"`
 	IsFavorite    bool   `json:"is_favorite"`
+	IsDraft       bool   `json:"is_draft,omitempty" doc:"The name and the ingredients of an improvisation, which is at /api/improvisations with the same id"`
 	IsLocked      bool   `json:"is_locked" doc:"Nobody can change or delete it before a person has opened the lock on the screen"`
 	Servings      int    `json:"servings"`
 	EstTotalSec   int    `json:"est_total_sec"`

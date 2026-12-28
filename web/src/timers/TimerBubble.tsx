@@ -8,7 +8,7 @@ import { Icon } from "../ui/Icon";
 import { useBusy } from "../ui/useBusy";
 import { useAlarm, useWarning } from "./alarm";
 import { TimerSheet } from "./TimerSheet";
-import { counted, countsDown, isOver, isPaused, type KitchenTimer, tintOf, warningOf } from "./timers";
+import { counted, countsDown, isOver, isPaused, type KitchenTimer, tintOf, warningOfTimer } from "./timers";
 import { removeTimer, useTimers } from "./TimersContext";
 
 /** All timers in one line above the bottom bar, on every tab. */
@@ -27,7 +27,7 @@ function Chips({ timers, onOpen }: { timers: KitchenTimer[]; onOpen: () => void 
   const now = useServerNow();
   const over = timers.filter((timer) => isOver(timer, now));
   useAlarm(over);
-  useWarning(timers.flatMap(({ id, name, ends_at, warn_seconds }) => warningOf(id, name, ends_at, warn_seconds)), now);
+  useWarning(timers.flatMap(warningOfTimer), now);
   const others = timers.filter((timer) => !isOver(timer, now));
   return (
     <View role="group" aria-label="Running timers" style={styles.bubble}>

@@ -27,8 +27,30 @@ const estimate = {
   confidence: 80,
 };
 
+/** Finds products of the fridge in notes like "I add 200 g of tofu". Whatever else is in a note stays unnoticed. */
+function noted({ fridge, new_notes }) {
+  const ingredients = new_notes.flatMap((note) =>
+    fridge
+      .filter(({ name }) => note.toLowerCase().includes(name.toLowerCase()))
+      .map(({ id, name }) => {
+        const said = /\d+/.exec(note)?.[0] ?? "";
+        return { id: 0, product_id: id, name, change: "add", said, amount: Number(said), unit: "g", share: 0, of: "rest", store_category: "other" };
+      }),
+  );
+  return { ingredients, title: new_notes.join().includes("cream") ? "Creamy tofu" : "" };
+}
+
+const written = {
+  title: "Creamy Tofu",
+  servings: 2,
+  est_total_sec: 900,
+  steps: [{ title: "Fry the tofu", text: "Fry 200 g of tofu.", est_timer_sec: 600 }],
+};
+
 /** Picks the answer that fits the requested JSON schema. */
 function structured(schema, question) {
+  if (Object.keys(schema.properties).sort().join() === "ingredients,title") return noted(JSON.parse(question));
+  if (schema.properties.steps && !schema.properties.ingredients) return written;
   if (schema.properties.heard) return { heard: "It is too salty", kind: "answer", text: "Add some water.", minutes: 0, language: "en" };
   if (schema.properties.goods) return { name: "Dairy", goods: "milk, cheese", found: true };
   if (schema.properties.found) return estimate;

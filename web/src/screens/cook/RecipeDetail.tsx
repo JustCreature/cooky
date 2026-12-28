@@ -3,8 +3,8 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
-import { abandonCooking, startCooking, useCooking, useServerNow } from "../../cooking/CookingContext";
-import { elapsed, formatSeconds, type Session } from "../../cooking/timers";
+import { abandonCooking, startCooking, useCooking } from "../../cooking/CookingContext";
+import { elapsed, type Session } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { copyText } from "../../ui/clipboard";
@@ -13,7 +13,9 @@ import { describeOrigin } from "../../ui/origin";
 import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { AskDrawer } from "./AskDrawer";
+import { Elapsed } from "./Elapsed";
 import { FinishSheet } from "./FinishSheet";
+import { Improvisation } from "./Improvisation";
 import { RecipeEditor } from "./RecipeEditor";
 import { StepCard } from "./StepCard";
 import { UsedCard } from "./UsedCard";
@@ -40,6 +42,7 @@ export function RecipeDetail({ id }: { id: number }) {
       </Card>
     );
   }
+  if (recipe.is_draft) return <Improvisation id={id} />;
   if (editing) {
     return (
       <View style={styles.page}>
@@ -118,7 +121,7 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
           </Text>
           <Text role="heading" style={styles.title}>{recipe.title}</Text>
         </View>
-        {session && <Elapsed session={session} />}
+        {session && <Elapsed seconds={(now) => elapsed(session, now)} />}
         <Button
           icon={recipe.is_locked ? "lock" : "unlock"}
           label={recipe.is_locked ? "Locked" : ""}
@@ -168,16 +171,6 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
       <AskDrawer recipe={recipe} visible={asking} onClose={() => setAsking(false)} />
       {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} locked={recipe.is_locked} onClose={() => setFinishing(undefined)} />}
     </Card>
-  );
-}
-
-function Elapsed({ session }: { session: Session }) {
-  const seconds = elapsed(session, useServerNow());
-  return (
-    <View>
-      <Text style={styles.meta}>Elapsed</Text>
-      <Text style={styles.elapsed}>{formatSeconds(seconds)}</Text>
-    </View>
   );
 }
 
@@ -236,7 +229,6 @@ const styles = StyleSheet.create({
   title: { color: color.text, fontSize: 26, fontWeight: "700" },
   badge: { color: color.accent, fontSize: 13, fontWeight: "700", letterSpacing: 1 },
   meta: { color: color.muted, fontSize: 13 },
-  elapsed: { color: color.accent, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   ingredient: {
     flexDirection: "row",

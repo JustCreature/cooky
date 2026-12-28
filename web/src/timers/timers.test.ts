@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { counted, dueWarnings, duration, isOver, type KitchenTimer, tintOf, type Warning, warningOf } from "./timers";
+import { counted, dueWarnings, duration, isOver, type KitchenTimer, tintOf, type Warning, warningOfTimer } from "./timers";
 
 const start = Date.parse("2026-12-28T18:00:00Z");
 const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
@@ -45,11 +45,25 @@ test.each<[string, number, [now: number, ends?: number][], number[]]>([
 ])("somebody hears that a timer is almost over: %s", (_name, left, moments, want) => {
   let waiting: Warning[] = [];
   const heard = moments.filter(([now, ends]) => {
-    const { due, later } = dueWarnings(warningOf(1, "Eggs", ends === undefined ? undefined : at(ends), left), waiting, start + now * 1000);
+    const { due, later } = dueWarnings(warningOfTimer({ ...countdown, ends_at: ends === undefined ? undefined : at(ends), left_seconds: ends === undefined ? 1 : undefined, warn_seconds: left }), waiting, start + now * 1000);
     waiting = later;
     return due.length > 0;
   });
   expect(heard.map(([now]) => now)).toEqual(want);
+});
+
+test("somebody hears about a stopwatch when it has got so far, and not again after a pause", () => {
+  const warned = { ...stopwatch, warn_seconds: 60 };
+  const later = { ...warned, started_at: at(240) }; // 60 s were counted at 60, and it goes on at 300
+  let waiting: Warning[] = [];
+  const heard = [[0, warned], [59, warned], [60, warned], [61, { ...warned, stopped_at: at(60) }], [299.1, later], [300.1, later], [600, later]] as const;
+  expect(
+    heard.map(([seconds, timer]) => {
+      const { due, later } = dueWarnings(warningOfTimer(timer), waiting, start + seconds * 1000);
+      waiting = later;
+      return due.length;
+    }),
+  ).toEqual([0, 0, 1, 0, 0, 0, 0]);
 });
 
 test.each([

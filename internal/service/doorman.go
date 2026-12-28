@@ -47,8 +47,8 @@ type doorman struct {
 	line
 	ctx       context.Context //nolint:containedctx // he lives as long as the conversation
 	judge     *gemini.Judge
-	name      string // of the assistant
-	situation string
+	name      string        // of the assistant
+	situation func() string // of the kitchen now: somebody can have started to cook in the middle of a conversation
 	now       func() time.Time
 
 	heard   string // what was said, but not passed on yet
@@ -215,7 +215,7 @@ func (d *doorman) judged(question string, limit float64) verdict {
 	return private
 }
 
-func (d *doorman) around() string { return fmt.Sprintf(someoneTalks, d.name) + "\n" + d.situation }
+func (d *doorman) around() string { return fmt.Sprintf(someoneTalks, d.name) + "\n" + d.situation() }
 
 // calls reports whether somebody says a name: "Jay, how long do eggs take?"
 func calls(said, name string) bool {

@@ -125,8 +125,12 @@ func (s *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (domain.Reci
 
 // Update changes a recipe and what people decide about it. What is missing stays as it is.
 func (s *Recipes) Update(ctx context.Context, id int64, c domain.RecipeChange, favorite, planned *bool) (domain.Recipe, error) {
-	if _, err := s.repo.Get(ctx, id); err != nil {
+	recipe, err := s.repo.Get(ctx, id)
+	if err != nil {
 		return domain.Recipe{}, err
+	}
+	if recipe.IsDraft && (favorite != nil || planned != nil) {
+		return domain.Recipe{}, fmt.Errorf("%w: %s is an improvisation. Its recipe can be planned, when it is written", domain.ErrInvalid, recipe.Title)
 	}
 	if !c.Empty() { // first, because the plan needs the new ingredients
 		if err := s.Edit(ctx, id, c); err != nil {
@@ -217,6 +221,28 @@ func (s *Recipes) Edit(ctx context.Context, id int64, c domain.RecipeChange) err
 	})
 }
 
+// Replace changes everything that a recipe says, in one change that people can take back.
+func (s *Recipes) Replace(ctx context.Context, id int64, d domain.RecipeDraft) error {
+	recipe, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	c := domain.RecipeChange{Title: d.Title, Servings: d.Servings, EstTotalSec: &d.EstTotalSec}
+	for _, i := range recipe.Ingredients {
+		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: i.ID, Remove: true})
+	}
+	for _, i := range d.Ingredients {
+		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ProductID: i.ProductID, Name: i.Name, Amount: &i.Amount, Unit: i.Unit, StoreCategory: i.StoreCategory})
+	}
+	for _, step := range recipe.Steps {
+		c.Steps = append(c.Steps, domain.StepChange{ID: step.ID, Remove: true})
+	}
+	for _, step := range d.Steps {
+		c.Steps = append(c.Steps, domain.StepChange{Title: step.Title, Text: &step.Text, EstTimerSec: &step.EstTimerSec})
+	}
+	return s.Edit(ctx, id, c)
+}
+
 // Undo takes the last change of a recipe back, with everything that followed from it.
 func (s *Recipes) Undo(ctx context.Context, id int64) error {
 	return s.edited(ctx, func(products []domain.Product) error { return s.repo.Undo(ctx, id, effects(products)) })
@@ -230,7 +256,7 @@ func (s *Recipes) edited(ctx context.Context, edit func([]domain.Product) error)
 	if err := edit(products); err != nil {
 		return err
 	}
-	for _, topic := range []string{TopicRecipes, TopicFridge, TopicCooking} {
+	for _, topic := range []string{TopicRecipes, TopicFridge, TopicCooking, TopicMacros} { // the diary follows an improvisation
 		s.hub.Publish(topic)
 	}
 	return nil

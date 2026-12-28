@@ -23,7 +23,7 @@ type startTimerInput struct {
 		Name    string `json:"name,omitempty" maxLength:"24" doc:"Short, such as Eggs"`
 		Seconds int    `json:"seconds,omitempty" minimum:"1" maximum:"86400" doc:"How long a countdown runs. Without it, the timer is a stopwatch"`
 		Waits   bool   `json:"waits,omitempty" doc:"Only prepare the countdown. It starts when somebody says so"`
-		Warn    int    `json:"warn_seconds,omitempty" minimum:"0" maximum:"86400" doc:"Tell the household when this much is left, and again when it is over"`
+		Warn    int    `json:"warn_seconds,omitempty" minimum:"0" maximum:"86400" doc:"Tell the household when this much is left, and again when it is over. Of a stopwatch: when it has counted this much"`
 	}
 }
 
@@ -60,7 +60,7 @@ func registerTimers(api huma.API, svc *service.Timers) {
 
 	register(api, huma.Operation{
 		OperationID: "change-timer", Method: http.MethodPatch, Path: "/api/timers/{id}", Tags: tags,
-		Summary: "Pause or start a timer, rename it, extend a countdown, or tell the household when some of its time is left", Errors: []int{http.StatusNotFound},
+		Summary: "Pause or start a timer, rename it, extend a countdown, or tell the household when some of its time is left or has passed", Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *changeTimerInput) (*kitchenTimerOutput, error) {
 		timer, err := svc.Change(ctx, in.ID, in.Body)
 		return &kitchenTimerOutput{Body: timer}, err

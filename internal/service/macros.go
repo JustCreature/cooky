@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -287,6 +288,9 @@ func (s *Macros) fromRecipe(ctx context.Context, entry domain.MacroEntry, n doma
 	if n.Percent == nil {
 		return entry, fmt.Errorf("%w: how much of the dish did you eat?", domain.ErrInvalid)
 	}
+	if recipe.IsDraft {
+		return entry, fmt.Errorf("%w: %s is an improvisation. Log it for both people at once, with POST /api/improvisations/%d/finish", domain.ErrInvalid, recipe.Title, recipe.ID)
+	}
 	products, err := s.products.List(ctx)
 	if err != nil {
 		return entry, err
@@ -301,9 +305,36 @@ func (s *Macros) fromRecipe(ctx context.Context, entry domain.MacroEntry, n doma
 	return entry, s.changed(err)
 }
 
-// CorrectDish changes what went into a dish, for everybody who ate from it. The recipe stays as it is.
+// CorrectDish changes what went into a dish, for everybody who ate from it. A recipe stays as it is, but an improvisation is what they have cooked, so
+// it changes, too.
 func (s *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange) error {
-	return s.changed(s.repo.CorrectDish(ctx, id, c))
+	improvised, parts, err := s.repo.Improvised(ctx, id)
+	if err != nil {
+		return err
+	}
+	if improvised == 0 {
+		return s.changed(s.repo.CorrectDish(ctx, id, c))
+	}
+	recipe, err := s.recipes.Get(ctx, improvised)
+	if err != nil {
+		return err
+	}
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return err
+	}
+	var change domain.RecipeChange
+	for _, part := range c.Parts {
+		if at := slices.IndexFunc(parts, func(p domain.DishPart) bool { return p.ID == part.ID }); part.ID != 0 && at >= 0 && parts[at].ProductID != nil {
+			part.ProductID = *parts[at].ProductID
+		}
+		at := slices.IndexFunc(products, func(p domain.Product) bool { return p.ID == part.ProductID })
+		if at < 0 {
+			return fmt.Errorf("%w: this dish has no such part", domain.ErrNotFound)
+		}
+		change.Ingredients = append(change.Ingredients, recipe.Holds(products[at], part.Grams)...)
+	}
+	return s.changed(s.recipes.Edit(ctx, improvised, change))
 }
 
 // Correct changes a diary entry. Whoever types other values knows better than any database. Another portion of the same food

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { useCooking } from "../cooking/CookingContext";
+import { useCooking, useImprovised } from "../cooking/CookingContext";
 import type { Route } from "./tabs";
 
 const minute = 60_000;
@@ -26,11 +26,12 @@ interface Picture {
  */
 export function usePicture({ tab, id }: Route): Picture {
   const { session } = useCooking();
+  const improvised = useImprovised();
   const place = `${tab}/${id}`;
   const [shownAt, setShownAt] = useState<string>();
   const shown = shownAt === place;
   const wait = tab === "home" ? 3 * minute : 15 * minute;
-  const waiting = !shown && (tab === "home" || session === undefined);
+  const waiting = !shown && (tab === "home" || (session ?? improvised) === undefined);
   useEffect(() => {
     if (!waiting) return;
     let last = Date.now();

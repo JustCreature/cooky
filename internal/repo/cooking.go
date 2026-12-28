@@ -63,7 +63,7 @@ func activeSession(ctx context.Context, q querier) (*domain.Session, error) {
 }
 
 // Start creates an active session with one idle timer per step and the products that are probably used.
-// It changes nothing when this recipe is already active, and fails when another one is.
+// It changes nothing when this recipe is already active, and fails when another one is. An improvisation is paused.
 func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, used []domain.Used, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -79,6 +79,9 @@ func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, used []domain
 			return nil
 		}
 		return fmt.Errorf("%w: finish cooking %s first", domain.ErrConflict, active.RecipeTitle)
+	}
+	if err := pauseImprovisation(ctx, tx, now); err != nil {
+		return err
 	}
 	var id int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO cooking_sessions (recipe_id, started_at)
@@ -238,7 +241,7 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		return err
 	}
 	if s == nil {
-		return fmt.Errorf("%w: nothing is being cooked", domain.ErrNotFound)
+		return fmt.Errorf("%w: no recipe is being cooked. An improvisation has its own way to finish it: POST /api/improvisations/{id}/finish", domain.ErrNotFound)
 	}
 	served, err := closeSession(s)
 	if err != nil {
@@ -296,7 +299,7 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 func (r *Cooking) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTimer, error) {
 	due := func(rows *sql.Rows) (domain.DueTimer, error) {
 		var d domain.DueTimer
-		return d, rows.Scan(&d.ID, &d.Label, &d.RecipeTitle, &d.EndsAt, &d.Left)
+		return d, rows.Scan(&d.ID, &d.Label, &d.RecipeTitle, &d.At, &d.Left)
 	}
 	over, err := collect(ctx, r.db, due, `SELECT t.id, t.label, r.title, t.ends_at, 0 FROM session_timers t
 		JOIN cooking_sessions s ON s.id = t.session_id JOIN recipes r ON r.id = s.recipe_id
@@ -305,7 +308,7 @@ func (r *Cooking) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTim
 	if err != nil {
 		return nil, err
 	}
-	soon, err := collect(ctx, r.db, due, `SELECT t.id, t.label, r.title, t.ends_at, t.warn_sec FROM session_timers t
+	soon, err := collect(ctx, r.db, due, `SELECT t.id, t.label, r.title, t.warn_at, t.warn_sec FROM session_timers t
 		JOIN cooking_sessions s ON s.id = t.session_id JOIN recipes r ON r.id = s.recipe_id
 		WHERE s.status = 'active' AND t.status = 'running' AND t.warn_at <= ? AND t.ends_at > ?
 		ORDER BY t.ends_at`, now.UTC(), now.UTC())
@@ -316,9 +319,9 @@ func (r *Cooking) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTim
 func (r *Cooking) MarkNotified(ctx context.Context, d domain.DueTimer) error {
 	query := "UPDATE session_timers SET notified_telegram = 1 WHERE id = ? AND ends_at = ?"
 	if d.Left > 0 {
-		query = "UPDATE session_timers SET warn_at = NULL WHERE id = ? AND ends_at = ?"
+		query = "UPDATE session_timers SET warn_at = NULL WHERE id = ? AND warn_at = ?"
 	}
-	_, err := r.db.ExecContext(ctx, query, d.ID, d.EndsAt.UTC())
+	_, err := r.db.ExecContext(ctx, query, d.ID, d.At.UTC())
 	if err != nil {
 		return fmt.Errorf("mark timer as notified: %w", err)
 	}

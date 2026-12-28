@@ -41,7 +41,6 @@ export function FinishSheet({ session, estimate, locked, onClose }: FinishSheetP
 }
 
 function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
-  const { data: people } = useData("macros", () => unwrap(api.GET("/api/household")));
   const [chosen, setChosen] = useState<Meal>();
   const [percent, setPercent] = useState(50); // of the first person
   const [saveAs, setSaveAs] = useState("");
@@ -53,8 +52,6 @@ function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheet
   const meal = chosen ?? usual;
   const total = totalKcal(session);
   const origin = blend(session.used);
-  const [first, second] = [people?.[0]?.display_name ?? "Person 1", people?.[1]?.display_name ?? "Person 2"];
-  const share = (part: number) => `${part}% (${Math.round((total * part) / 100)} kcal)`;
 
   const finish = (log: boolean) => () => {
     setBusy(true);
@@ -73,21 +70,7 @@ function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheet
         <>
           <Text style={styles.text}>{`The dish has ${Math.round(total)} kcal. Who ate how much?`}</Text>
           {origin && <Text style={styles.muted}>{describeOrigin(origin)}</Text>}
-          {/* Web only: a native build needs a slider component here. */}
-          <input
-            type="range"
-            aria-label={`Share of ${first} in percent`}
-            min={0}
-            max={100}
-            step={5}
-            value={percent}
-            onChange={(event) => setPercent(Number(event.target.value))}
-            style={{ width: "100%", height: 44, margin: 0, accentColor: color.accent }}
-          />
-          <View style={styles.row}>
-            <Text style={styles.first}>{`${first} ${share(percent)}`}</Text>
-            <Text style={styles.text}>{`${second} ${share(100 - percent)}`}</Text>
-          </View>
+          <Shares total={total} percent={percent} onChange={setPercent} />
           <Pills label="Meal" options={meals} value={meal} onChange={setChosen} />
           {date !== today && <Text style={styles.text}>{`Goes into the diary of ${formatDate(date, { weekday: "long", month: "short", day: "numeric" })}`}</Text>}
         </>
@@ -108,7 +91,40 @@ function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheet
   );
 }
 
-function RanOut({ products, onClose }: { products: Product[]; onClose: () => void }) {
+interface SharesProps {
+  total: number;
+  /** Of the first person. The rest goes to the other one. */
+  percent: number;
+  onChange: (percent: number) => void;
+}
+
+/** Divides a dish between both people. */
+export function Shares({ total, percent, onChange }: SharesProps) {
+  const { data: people } = useData("macros", () => unwrap(api.GET("/api/household")));
+  const [first, second] = [people?.[0]?.display_name ?? "Person 1", people?.[1]?.display_name ?? "Person 2"];
+  const share = (part: number) => `${part}% (${Math.round((total * part) / 100)} kcal)`;
+  return (
+    <>
+      {/* Web only: a native build needs a slider component here. */}
+      <input
+        type="range"
+        aria-label={`Share of ${first} in percent`}
+        min={0}
+        max={100}
+        step={5}
+        value={percent}
+        onChange={(event) => onChange(Number(event.target.value))}
+        style={{ width: "100%", height: 44, margin: 0, accentColor: color.accent }}
+      />
+      <View style={styles.row}>
+        <Text style={styles.first}>{`${first} ${share(percent)}`}</Text>
+        <Text style={styles.text}>{`${second} ${share(100 - percent)}`}</Text>
+      </View>
+    </>
+  );
+}
+
+export function RanOut({ products, onClose }: { products: Product[]; onClose: () => void }) {
   return (
     <Sheet title="Is anything low or out?" onClose={onClose}>
       {products.some(({ quantity }) => quantity !== undefined) && <Text style={styles.muted}>The quantities already show what is left.</Text>}

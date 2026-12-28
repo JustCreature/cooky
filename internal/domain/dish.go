@@ -28,11 +28,14 @@ type PartChange struct {
 
 // DishChange corrects what went into a dish.
 type DishChange struct {
-	Parts []struct {
-		ID        int64   `json:"id,omitempty" doc:"Of the part that was different"`
-		ProductID int64   `json:"product_id,omitempty" doc:"Instead of id, for something from the fridge that is missing in the dish"`
-		Grams     float64 `json:"grams" minimum:"0" maximum:"10000" doc:"In the whole dish. 0 when it was not in there"`
-	} `json:"parts" minItems:"1" maxItems:"50" nullable:"false"`
+	Parts []PartAmount `json:"parts" minItems:"1" maxItems:"50" nullable:"false"`
+}
+
+// PartAmount is how much of something is in a dish.
+type PartAmount struct {
+	ID        int64   `json:"id,omitempty" doc:"Of the part that was different"`
+	ProductID int64   `json:"product_id,omitempty" doc:"Instead of id, for something from the fridge that is missing in the dish"`
+	Grams     float64 `json:"grams" minimum:"0" maximum:"10000" doc:"In the whole dish. 0 when it was not in there"`
 }
 
 // PartOf returns an amount that went into a dish as one of its parts.

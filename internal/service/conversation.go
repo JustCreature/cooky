@@ -27,6 +27,7 @@ const (
   a time, an amount or calories, unless "kitchen" has said so or it is written below.
 - Say what "kitchen" returns, translated when it is in another language than yours, and keep all of its names, numbers and questions. Pass on their answer to a question with another call.
 - "kitchen" needs a while for "app". Say two or three words before such a call, like "One moment", and never the result before you have it.
+- After a "note", say only the few words that "kitchen" returns, and nothing before or after them: they go on cooking.
 - Answer questions about cooking yourself.
 - People also talk to each other, and a kitchen is loud. Say nothing when something is not meant for you.
 - Call "goodbye" when the person says thank you, goodbye, or that this was all, and say at most one word to that. Never call it only because you
@@ -37,12 +38,12 @@ const (
 
 The microphone is always on, so most of what you hear is not for you: the two talk with each other or on the phone, or a radio plays. You are only meant when
 somebody calls you by your name, asks for something or orders something that a kitchen screen can do or a cook can answer, or reports what one of them
-ate, bought or ran out of: pass such a report on to "kitchen", which writes it down. To everything else, say nothing at all: no sound, no call, and no comment that you were not meant. When in doubt, stay silent. But when you have called "kitchen", always say what
+ate, bought or ran out of, or, while they improvise a dish, what they do and add: pass such a report on to "kitchen", which writes it down. To everything else, say nothing at all: no sound, no call, and no comment that you were not meant. When in doubt, stay silent. But when you have called "kitchen", always say what
 came of it, also when they talk about something else by now: they wait for it.`
 
 	kitchenTool = `Asks the app, or lets it do something. "kind" is one of:
 ` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. A product or a recipe has the name that is written below. For "task" it is only the task.
-"timer", "minutes" and "seconds" belong to the timers.`
+"timer", "minutes" and "seconds" belong to the timers, and "dish" to a note.`
 )
 
 // Screen is where a conversation takes place.
@@ -90,12 +91,13 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 	if always {
 		rules, model, quiet = rules+alwaysRules, s.listening, alwaysQuiet
 	}
+	earlier := ""
 	s.mu.Lock()
 	if s.last.text != "" && s.now().Sub(s.last.at) < recently {
-		situation += "\n\nYou have talked with them a moment ago:\n" + s.last.text
+		earlier = "\n\nYou have talked with them a moment ago:\n" + s.last.text
 	}
 	s.mu.Unlock()
-	talk, err := model.Talk(ctx, rules+"\n\n"+situation+words, kitchenTools(), distinct(append([]string{name}, names...)))
+	talk, err := model.Talk(ctx, rules+"\n\n"+situation+earlier+words, kitchenTools(), distinct(append([]string{name}, names...)))
 	if errors.Is(err, domain.ErrUnavailable) {
 		return screen.Show(domain.VoiceEvent{Type: domain.VoiceUnavailable})
 	}
@@ -105,7 +107,13 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 	defer talk.Close()
 	said, line := &transcript{Screen: screen}, line(talk)
 	if always {
-		line = &doorman{line: talk, ctx: ctx, judge: s.judge, name: name, situation: situation, now: time.Now}
+		look := func() string {
+			if fresh, err := s.situation(ctx); err == nil {
+				situation = fresh
+			}
+			return situation + earlier
+		}
+		line = &doorman{line: talk, ctx: ctx, judge: s.judge, name: name, situation: look, now: time.Now}
 	}
 	err = s.talkOn(ctx, line, quiet, microphone, said)
 	if text := said.last(); text != "" {
@@ -295,8 +303,8 @@ const goodbye = "goodbye"
 func kitchenTools() []gemini.Tool {
 	return []gemini.Tool{
 		{Name: "kitchen", Description: kitchenTool, Input: object(map[string]any{
-			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceShopping, voiceTask, voiceApp),
-			"text": text(), "timer": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
+			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceShopping, voiceTask, voiceNote, voiceApp),
+			"text": text(), "timer": text(), "dish": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
 		}, "kind", "text")},
 		{Name: goodbye, Description: "Ends the conversation.", Input: object(map[string]any{})},
 	}

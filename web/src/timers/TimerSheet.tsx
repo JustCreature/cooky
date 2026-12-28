@@ -38,12 +38,11 @@ function NewTimer() {
   const [busy, run] = useBusy();
   const start = async (waits = false) => {
     let length: number | undefined;
-    let warning: number | undefined;
     if (type === "countdown") {
       length = Math.round((readAmount(minutes, "Minutes") ?? 0) * 60 + (readAmount(seconds, "Seconds") ?? 0));
       if (length === 0) throw new Error("How long should the timer run?");
-      warning = Math.round((readAmount(warn, "Warn at minute") ?? 0) * 60) || undefined;
     }
+    const warning = Math.round((readAmount(warn, "Warn at minute") ?? 0) * 60) || undefined;
     await startTimer(name, length, waits, warning);
     setName("");
     setMinutes("");
@@ -54,6 +53,7 @@ function NewTimer() {
     setMinutes(value);
     setSeconds("");
   };
+  const warning = <NumberField label="Warn at minute" value={warn} onChange={setWarn} />;
   return (
     <>
       <Pills label="Type" options={types} value={type} onChange={setType} />
@@ -63,11 +63,14 @@ function NewTimer() {
           <View style={styles.row}>
             <NumberField label="Minutes" value={minutes} onChange={setMinutes} />
             <NumberField label="Seconds" value={seconds} onChange={setSeconds} />
-            <NumberField label="Warn at minute" value={warn} onChange={setWarn} />
+            {warning}
           </View>
         </>
       ) : (
-        <Note>It counts up until you stop it.</Note>
+        <View style={styles.row}>
+          <Note>It counts up until you stop it.</Note>
+          {warning}
+        </View>
       )}
       <View style={styles.row}>
         <Field aria-label="Name" placeholder="Name, such as Eggs" maxLength={24} value={name} onChangeText={setName} onSubmitEditing={() => run(() => start())} />

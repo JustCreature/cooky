@@ -105,7 +105,7 @@ func possible(kind string, t domain.KitchenTimer, now time.Time) bool {
 	case voicePause:
 		return !t.Paused() && !t.Over(now)
 	case voiceWarn:
-		return t.CountsDown() && !t.Over(now)
+		return !t.Over(now)
 	default:
 		return true
 	}
@@ -140,8 +140,18 @@ func (s *Voice) changeTimer(ctx context.Context, t domain.KitchenTimer, wish voi
 		return l.say("Paused: %s, %s.", t.Name, l.counted(t, now)), err
 	case wish.Kind == voiceStart, wish.Kind == voicePause:
 		return l.say("%s: %s.", t.Name, l.counted(t, now)), nil
-	case !t.CountsDown() && (wish.Kind == voiceAdjust || wish.Kind == voiceWarn):
+	case !t.CountsDown() && wish.Kind == voiceAdjust:
 		return l.say("%s counts up, so it has no end.", t.Name), nil
+	case !t.CountsDown() && wish.Kind == voiceWarn:
+		switch counted := t.Counted(now); {
+		case wish.length() <= 0:
+			return l.say("After how much time should I tell you?"), nil
+		case int(wish.length()/time.Second) <= counted:
+			return l.say("%s has already counted %s.", t.Name, l.duration(counted)), nil
+		}
+		change.Warn = new(int(wish.length() / time.Second))
+		_, err := s.timers.Change(ctx, t.ID, change)
+		return l.say("I will tell you when %s has %s.", t.Name, l.duration(*change.Warn)), err
 	case wish.Kind == voiceWarn:
 		if reply := l.noWarning(t.Name, wish.length(), t.Counted(now)); reply != "" {
 			return reply, nil

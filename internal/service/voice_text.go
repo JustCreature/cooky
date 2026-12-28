@@ -21,6 +21,8 @@ func replyLanguage(kitchen string) language {
 }
 
 var inGerman = map[string]string{
+	"Noted.":                            "Notiert.",
+	"Noted for %s.":                     "Notiert für %s.",
 	"Sorry, I did not understand that.": "Das habe ich leider nicht verstanden.",
 	"Added to the tasks: %s":            "Auf der Aufgabenliste: %s",
 	"What should I remember? For example, say: Remind me to water the basil.": "Woran soll ich denken? Sag zum Beispiel: Erinnere mich daran, das Basilikum zu gießen.",
@@ -37,6 +39,8 @@ var inGerman = map[string]string{
 	"Prepared: %s, %s. Say start when you need it.": "Vorbereitet: %s, %s. Sag Start, wenn du ihn brauchst.",
 	"I will tell you when %s has %s.":               "Ich sage Bescheid: %s, %s.",
 	"How much time should be left then?":            "Wie viel Zeit soll dann noch übrig sein?",
+	"After how much time should I tell you?":        "Nach wie viel Zeit soll ich Bescheid sagen?",
+	"%s has already counted %s.":                    "%s hat schon %s gezählt.",
 	"%s has less time than that: %s.":               "%s hat weniger Zeit: %s.",
 	"%s is paused, %s.":                             "%s ist pausiert, %s.",
 	"Which one: %s?":                                "Welcher: %s?",

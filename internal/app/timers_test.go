@@ -229,6 +229,48 @@ func TestVoiceTakesTheStepThatWasSaid(t *testing.T) {
 	})
 }
 
+// "Tell me after ten minutes" is also for a stopwatch, which has no end.
+func TestAStopwatchSaysHowFarItIs(t *testing.T) {
+	k := start(t)
+	k.hears("Time the bread", "stopwatch", "Bread", 0, 0)
+	k.hears("Tell me after ten minutes", "warn", "", 10, 0)
+	k.hears("Tell me after two minutes", "warn", "bread", 2, 0)
+	k.hears("Tell me when it is time", "warn", "Bread", 0, 0)
+	k.conversation(t, "en", []voiceLine{
+		{"Tell me after ten minutes", "Nothing is cooking right now.", 0},
+		{"Time the bread", "Started: Bread. It counts until you stop it.", 0},
+		{"Tell me when it is time", "After how much time should I tell you?", 0},
+		{"Tell me after ten minutes", "I will tell you when Bread has 10 minutes.", 3 * time.Minute},
+		{"Tell me after two minutes", "Bread has already counted 3 minutes.", 0},
+	})
+	bread := call[kitchenTimers](t, k, http.MethodGet, "/api/timers", nil).Timers[0]
+	if bread.Warn != 600 {
+		t.Errorf("warns at %d s, want 600", bread.Warn)
+	}
+	if code, _ := k.send(t, http.MethodPatch, fmt.Sprintf("/api/timers/%d", bread.ID), map[string]any{"warn_seconds": 60}); code != http.StatusUnprocessableEntity {
+		t.Errorf("a warning in the past = %d, want 422", code)
+	}
+	k.changeTimer(t, bread.ID, map[string]any{"running": false}) // while it does not run, the time does not pass
+	k.clock.Advance(time.Hour)
+	k.runJobs(t)
+	time.Sleep(1200 * time.Millisecond) // one check of the timers
+	k.changeTimer(t, bread.ID, map[string]any{"running": true})
+	k.clock.Advance(6 * time.Minute)
+	time.Sleep(1200 * time.Millisecond)
+	if sent := k.remote.telegram.messages(); strings.Contains(sent, "Bread") {
+		t.Errorf("too early: %s", sent)
+	}
+	k.clock.Advance(time.Minute)
+	k.waitForMessage(t, "to 101: ⏳ Bread: 10 minutes")
+	call[any](t, k, http.MethodPost, "/api/timers", map[string]any{"name": "Rice", "warn_seconds": 60}) // at once
+	k.clock.Advance(time.Minute)
+	k.waitForMessage(t, "to 101: ⏳ Rice: 1 minute")
+	time.Sleep(1200 * time.Millisecond)
+	if sent := k.remote.telegram.messages(); strings.Count(sent, "to 101") != 2 {
+		t.Errorf("sent %s", sent)
+	}
+}
+
 func TestTheAssistantUsesTimers(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
@@ -273,7 +315,7 @@ func TestPausedAndPreparedTimers(t *testing.T) {
 		}
 	}
 	for what, body := range map[string]map[string]any{
-		"a stopwatch that waits": {"waits": true}, "a stopwatch with a warning": {"warn_seconds": 5}, "a warning before the start": {"seconds": 60, "warn_seconds": 60},
+		"a stopwatch that waits": {"waits": true}, "a warning before the start": {"seconds": 60, "warn_seconds": 60},
 	} {
 		if code, answer := k.send(t, http.MethodPost, "/api/timers", body); code != 422 {
 			t.Errorf("%s = %d %s, want 422", what, code, answer)

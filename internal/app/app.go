@@ -86,6 +86,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	cooking := service.NewCooking(cookingRepo, recipes, fridge, hub, cfg.Zone, now)
 	timersRepo := repo.NewTimers(db)
 	timers := service.NewTimers(timersRepo, hub, now)
+	improviser := service.NewImproviser(repo.NewImprovisations(db), timersRepo, recipes, fridge, settings, quick, writing, hub, cfg.Zone, now, cfg.NotePause)
+	timers.Did = improviser.TimerDid
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
 		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)
@@ -105,14 +107,14 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
 	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
-		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Timers: timers,
+		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Improviser: improviser, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, timers, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
 	})
 
 	var notify func(context.Context, string) error
 	infos := service.NewProductInfos(productRepo, quick, settings)
-	jobs := []func(context.Context){uploads.Run, infos.Run}
+	jobs := []func(context.Context){uploads.Run, infos.Run, improviser.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
 			service.NewGroceries(scanner, fridge, matcher, looking), operator, mediaRecipes, feedback, macros, now)

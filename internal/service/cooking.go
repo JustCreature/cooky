@@ -43,14 +43,19 @@ func (s *Cooking) Start(ctx context.Context, recipeID int64) error {
 	if err != nil {
 		return err
 	}
+	if recipe.IsDraft {
+		return fmt.Errorf("%w: %s is an improvisation. Go on with it with POST /api/improvisations/%d/continue", domain.ErrInvalid, recipe.Title, recipeID)
+	}
 	products, err := s.fridge.Products(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.repo.Start(ctx, recipe, likelyUsed(recipe, products), s.now()); err != nil {
+	if err := s.repo.Start(ctx, recipe, likelyUsed(recipe, products), s.now().In(s.zone)); err != nil {
 		return err
 	}
-	s.hub.Publish(TopicCooking)
+	for _, topic := range []string{TopicCooking, TopicFridge, TopicMacros} { // an improvisation may have been paused
+		s.hub.Publish(topic)
+	}
 	return nil
 }
 
@@ -283,8 +288,19 @@ func (s *Cooking) asCooked(ctx context.Context, title string) (func(domain.Sessi
 // split divides the dish between both people.
 func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, error) {
 	if total, _ := session.Total(); total.Kcal == 0 {
-		return nil, fmt.Errorf("%w: add the products you used before logging the meal", domain.ErrInvalid)
+		return nil, errNothingUsed
 	}
+	parts := make([]domain.DishPart, 0, len(session.Used))
+	for _, u := range session.Used {
+		parts = append(parts, domain.PartOf(u))
+	}
+	return served(session.RecipeTitle, parts, meal), nil
+}
+
+var errNothingUsed = fmt.Errorf("%w: add the products you used before logging the meal", domain.ErrInvalid)
+
+// served gives both people their share of a dish.
+func served(title string, parts []domain.DishPart, meal domain.MealLog) []domain.MacroEntry {
 	var eaten []domain.MacroEntry
 	for _, share := range []struct {
 		person  string
@@ -293,13 +309,9 @@ func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, er
 		if share.percent <= 0 {
 			continue
 		}
-		entry := domain.MacroEntry{Date: meal.Date, Person: share.person, Meal: meal.Meal, Name: session.RecipeTitle}
-		parts := make([]domain.DishPart, 0, len(session.Used))
-		for _, u := range session.Used {
-			parts = append(parts, domain.PartOf(u))
-		}
-		entry.Serve(float64(share.percent)/100, parts)
+		entry := domain.MacroEntry{Date: meal.Date, Person: share.person, Meal: meal.Meal, Name: title}
+		entry.Serve(float64(share.percent)/100, slices.Clone(parts))
 		eaten = append(eaten, entry)
 	}
-	return eaten, nil
+	return eaten
 }

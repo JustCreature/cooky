@@ -65,6 +65,8 @@ func (s *Alerts) send(ctx context.Context, topic string, timers dueTimers) error
 			switch {
 			case d.Left > 0:
 				text = "⏳ " + d.Label + ": " + english.timeLeft(d.Left)
+			case d.Counted > 0:
+				text = "⏳ " + d.Label + ": " + english.duration(d.Counted)
 			case d.RecipeTitle != "":
 				text = "⏰ " + d.RecipeTitle + ": " + d.Label + " is done!"
 			}

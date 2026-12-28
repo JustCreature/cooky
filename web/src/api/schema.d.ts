@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The cooking session in progress, with its timers */
+        /** The recipe that is being cooked, with its timers */
         get: operations["get-active-cooking"];
         put?: never;
         post?: never;
@@ -47,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish the session in progress, which takes the used products out of the fridge, or abandon it */
+        /** Finish cooking the recipe, which takes the used products out of the fridge, or abandon it. Not for improvisations */
         post: operations["finish-cooking"];
         delete?: never;
         options?: never;
@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start cooking a recipe */
+        /** Start cooking a recipe. An improvisation that is on the stove is paused */
         post: operations["start-cooking"];
         delete?: never;
         options?: never;
@@ -485,6 +485,178 @@ export interface paths {
         /** Set what the app calls a person */
         put: operations["set-name"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dishes that they cook without a recipe: the one on the stove first, and then the paused ones, the newest first */
+        get: operations["list-improvisations"];
+        put?: never;
+        /** Start to cook without a recipe. What people say or type meanwhile are its notes. Another improvisation that is on the stove is paused */
+        post: operations["improvise"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One improvisation with its ingredients, its notes, and who has eaten how much of it */
+        get: operations["get-improvisation"];
+        put?: never;
+        post?: never;
+        /** Delete an improvisation with its notes. Its recipe and the diary stay. The assistant has no access to this */
+        delete: operations["delete-improvisation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go on cooking a paused improvisation. Another one that is on the stove is paused */
+        post: operations["continue-improvisation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish or pause an improvisation, which is the same: nothing gets lost, and they can go on with it at any time. Takes what is in it out of the fridge, but nothing twice. Only with a meal, it is in the diary. Also for a paused one, when they have eaten it later or in other shares */
+        post: operations["finish-improvisation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put another improvisation into this one, because both are the same dish. The diary has only one dish then, and everybody has eaten as much as before */
+        post: operations["merge-improvisations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write down what somebody does, adds or corrects, also about a paused improvisation. The app finds the ingredients in it by itself, a moment later. When they have eaten from it, the diary and the fridge follow */
+        post: operations["note-improvisation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/notes/{note}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a note. Its ingredients stay in the dish */
+        delete: operations["remove-improvisation-note"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/notes/{note}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look for the ingredients of a note again, after that has failed */
+        post: operations["read-improvisation-note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a dish of its own of some ingredients and notes, such as the salad that they had with it. Returns the new improvisation, which is paused. A meal in the diary is split, too */
+        post: operations["split-improvisation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improvisations/{id}/write": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write a recipe from the notes of an improvisation, or write it again after corrections. That takes up to two minutes. The improvisation stays */
+        post: operations["write-improvisation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -931,7 +1103,7 @@ export interface paths {
         delete: operations["delete-recipe"];
         options?: never;
         head?: never;
-        /** Change a recipe: its title, servings, ingredients and steps, only with what changes. When it is being cooked, the dish and its timers follow. Also marks a favorite, or plans to cook it, which puts its missing ingredients on the shopping list */
+        /** Change a recipe: its title, servings, ingredients and steps, only with what changes. When it is being cooked, the dish and its timers follow. The same for the name and the ingredients of an improvisation, with its id. Also marks a favorite, or plans to cook it, which puts its missing ingredients on the shopping list */
         patch: operations["update-recipe"];
         trace?: never;
     };
@@ -995,7 +1167,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Take the last change of a recipe back */
+        /** Take the last change of a recipe, or of the ingredients of an improvisation, back */
         post: operations["undo-recipe-change"];
         delete?: never;
         options?: never;
@@ -1213,7 +1385,7 @@ export interface paths {
         delete: operations["remove-timer"];
         options?: never;
         head?: never;
-        /** Pause or start a timer, rename it, extend a countdown, or tell the household when some of its time is left */
+        /** Pause or start a timer, rename it, extend a countdown, or tell the household when some of its time is left or has passed */
         patch: operations["change-timer"];
         trace?: never;
     };
@@ -1384,6 +1556,23 @@ export interface components {
             role: "user" | "assistant";
             text: string;
         };
+        CookingNote: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description A timer writes its own notes
+             * @enum {string}
+             */
+            kind: "said" | "timer";
+            /**
+             * @description pending until its ingredients are in the dish. After failed, somebody has to add them by hand
+             * @enum {string}
+             */
+            state: "pending" | "done" | "failed";
+            text: string;
+        };
         CorrectUsedInputBody: {
             /** Format: double */
             grams: number;
@@ -1445,7 +1634,7 @@ export interface components {
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         DishChange: {
-            parts: components["schemas"]["Item"][];
+            parts: components["schemas"]["PartAmount"][];
         };
         DishPart: {
             /** Format: double */
@@ -1478,6 +1667,10 @@ export interface components {
             protein: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        EatInputBody: {
+            /** @description Only when they have said who has eaten how much of it, also when they correct that later. Never assume halves. Without it, the diary keeps what it says about this dish */
+            meal?: components["schemas"]["MealLog"];
         };
         EntryChange: {
             /** @description The portion as text, such as 250 g. It does not change the calories */
@@ -1585,7 +1778,7 @@ export interface components {
             meal?: components["schemas"]["MealLog"];
             /** @enum {string} */
             outcome: "completed" | "abandoned";
-            /** @description Keeps the dish as a new recipe with this title and the amounts that were used. For a locked recipe that was cooked in another way */
+            /** @description Keeps the dish as a new recipe with this title and the amounts that were used, for a locked recipe that was cooked in another way */
             save_as?: string;
         };
         GenerateInputBody: {
@@ -1650,6 +1843,88 @@ export interface components {
             /** @description All tasks, open ones first */
             tasks: components["schemas"]["HomeItem"][];
         };
+        Improvisation: {
+            /** @description The last change of its ingredients can be taken back */
+            can_undo: boolean;
+            /**
+             * Format: date-time
+             * @description Only of the one that they cook now. All others are paused, and somebody can go on with them
+             */
+            cooking_since?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Who has eaten how much of it, in the diary */
+            eaten: components["schemas"]["Share"][];
+            /**
+             * Format: int64
+             * @description Also its id at /api/recipes, for changes of its name and ingredients
+             */
+            id: number;
+            /** @description What is in it. 0 when nobody has said how much */
+            ingredients: components["schemas"]["Ingredient"][];
+            /** @description By people. Otherwise the name comes from the notes, and can change with them */
+            is_named: boolean;
+            /** @description What they did and added, the oldest first */
+            notes: components["schemas"]["CookingNote"][];
+            /** @description Of all of it, calculated from the fridge products */
+            nutrition: components["schemas"]["Nutrition"];
+            /** @description What nobody has said yet, and the recipe or the diary needs */
+            questions: string[];
+            /**
+             * Format: int64
+             * @description The recipe that was written of it
+             */
+            recipe_id?: number;
+            /**
+             * Format: int64
+             * @description How long they have cooked it before that
+             */
+            spent_sec: number;
+            title: string;
+            /** @description Ingredients that its calories are without, because nobody has said how much there is of them, or the fridge does not know their weight or calories */
+            unknown: string[];
+            /**
+             * @description Whether its recipe is being written
+             * @enum {string}
+             */
+            writing?: "queued" | "failed";
+        };
+        ImprovisationSummary: {
+            /**
+             * Format: date-time
+             * @description Only of the one that they cook now. All others are paused, and somebody can go on with them
+             */
+            cooking_since?: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Also its id at /api/recipes, for changes of its name and ingredients
+             */
+            id: number;
+            /** @description By people. Otherwise the name comes from the notes, and can change with them */
+            is_named: boolean;
+            /**
+             * Format: int64
+             * @description The recipe that was written of it
+             */
+            recipe_id?: number;
+            /**
+             * Format: int64
+             * @description How long they have cooked it before that
+             */
+            spent_sec: number;
+            title: string;
+            /**
+             * @description Whether its recipe is being written
+             * @enum {string}
+             */
+            writing?: "queued" | "failed";
+        };
+        ImproviseInputBody: {
+            /** @description Only a name that they have said. Without it, the name comes from what they cook */
+            title?: string;
+        };
         Ingredient: {
             /** Format: double */
             amount: number;
@@ -1689,23 +1964,6 @@ export interface components {
             /** @enum {string} */
             unit?: "g" | "ml" | "pcs" | "tbsp" | "tsp";
         };
-        Item: {
-            /**
-             * Format: double
-             * @description In the whole dish. 0 when it was not in there
-             */
-            grams: number;
-            /**
-             * Format: int64
-             * @description Of the part that was different
-             */
-            id?: number;
-            /**
-             * Format: int64
-             * @description Instead of id, for something from the fridge that is missing in the dish
-             */
-            product_id?: number;
-        };
         KitchenTimer: {
             /**
              * Format: date-time
@@ -1734,7 +1992,7 @@ export interface components {
             stopped_at?: string;
             /**
              * Format: int64
-             * @description The household hears about a countdown when this much is left, and again when it is over
+             * @description The household hears about a countdown when this much is left, and again when it is over, and about a stopwatch when it has counted this much
              */
             warn_seconds?: number;
         };
@@ -1867,6 +2125,13 @@ export interface components {
             photo?: string;
             text: string;
         };
+        MergeInputBody: {
+            /**
+             * Format: int64
+             * @description All of this one goes into the first one, and then it is gone
+             */
+            other_id: number;
+        };
         Music: {
             /** @description Everyone who has signed in to Spotify here */
             accounts: components["schemas"]["MusicAccount"][];
@@ -1958,6 +2223,10 @@ export interface components {
              */
             whole_package?: number;
         };
+        NoteInputBody: {
+            /** @description What they do, add or correct, in their words */
+            text: string;
+        };
         Nutrition: {
             /** Format: double */
             carbs: number;
@@ -1976,6 +2245,23 @@ export interface components {
             protein: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        PartAmount: {
+            /**
+             * Format: double
+             * @description In the whole dish. 0 when it was not in there
+             */
+            grams: number;
+            /**
+             * Format: int64
+             * @description Of the part that was different
+             */
+            id?: number;
+            /**
+             * Format: int64
+             * @description Instead of id, for something from the fridge that is missing in the dish
+             */
+            product_id?: number;
         };
         PartChange: {
             /**
@@ -2144,6 +2430,8 @@ export interface components {
             ingredients: components["schemas"]["Ingredient"][];
             /** @description It was cooked at least once */
             is_cooked: boolean;
+            /** @description The name and the ingredients of an improvisation, which is at /api/improvisations with the same id */
+            is_draft?: boolean;
             is_favorite: boolean;
             /** @description Nobody can change or delete it before a person has opened the lock on the screen */
             is_locked: boolean;
@@ -2186,6 +2474,8 @@ export interface components {
             id: number;
             /** @description It was cooked at least once */
             is_cooked: boolean;
+            /** @description The name and the ingredients of an improvisation, which is at /api/improvisations with the same id */
+            is_draft?: boolean;
             is_favorite: boolean;
             /** @description Nobody can change or delete it before a person has opened the lock on the screen */
             is_locked: boolean;
@@ -2252,6 +2542,16 @@ export interface components {
              */
             language: "en" | "de" | "ru" | "uk" | "es" | "fr" | "it" | "pl" | "tr";
         };
+        Share: {
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            /** Format: double */
+            percent: number;
+            /** @enum {string} */
+            person: "person1" | "person2";
+        };
         ShoppingItem: {
             /** Format: int64 */
             id: number;
@@ -2282,6 +2582,16 @@ export interface components {
         SpeakerInputBody: {
             id: string;
         };
+        Split: {
+            /** @description What goes into the new one */
+            ingredient_ids?: number[] | null;
+            /** @description What they have said about it. Its recipe is written of these */
+            note_ids?: number[] | null;
+            /** @description A new name for what stays, when its old one has the new dish in it: Tofu instead of Tofu with salad */
+            rest_title?: string;
+            /** @description Of the new one, such as Greek salad */
+            title: string;
+        };
         StartInputBody: {
             /** Format: int64 */
             recipe_id: number;
@@ -2298,7 +2608,7 @@ export interface components {
             waits?: boolean;
             /**
              * Format: int64
-             * @description Tell the household when this much is left, and again when it is over
+             * @description Tell the household when this much is left, and again when it is over. Of a stopwatch: when it has counted this much
              */
             warn_seconds?: number;
         };
@@ -2404,7 +2714,7 @@ export interface components {
             running?: boolean;
             /**
              * Format: int64
-             * @description Of a countdown: tell the household when this much is left. 0 for not any more
+             * @description Tell the household when this much of a countdown is left, or when a stopwatch has counted this much in all. 0 for not any more
              */
             warn_seconds?: number;
         };
@@ -2583,6 +2893,10 @@ export interface components {
             condition: string;
             /** Format: double */
             temperature_c: number;
+        };
+        WriteInputBody: {
+            /** @description The name that they want. Without it, the improvisation keeps its name, or gets a better one when nobody has given it one */
+            title?: string;
         };
     };
     responses: never;
@@ -3980,6 +4294,604 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-improvisations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImprovisationSummary"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    improvise: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImproviseInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Improvisation"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Improvisation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "continue-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "finish-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EatInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Improvisation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "merge-improvisations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Improvisation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "note-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-improvisation-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                note: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "read-improvisation-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                note: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "split-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Split"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Improvisation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "write-improvisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WriteInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
