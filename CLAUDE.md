@@ -35,7 +35,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
   The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
 - With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
-  of an answer passes. What was private is never shown.
+  of an answer passes. What was private is never shown. A result that nobody has heard after 5 s is given to the model again (`Remind`).
 - Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
@@ -72,7 +72,8 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - iPadOS keeps the permission for the microphone only while it is in use, and in an app on the Home Screen a new address, also after the "#", stops it. So there
   is one microphone for everything, and such an app keeps its address (`tabs.ts`). `SpeechRecognition` does not exist there.
 - The Live API notices the end of a sentence only by the silence after it, so the microphone has to send that, too. And a model that has said goodbye is
-  still speaking: hang up when its sound is over.
+  still speaking: hang up when its sound is over. The words of a sentence can come after the reaction to it, or never, and a result that comes
+  while people talk is forgotten. Three conversations at the same time show that, one does not.
 - Never ask Gemini for JSON inside a text field: small models escape it wrongly, and "Döner" became "Dbner". Give the schema a real object.
 - Calls that belong together have an order. When one was refused and the next one still ran, repeating the first subtracted food twice.
 - What only suggests something must not write. A scan forgot what a check mark had counted, before anybody saved it.
@@ -96,5 +97,6 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - The best Gemini models are often overloaded: a one-line question took 30 to 55 s. A free key has 20 requests a day for each of them, so ask
   for everything at once. What a model does not support (a thinking level, a video mode) is a 400, and never the same for two models.
   When today's requests are used up, a weaker model answers without an error: look into the log, and postpone trials to the next day (9:00).
+  A question that the best ones are too slow for costs each of them a request, so never ask the same twice.
 - The local shell is zsh with an `rtk` hook that can alter `grep`/`ls` output. In scripts write `${var}:x`, not
   `$var:x`, and use `/usr/bin/grep` or `awk` when the exact output matters.

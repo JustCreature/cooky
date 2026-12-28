@@ -43,6 +43,7 @@ func registerVoice(api huma.API, svc *service.Voice) {
 		OperationID: "converse", Method: http.MethodGet, Path: "/api/voice/live", Tags: []string{"Voice"},
 		Summary: "Talk with the kitchen (WebSocket)",
 		Description: "Binary messages are sound, 16 bit mono PCM: 16 kHz from the microphone, all the time, and 24 kHz to the speaker. " +
+			"Any text message to the server means that somebody is talking right now, so the conversation goes on. " +
 			"Text messages from the server are JSON like {\"type\":\"said\",\"text\":\"Two minutes\"}. The types are ready, heard, said, interrupted, " +
 			"finished, end, and unavailable (Gemini cannot talk, so record a sentence for POST /api/voice instead).",
 		Responses: map[string]*huma.Response{"101": {
@@ -88,7 +89,7 @@ func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, always
 				return
 			}
 			if kind != websocket.BinaryMessage {
-				continue
+				sound = nil // somebody is talking
 			}
 			select {
 			case microphone <- sound:

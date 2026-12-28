@@ -17,6 +17,7 @@ const (
 	quietTime   = 15 * time.Second // after this silence, nobody is talking to us any more
 	alwaysQuiet = 30 * time.Second // the same when the microphone is always on. The words of a sentence only come at its end
 	partingTime = 3 * time.Second  // the same after a goodbye
+	unsaidTime  = 5 * time.Second  // after this, the model has forgotten to say a result
 	longestTalk = 10 * time.Minute
 	recently    = 5 * time.Minute // so long, a new conversation can refer to the last one
 
@@ -35,8 +36,8 @@ const (
 	alwaysRules = `
 
 The microphone is always on, so most of what you hear is not for you: the two talk with each other or on the phone, or a radio plays. You are only meant when
-somebody calls you "Kitchen", or asks for something or orders something that a kitchen screen can do or a cook can answer. To everything else, say
-nothing at all: no sound, no call, and no comment that you were not meant. When in doubt, stay silent. But when you have called "kitchen", always say what
+somebody calls you "Kitchen", asks for something or orders something that a kitchen screen can do or a cook can answer, or reports what one of them
+ate, bought or ran out of: pass such a report on to "kitchen", which writes it down. To everything else, say nothing at all: no sound, no call, and no comment that you were not meant. When in doubt, stay silent. But when you have called "kitchen", always say what
 came of it, also when they talk about something else by now: they wait for it.`
 
 	kitchenTool = `Asks the app, or lets it do something. "kind" is one of:
@@ -56,8 +57,8 @@ type exchange struct {
 	at   time.Time
 }
 
-// Converse talks with the people in the kitchen until they are done. The microphone delivers sound as Talk.Hear wants it, and closes when the
-// screen is gone. With always, nobody has asked for a conversation: somebody has only made a sound near the microphone. When Gemini cannot
+// Converse talks with the people in the kitchen until they are done. The microphone delivers sound as Talk.Hear wants it, or nil when the screen
+// hears somebody talking: Gemini only reports that at the end of a sentence. It closes when the screen is gone. With always, nobody has asked for a conversation: somebody has only made a sound near the microphone. When Gemini cannot
 // talk, the screen hears about it and has to do without us.
 func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []byte, screen Screen) error {
 	ctx, cancel := context.WithTimeout(ctx, longestTalk)
@@ -158,14 +159,19 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 		}
 	}()
 
-	calls, answered, waiting := make(chan []gemini.Call, 20), make(chan error, 20), 0
+	type outcome struct {
+		result string // for the people
+		err    error
+	}
+	calls, answered, waiting := make(chan []gemini.Call, 20), make(chan outcome, 20), 0
 	go func() { // one after the other: calls can build on each other
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case list := <-calls:
-				answered <- s.answer(ctx, talk, list)
+				result, err := s.answer(ctx, talk, list)
+				answered <- outcome{result, err}
 			}
 		}
 	}()
@@ -173,8 +179,12 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 	spoken := time.Now() // when the screen has played everything
 	quiet := time.NewTimer(silence)
 	defer quiet.Stop()
+	unsaid := ""
+	reminder := time.NewTimer(unsaidTime)
+	defer reminder.Stop()
 	end := func() error { return screen.Show(domain.VoiceEvent{Type: domain.VoiceEnd}) }
 	wait := silence
+	hush := func() { quiet.Reset(time.Until(later(spoken, time.Now())) + wait) } // from now on, or from the end of what is being said
 	for {
 		var err error
 		select {
@@ -184,10 +194,21 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			if !open {
 				return nil
 			}
+			if sound == nil {
+				hush()
+				continue
+			}
 			err = talk.Hear(sound)
-		case err = <-answered:
+		case a := <-answered:
 			waiting--
-			quiet.Reset(time.Until(spoken) + wait) // now the model talks about the result
+			err, unsaid = a.err, a.result
+			reminder.Reset(unsaidTime)
+			hush() // now the model talks about the result
+		case <-reminder.C:
+			if unsaid != "" {
+				slog.InfoContext(ctx, "nobody has heard the result yet")
+				err, unsaid = talk.Remind(unsaid), ""
+			}
 		case <-quiet.C:
 			if waiting == 0 {
 				return end()
@@ -203,13 +224,16 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			if m.Sound != nil {
 				spoken = later(spoken, time.Now()).Add(time.Duration(len(m.Sound)) * time.Second / gemini.SpokenBytes)
 			}
+			if m.Said != "" {
+				unsaid = ""
+			}
 			if m.Heard != "" {
 				wait = silence // they have not finished after all
 			}
 			if slices.ContainsFunc(m.Calls, func(c gemini.Call) bool { return c.Name == goodbye }) {
 				wait = partingTime
 			}
-			quiet.Reset(time.Until(spoken) + wait) // whoever says goodbye may finish the sentence
+			hush() // whoever says goodbye may finish the sentence
 			if m.Calls != nil {
 				waiting++
 				calls <- m.Calls
@@ -268,12 +292,14 @@ func kitchenTools() []gemini.Tool {
 	}
 }
 
-// answer does what the model has called for, also when somebody hangs up meanwhile: half a meal in the diary helps nobody. What goes wrong is an answer, too, so that people hear about it.
-func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) error {
+// answer does what the model has called for, also when somebody hangs up meanwhile: half a meal in the diary helps nobody. What goes wrong
+// is an answer, too, so that people hear about it. It returns what they should hear.
+func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) (string, error) {
+	var results []string
 	for _, call := range calls {
 		if call.Name == goodbye {
 			if err := talk.Answer(call, "Goodbye.", false); err != nil {
-				return err
+				return "", err
 			}
 			continue
 		}
@@ -283,7 +309,7 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) erro
 			err = json.Unmarshal(raw, &wish)
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 		wish.Heard = strings.TrimSpace(wish.Text)
 		slog.InfoContext(ctx, "the voice used the kitchen", "kind", wish.Kind)
@@ -298,8 +324,9 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) erro
 			reply.Text = "That did not work because of an error in the app."
 		}
 		if err := talk.Answer(call, reply.Text, true); err != nil && ctx.Err() == nil {
-			return err
+			return "", err
 		}
+		results = append(results, reply.Text)
 	}
-	return nil
+	return strings.Join(results, " "), nil
 }

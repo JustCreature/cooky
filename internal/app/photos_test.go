@@ -263,3 +263,31 @@ func TestOnlyLinksGoToTheMediaTab(t *testing.T) {
 		t.Errorf("media = %+v, want the link", drops)
 	}
 }
+
+// curious is a plan of a model that also wants to see earlier photos and messages.
+func curious(plan string) string {
+	return strings.Replace(plan, `"read_messages":0`, `"look":true,"read_messages":30`, 1)
+}
+
+// There was nothing earlier, but the app threw away the finished plan and asked the same again.
+func TestAPlanIsGoodWhenThereIsNothingEarlierToSee(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.operate(curious(plan(t, "Logged: 400 kcal of cookies.", 0, ate("person1", "Cookies", 100, ""))))
+	k.photograph(t, "I ate this", "7", "", "")
+	k.waitForMessage(t, "to 101: Logged: 400 kcal of cookies.") // and not a second question
+	if got := k.diary(t); got != "person1 breakfast Cookies 100 g 400" {
+		t.Errorf("diary = %q", got)
+	}
+}
+
+func TestTheAssistantHearsThatThereIsNothingEarlierToSee(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.operate(curious(plan(t, "", 0)), plan(t, "I see cookies.", 0))
+	k.photograph(t, "What is this?", "", "")
+	k.waitForMessage(t, "to 101: I see cookies.")
+	if asked := k.seen(); !strings.Contains(asked, "There are no earlier photos or messages") {
+		t.Error("the second question does not say that there is nothing to see")
+	}
+}

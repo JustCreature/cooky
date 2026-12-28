@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,6 +47,8 @@ type Moment struct {
 type Talk struct {
 	session *genai.Session
 	writing sync.Mutex // the connection allows only one writer
+	speaks  bool       // the model has begun to say something
+	silent  bool       // what it says is only a note that it does not want to say anything
 }
 
 // Talk starts a conversation with the first model that has time. It needs models of the Live API.
@@ -127,6 +130,13 @@ func (t *Talk) Answer(call Call, result string, aloud bool) error {
 	}})
 }
 
+// Remind gives the model a result that it has not said anything about, because somebody was talking when it came.
+func (t *Talk) Remind(result string) error {
+	t.writing.Lock()
+	defer t.writing.Unlock()
+	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Text: "(From the app, not from a person:) They have not heard this result yet, so say it now, in their language: " + result})
+}
+
 // Next waits for the next moment.
 func (t *Talk) Next() (Moment, error) {
 	message, err := t.session.Receive()
@@ -157,7 +167,22 @@ func (t *Talk) Next() (Moment, error) {
 			}
 		}
 	}
+	t.hush(&m)
 	return m, nil
+}
+
+// hush makes silence out of a note like "<no speech>", which some models say with a short noise when they are not meant.
+func (t *Talk) hush(m *Moment) {
+	if m.Said != "" && !t.speaks {
+		words := strings.Trim(m.Said, " \n\u200b")
+		t.speaks, t.silent = words != "", strings.HasPrefix(words, "<")
+	}
+	if t.silent {
+		m.Said, m.Sound = "", nil
+	}
+	if m.Finished || m.Interrupted {
+		t.speaks, t.silent = false, false
+	}
 }
 
 // Close ends the conversation.

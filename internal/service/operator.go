@@ -86,7 +86,8 @@ How you work:
 - "reply" is short, friendly, and plain text without Markdown.`
 
 	spokenRule = `
-The reply is read aloud in the kitchen: at most three short sentences, without lists.`
+The reply is read aloud in the kitchen: at most three short sentences, without lists. The words were heard by a machine:
+a name that sounds like one of the people, such as Tim instead of Kim, is that person. When somebody else has eaten something, ask who is meant, and log it for nobody.`
 )
 
 // API is the app, seen by its own assistant: the same endpoints that the screens use.
@@ -242,19 +243,30 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 			if err != nil {
 				return answer, err
 			}
-			if attachments, photos, err = attach(all); err != nil {
-				return answer, err
+			if len(all) > len(files) {
+				if attachments, photos, err = attach(all); err != nil {
+					return answer, err
+				}
+				files = s.describe(ctx, all, photos)
 			}
-			files = s.describe(ctx, all, photos)
 		}
 		if more {
 			loaded = min(plan.ReadMessages, mostContext)
 		}
 		if more || look {
-			if conversation[0].Text, err = s.question(ctx, r, loaded, files); err != nil {
+			fuller, err := s.question(ctx, r, loaded, files)
+			if err != nil {
 				return answer, err
 			}
-			continue
+			if fuller != conversation[0].Text {
+				conversation[0].Text = fuller
+				continue
+			}
+			// There is nothing earlier. The plan is still good, and the same question again only costs time and quota.
+			if len(plan.Calls) == 0 {
+				conversation = append(conversation, domain.ChatMessage{Role: domain.ChatUser, Text: "There are no earlier photos or messages. Answer with what you have."})
+				continue
+			}
 		}
 		if len(plan.Calls) == 0 {
 			if answer.Text = strings.TrimSpace(plan.Reply); answer.Text != "" {

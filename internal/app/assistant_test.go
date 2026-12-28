@@ -29,6 +29,8 @@ type geminiFake struct {
 	picks  [][2]string                  // for questions with fixed answers: a part of the question, and one of the answer
 	words  string                       // on every recording
 	gate   chan struct{}                // when set, answers wait until it is closed
+	gated  string                       // only answers to questions that contain this
+	doubt  string                       // nobody is sure about questions that contain this
 
 	waiting atomic.Int32 // requests at the gate
 }
@@ -80,7 +82,11 @@ func (g *geminiFake) decide(body []byte) map[string]any {
 				}
 			}
 		}
-		answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": 0.9, "probabilities": map[string]any{choice: 0.9}}
+		sure := 0.9
+		if g.doubt != "" && strings.Contains(q.Instructions, g.doubt) {
+			sure = 0.58
+		}
+		answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": sure, "probabilities": map[string]any{choice: sure}}
 	}
 	return map[string]any{"answers": answers}
 }
@@ -112,14 +118,14 @@ func (g *geminiFake) questions() int {
 }
 
 func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if g.gate != nil {
+	body, _ := io.ReadAll(r.Body)
+	if g.gate != nil && strings.Contains(string(body), g.gated) {
 		g.waiting.Add(1)
 		<-g.gate
 		g.waiting.Add(-1)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	body, _ := io.ReadAll(r.Body)
 	model, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v1beta/models/"), ":")
 	if strings.HasSuffix(r.URL.Path, "/decisions") {
 		model = "decide"

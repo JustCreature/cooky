@@ -18,6 +18,8 @@ import (
 // TopicMacros is published when the food diary or a goal changes.
 const TopicMacros = "macros"
 
+const mostKcal = 4000 // that one person eats at once
+
 // Macros manages the food diary of both people.
 type Macros struct {
 	repo     *repo.Macros
@@ -140,6 +142,9 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 			entry.Macros = *n.Macros
 		}
 	}
+	if err == nil {
+		err = edible(entry.Kcal, entry.Amount, entry.Name)
+	}
 	if err != nil {
 		return entry, err
 	}
@@ -150,6 +155,14 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 		entry.Left = product.Level()
 	}
 	return entry, nil
+}
+
+// edible refuses what nobody eats at once. A small model has logged 110 eggs instead of 110 g.
+func edible(kcal float64, amount, name string) error {
+	if kcal <= mostKcal {
+		return nil
+	}
+	return fmt.Errorf("%w: %s of %s would be %.0f kcal for one person. Check the amount and its unit", domain.ErrInvalid, cmp.Or(amount, "all"), name, kcal)
 }
 
 func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n domain.NewEntry) error {
@@ -201,6 +214,11 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		seen.Draft.DefaultUnit = n.Unit
 	}
 	if n.Per100 != nil {
+		if own, err := eaten(n); err == nil && n.Unit != "pcs" {
+			if err := edible(n.Per100.Kcal*own/100, number(own)+" "+n.Unit, n.Name); err != nil {
+				return 0, err
+			}
+		}
 		if fresh && n.Source != domain.SourceManual && n.Confidence == nil {
 			return 0, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", domain.ErrInvalid)
 		}
