@@ -304,3 +304,28 @@ func TestTheAssistantAnswersInTheLanguageOfTheKitchen(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestionsByVoiceHaveTheirOwnModels(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	asked := func() string {
+		k.remote.gemini.mu.Lock()
+		defer k.remote.gemini.mu.Unlock()
+		models := strings.Join(k.remote.gemini.models, " ")
+		k.remote.gemini.models = nil
+		return models
+	}
+	k.remote.gemini.set(`{"heard":"Is there any milk?","kind":"app","text":"","minutes":0,"language":"en"}`, nil)
+	k.operate(plan(t, "There is none.", 0), plan(t, "Still none.", 0))
+	if reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "Is there any milk?"}); reply.Text != "There is none." {
+		t.Errorf("reply = %+v", reply)
+	}
+	if got := asked(); got != "fast spoken" {
+		t.Errorf("by voice, %s were asked", got)
+	}
+	k.remote.telegram.receive(partnerA, "Is there any milk?")
+	k.waitForMessage(t, "to 101: Still none.")
+	if got := asked(); got != "fast first" {
+		t.Errorf("in the chat, %s were asked", got)
+	}
+}

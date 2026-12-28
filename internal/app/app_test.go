@@ -132,14 +132,16 @@ func startAlone(t *testing.T, files ...file) kitchen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.GeminiURL, cfg.GeminiKey, cfg.GeminiModels = external.URL, "test-key", []string{"first", "second"}
+	cfg.GeminiURL, cfg.GeminiKey = external.URL, "test-key"
 	cfg.FactsURL = external.URL
 	cfg.YouTubeURL, cfg.YTImageURL, cfg.YTDLP = external.URL, external.URL, fakeYTDLP(t)
 	cfg.SpotifyAccountsURL, cfg.SpotifyURL, cfg.SpotifyClientID = external.URL, external.URL, "client"
 	cfg.PublicURL = "https://kitchen.example"
 	cfg.CalendarURLs = []string{external.URL + "/secret/basic.ics", external.URL + "/missing.ics", external.URL + "/partner/basic.ics"}
-	cfg.GeminiFastModels, cfg.GeminiDecisionModels, cfg.GeminiSpeechModels, cfg.GeminiLiveModels = []string{"fast"}, []string{"decide"}, []string{"speech"}, []string{"talker"}
-	cfg.GeminiListeningModels = []string{"listener"}
+	cfg.Gemini = config.Models{
+		Strong: []string{"first", "second"}, Spoken: []string{"spoken"}, Fast: []string{"fast"}, Decision: []string{"decide"},
+		Live: []string{"talker"}, Listening: []string{"listener"}, Speech: []string{"speech"},
+	}
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())
 	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)

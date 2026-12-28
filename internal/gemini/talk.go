@@ -70,7 +70,7 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool) (*
 	for _, t := range c.turns() {
 		session, err := c.connect(ctx, t.model, cfg)
 		if err == nil {
-			c.fastEnough(t.model)
+			c.shared.fastEnough(t.model)
 			slog.InfoContext(ctx, "gemini talks", "model", t.model)
 			return &Talk{session: session}, nil
 		}
@@ -78,7 +78,7 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool) (*
 			return nil, ctx.Err()
 		}
 		slog.WarnContext(ctx, "gemini model does not talk", "model", t.model, "err", err)
-		c.tooSlow(t.model) // it does not say when it has quota again
+		c.shared.tooSlow(t.model, forever) // it does not say when it has quota again
 	}
 	return nil, fmt.Errorf("%w: Gemini cannot talk right now", domain.ErrUnavailable)
 }

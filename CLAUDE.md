@@ -30,8 +30,9 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.
 - What somebody ate from a package is a product of the fridge: of a new one, the rest is there (`ProductDraft.Opened`), or it is out when nobody
   knows what a package holds. A known one loses what was eaten (`Scanner.Package`, `Fridge.Remember`). The app decides, not Gemini, that a barcode goes before the nutrition table. Dishes and estimates stay in the diary.
-- Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its models (the best first), how much they think, and
-  how long somebody waits before the next one is asked as well. Questions with a fixed set of answers go to the `Judge`.
+- Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its list of models, how much they think, and
+  how long somebody waits before the next one is asked as well. The lists (strong, fast, live) are in `config/gemini-free.env` and `gemini-paid.env`,
+  and `GEMINI_PLAN` chooses between them. What is known about overloaded models is shared by all tasks (`Gemini.tooSlow`). Questions with a fixed set of answers go to the `Judge`.
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
   The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
 - With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
@@ -97,6 +98,6 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - The best Gemini models are often overloaded: a one-line question took 30 to 55 s. A free key has 20 requests a day for each of them, so ask
   for everything at once. What a model does not support (a thinking level, a video mode) is a 400, and never the same for two models.
   When today's requests are used up, a weaker model answers without an error: look into the log, and postpone trials to the next day (9:00).
-  A question that the best ones are too slow for costs each of them a request, so never ask the same twice.
+  A question that the best ones are too slow for costs each of them a request, and so does every 503, so never ask the same twice.
 - The local shell is zsh with an `rtk` hook that can alter `grep`/`ls` output. In scripts write `${var}:x`, not
   `$var:x`, and use `/usr/bin/grep` or `awk` when the exact output matters.

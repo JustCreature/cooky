@@ -32,13 +32,14 @@ type Gemini struct {
 
 	mu      sync.Mutex
 	closed  map[string]time.Time // models without quota, and when they have some again
+	slow    map[string]rest      // overloaded models, which are asked last for a while
 	refused map[string]bool      // "model level" that the model does not support
 }
 
 // Connect prepares the connection. Without a key every question returns domain.ErrUnavailable, so the rest of the app
 // works without Gemini. Tests bring their own HTTP client.
 func Connect(ctx context.Context, key, baseURL string, client *http.Client) (*Gemini, error) {
-	g := &Gemini{closed: map[string]time.Time{}, refused: map[string]bool{}}
+	g := &Gemini{closed: map[string]time.Time{}, slow: map[string]rest{}, refused: map[string]bool{}}
 	if key == "" {
 		return g, nil
 	}
@@ -71,14 +72,11 @@ type Task struct {
 type Client struct {
 	shared *Gemini
 	task   Task
-
-	mu   sync.Mutex
-	slow map[string]rest
 }
 
 // For returns a client for one kind of question.
 func (g *Gemini) For(task Task) *Client {
-	return &Client{shared: g, task: task, slow: map[string]rest{}}
+	return &Client{shared: g, task: task}
 }
 
 // MaxAttachment is the size in bytes that fits into a request: 20 MB, minus the growth from base64.

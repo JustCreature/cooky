@@ -43,7 +43,7 @@ func (g *geminiFake) set(answer string, broken map[string]int) {
 
 // down means that no model answers.
 func down(status int) map[string]int {
-	return map[string]int{"first": status, "second": status, "fast": status, "decide": status, "speech": status}
+	return map[string]int{"first": status, "second": status, "spoken": status, "fast": status, "decide": status, "speech": status}
 }
 
 // when makes Gemini give this answer to requests that contain the text.

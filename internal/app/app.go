@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -66,16 +67,19 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
+	if cfg.GeminiKey != "" {
+		slog.Info("gemini models", "plan", cfg.Gemini.Plan, "strong", cfg.Gemini.Strong, "spoken", cfg.Gemini.Spoken, "listening", cfg.Gemini.Listening)
+	}
 	// The best models are often overloaded. How long to wait for them depends on what somebody is doing meanwhile.
-	writing := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 20 * time.Second, Timeout: 2 * time.Minute})
-	watching := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 30 * time.Second, Timeout: 3 * time.Minute})
-	looking := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 10 * time.Second, Timeout: 75 * time.Second}) // at photos
-	talking := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 45 * time.Second})
-	hurried := g.For(gemini.Task{Models: cfg.GeminiModels, Thinking: gemini.Medium, Patience: 3 * time.Second, Timeout: 30 * time.Second}) // out loud
-	quick := g.For(gemini.Task{Models: cfg.GeminiFastModels, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
-	speech := g.For(gemini.Task{Models: cfg.GeminiSpeechModels, Patience: 5 * time.Second, Timeout: 15 * time.Second})
-	live, listening := g.For(gemini.Task{Models: cfg.GeminiLiveModels}), g.For(gemini.Task{Models: cfg.GeminiListeningModels})
-	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.GeminiDecisionModels, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
+	writing := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 20 * time.Second, Timeout: 2 * time.Minute})
+	watching := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 30 * time.Second, Timeout: 3 * time.Minute})
+	looking := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 10 * time.Second, Timeout: 75 * time.Second}) // at photos
+	talking := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 45 * time.Second})
+	hurried := g.For(gemini.Task{Models: cfg.Gemini.Spoken, Thinking: gemini.Medium, Patience: 3 * time.Second, Timeout: 30 * time.Second}) // out loud
+	quick := g.For(gemini.Task{Models: cfg.Gemini.Fast, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
+	speech := g.For(gemini.Task{Models: cfg.Gemini.Speech, Patience: 5 * time.Second, Timeout: 15 * time.Second})
+	live, listening := g.For(gemini.Task{Models: cfg.Gemini.Live}), g.For(gemini.Task{Models: cfg.Gemini.Listening})
+	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.Gemini.Decision, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
 	matcher := service.NewMatcher(judge)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
