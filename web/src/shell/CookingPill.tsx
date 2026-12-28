@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { useCooking, useServerNow } from "../cooking/CookingContext";
 import { elapsed, formatSeconds, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
-import { color } from "../theme";
+import { color, phoneWidth } from "../theme";
+import { useBubbleSpace } from "../timers/TimersContext";
 import { Icon } from "../ui/Icon";
 import { open, useRoute } from "./tabs";
 
@@ -15,6 +16,8 @@ export function CookingPill() {
 function Pill({ session }: { session: Session }) {
   const now = useServerNow();
   const route = useRoute();
+  const space = useBubbleSpace();
+  const phone = useWindowDimensions().width < phoneWidth; // the title would push the tabs on top of each other
   const [urgent] = runningTimers(session, now);
   const seconds = urgent ? remaining(urgent, now) : elapsed(session, now);
   // The cooking page shows its timers itself, and the bubble would cover their buttons.
@@ -25,13 +28,13 @@ function Pill({ session }: { session: Session }) {
   return (
     <View>
       {alert && (
-        <Pressable role="alert" onPress={show} style={styles.bubble}>
+        <Pressable role="alert" onPress={show} style={[styles.bubble, { bottom: 64 + space }]}>
           <Text numberOfLines={1} style={styles.alert}>{alert}</Text>
         </Pressable>
       )}
       <Pressable role="button" aria-label={`Open active cooking: ${session.recipe_title}`} onPress={show} style={[styles.pill, overtime && styles.overtime]}>
         <Icon name="cook" color={color.onAccent} />
-        <Text numberOfLines={1} style={styles.title}>{session.recipe_title}</Text>
+        {!phone && <Text numberOfLines={1} style={styles.title}>{session.recipe_title}</Text>}
         <Text style={styles.time}>{formatSeconds(seconds)}</Text>
       </Pressable>
     </View>
@@ -55,7 +58,6 @@ const styles = StyleSheet.create({
   bubble: {
     position: "absolute",
     right: 0,
-    bottom: 64,
     maxWidth: 360,
     paddingVertical: 12,
     paddingHorizontal: 16,

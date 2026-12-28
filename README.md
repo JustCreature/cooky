@@ -160,6 +160,18 @@ curl -X PATCH localhost:8090/api/feedback/7 -H 'Content-Type: application/json' 
   -d '{"addressed": true, "pr_url": "https://github.com/JustCreature/cooky/pull/43"}'
 ```
 
+## Timers
+
+The stopwatch in the top bar opens the timers that do not belong to a recipe. As many as you like run at the same time, each with a short name:
+
+- **A countdown** runs for the time you choose. When it is over, the kitchen screen beeps and Telegram writes to both of you. The timer turns red and
+  counts the overtime until somebody taps on it.
+- **A stopwatch** counts up until you stop it.
+
+They are in one line above the bottom bar, on all tabs. They run on the server, so you can close the window, reload the page or use another device.
+By voice and in Telegram: "10 minutes for the eggs", "two more minutes for the eggs", "how long do the potatoes need?", "stop the dough", or
+"remind me in half an hour to turn the bread". Browsers play sounds only after the first tap on the page.
+
 ## Voice assistant
 
 *Assistant* in the top bar turns it on, and another tap turns it off. While it is on, it listens on all tabs, and the app works as usual. What it says

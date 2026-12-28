@@ -83,6 +83,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	matcher := service.NewMatcher(judge)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
 	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
+	timersRepo := repo.NewTimers(db)
+	timers := service.NewTimers(timersRepo, hub, now)
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
 		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)
@@ -102,9 +104,9 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
 	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
-		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking,
+		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, timers, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
 	})
 
 	var notify func(context.Context, string) error
@@ -117,7 +119,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 			notify = chat.Notify
 		}
 	}
-	jobs = append(jobs, media.Run, mediaRecipes.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, hub, notify, now).Run)
+	jobs = append(jobs, media.Run, mediaRecipes.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, timersRepo, hub, notify, now).Run)
 
 	return &App{jobs: jobs, Hub: hub, Handler: local.Handler}, nil
 }

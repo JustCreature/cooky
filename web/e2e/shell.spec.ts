@@ -39,6 +39,10 @@ for (const width of [390, 640, 1024, 1440]) {
     const assistant = page.getByRole("switch", { name: "Assistant" });
     await expect(assistant).toBeInViewport({ ratio: 1 });
     expect((await assistant.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+    const timers = await page.getByRole("button", { name: "Timers" }).boundingBox();
+    const status = await page.getByRole("banner").getByRole("status").boundingBox();
+    expect(timers?.width).toBe(44);
+    expect(status && timers && status.x - timers.x - timers.width).toBeGreaterThanOrEqual(0); // nothing lies on top of each other
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

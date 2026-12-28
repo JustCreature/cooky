@@ -642,6 +642,35 @@ components:
         - unit
         - store_category
       type: object
+    KitchenTimer:
+      additionalProperties: false
+      properties:
+        ends_at:
+          description: Only of a countdown, which counts the overtime after that. A timer without it is a stopwatch
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        name:
+          type: string
+        seconds:
+          description: "When this was sent: what is left of a countdown, negative in overtime, or what a stopwatch has counted"
+          format: int64
+          type: integer
+        started_at:
+          format: date-time
+          type: string
+        stopped_at:
+          description: Of a stopwatch that was stopped, so it shows the time until then
+          format: date-time
+          type: string
+      required:
+        - id
+        - name
+        - started_at
+        - seconds
+      type: object
     MacroEntry:
       additionalProperties: false
       properties:
@@ -1755,6 +1784,20 @@ components:
       required:
         - recipe_id
       type: object
+    StartTimerInputBody:
+      additionalProperties: false
+      properties:
+        name:
+          description: Short, such as Eggs
+          maxLength: 24
+          type: string
+        seconds:
+          description: How long a countdown runs. Without it, the timer is a stopwatch
+          format: int64
+          maximum: 86400
+          minimum: 1
+          type: integer
+      type: object
     Step:
       additionalProperties: false
       properties:
@@ -1873,6 +1916,22 @@ components:
         - adjust_sec
         - status
       type: object
+    TimerChange:
+      additionalProperties: false
+      properties:
+        add_seconds:
+          description: "Of a countdown: how much longer it runs, or shorter when it is negative. When it is over already, the time counts from now"
+          format: int64
+          maximum: 86400
+          minimum: -86400
+          type: integer
+        name:
+          maxLength: 24
+          type: string
+        stop:
+          description: "Of a stopwatch: ends it, and keeps the time on the screen until somebody removes it"
+          type: boolean
+      type: object
     TimerInputBody:
       additionalProperties: false
       properties:
@@ -1892,6 +1951,21 @@ components:
           type: integer
       required:
         - action
+      type: object
+    TimersOutputBody:
+      additionalProperties: false
+      properties:
+        now:
+          description: Time of the server, because the clock of a screen can be wrong
+          format: date-time
+          type: string
+        timers:
+          items:
+            $ref: "#/components/schemas/KitchenTimer"
+          type: array
+      required:
+        - timers
+        - now
       type: object
     TodaysMemoryOutputBody:
       additionalProperties: false
@@ -2388,7 +2462,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Start, pause, finish, reset or adjust a step timer
+      summary: Start, pause, finish, reset or adjust the timer of a step of the recipe
       tags:
         - Cooking
   /api/cooking/used:
@@ -4808,6 +4882,138 @@ paths:
       summary: The open shopping items in walking order
       tags:
         - Stores
+  /api/timers:
+    get:
+      operationId: list-timers
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimersOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Countdowns and stopwatches that do not belong to the recipe on the stove
+      tags:
+        - Timers
+    post:
+      operationId: start-timer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartTimerInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KitchenTimer"
+          description: Created
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Start a countdown, also as a reminder in some minutes, or a stopwatch that counts up until somebody stops it
+      tags:
+        - Timers
+  /api/timers/{id}:
+    delete:
+      operationId: remove-timer
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: "Remove a timer: somebody has noticed that it is over, or cancels it"
+      tags:
+        - Timers
+    patch:
+      operationId: change-timer
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimerChange"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KitchenTimer"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Rename a timer, extend a countdown, or stop a stopwatch
+      tags:
+        - Timers
   /api/uploads:
     post:
       operationId: upload-picture

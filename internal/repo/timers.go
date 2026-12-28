@@ -1,0 +1,89 @@
+package repo
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const kitchenTimerColumns = "id, name, started_at, ends_at, stopped_at"
+
+// Timers stores the timers that do not belong to a recipe.
+type Timers struct{ db *sql.DB }
+
+// NewTimers returns a Timers repo.
+func NewTimers(db *sql.DB) *Timers { return &Timers{db: db} }
+
+func kitchenTimerFields(t *domain.KitchenTimer) []any {
+	return []any{&t.ID, &t.Name, &t.StartedAt, &t.EndsAt, &t.StoppedAt}
+}
+
+// List returns all timers, the oldest one first.
+func (r *Timers) List(ctx context.Context) ([]domain.KitchenTimer, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.KitchenTimer, error) {
+		var t domain.KitchenTimer
+		return t, rows.Scan(kitchenTimerFields(&t)...)
+	}, "SELECT "+kitchenTimerColumns+" FROM timers ORDER BY id")
+}
+
+// Create stores a new timer and returns it with its id.
+func (r *Timers) Create(ctx context.Context, t domain.KitchenTimer) (domain.KitchenTimer, error) {
+	err := r.db.QueryRowContext(ctx, "INSERT INTO timers (name, started_at, ends_at) VALUES (?, ?, ?) RETURNING id",
+		t.Name, t.StartedAt, t.EndsAt).Scan(&t.ID)
+	if err != nil {
+		return t, fmt.Errorf("create timer: %w", err)
+	}
+	return t, nil
+}
+
+// Update changes a timer. Reading and writing happen in one transaction, so taps on two screens cannot overwrite each other.
+func (r *Timers) Update(ctx context.Context, id int64, now time.Time, change func(domain.KitchenTimer) (domain.KitchenTimer, error)) (domain.KitchenTimer, error) {
+	var t domain.KitchenTimer
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return t, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	err = tx.QueryRowContext(ctx, "SELECT "+kitchenTimerColumns+" FROM timers WHERE id = ?", id).Scan(kitchenTimerFields(&t)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, domain.ErrNotFound
+	}
+	if err != nil {
+		return t, fmt.Errorf("read timer: %w", err)
+	}
+	if t, err = change(t); err != nil {
+		return t, err
+	}
+	// A timer that runs again deserves a new alert.
+	again := t.EndsAt != nil && t.EndsAt.After(now)
+	if err := mustAffect(tx.ExecContext(ctx, `UPDATE timers SET name = ?, ends_at = ?, stopped_at = ?,
+		notified = CASE WHEN ? THEN 0 ELSE notified END WHERE id = ?`, t.Name, t.EndsAt, t.StoppedAt, again, id)); err != nil {
+		return t, err
+	}
+	return t, tx.Commit()
+}
+
+// Delete removes a timer.
+func (r *Timers) Delete(ctx context.Context, id int64) error {
+	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM timers WHERE id = ?", id))
+}
+
+// DueTimers returns countdowns that ended without an alert.
+func (r *Timers) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTimer, error) {
+	return collect(ctx, r.db, func(rows *sql.Rows) (domain.DueTimer, error) {
+		var d domain.DueTimer
+		return d, rows.Scan(&d.ID, &d.Label, &d.EndsAt)
+	}, "SELECT id, name, ends_at FROM timers WHERE notified = 0 AND ends_at <= ? ORDER BY ends_at", now.UTC())
+}
+
+// MarkNotified records that an alert was sent, unless the timer was extended in the meantime.
+func (r *Timers) MarkNotified(ctx context.Context, d domain.DueTimer) error {
+	if _, err := r.db.ExecContext(ctx, "UPDATE timers SET notified = 1 WHERE id = ? AND ends_at = ?", d.ID, d.EndsAt.UTC()); err != nil {
+		return fmt.Errorf("mark timer as notified: %w", err)
+	}
+	return nil
+}

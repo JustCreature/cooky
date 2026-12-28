@@ -5,6 +5,7 @@ import { api, change, type Schemas, unwrap } from "../api/client";
 import { useData } from "../api/useData";
 import { useConnected } from "../api/useLive";
 import { color, narrowWidth, phoneWidth, radius } from "../theme";
+import { TimersButton } from "../timers/TimersButton";
 import { Button } from "../ui/controls";
 import { Icon, type IconName } from "../ui/Icon";
 import { showError } from "../ui/toast";
@@ -24,6 +25,7 @@ export function TopBar() {
       <Music />
       <View style={[styles.bar, phone ? styles.small : styles.third]}>
         <AssistantControl compact={width < narrowWidth} />
+        <TimersButton />
         <View role="status" aria-label={live ? "Live" : "Offline"} style={[styles.status, phone && styles.dotOnly]}>
           <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
           {!phone && <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>}
@@ -47,7 +49,7 @@ function Music() {
     change("music", api.POST("/api/music/control/{command}", { params: { path: { command } } })).catch(showError);
   };
   return (
-    <View style={[styles.bar, styles.music]}>
+    <View style={[styles.bar, styles.music, phone && styles.small]}>
       <Pressable
         role="button"
         aria-label="Spotify accounts"
@@ -152,8 +154,8 @@ function Control({ icon, label, disabled, onPress }: ControlProps) {
 const styles = StyleSheet.create({
   top: { flexDirection: "row", gap: 12 },
   music: { flex: 2, minWidth: 0 },
-  third: { flex: 1 },
-  small: { paddingHorizontal: 8 },
+  third: { flex: 1, minWidth: 198 },
+  small: { paddingHorizontal: 8, gap: 6 },
   bar: {
     flexDirection: "row",
     alignItems: "center",

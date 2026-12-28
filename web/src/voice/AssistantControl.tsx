@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, type Schemas, unwrap } from "../api/client";
 import { color, radius } from "../theme";
+import { useBubbleSpace } from "../timers/TimersContext";
 import { Button, Note } from "../ui/controls";
 import { Icon } from "../ui/Icon";
 import { type Assistant, beQuiet, restoreAssistant, tapAssistant, useAssistant } from "./assistant";
@@ -47,8 +48,9 @@ export function AssistantControl({ compact }: { compact: boolean }) {
 
 /** What was said last, above the bottom bar. The rest of the screen stays free. */
 function Window({ dialogue, alone }: Assistant) {
+  const space = useBubbleSpace();
   return (
-    <View role="status" aria-label="Conversation" style={styles.window}>
+    <View role="status" aria-label="Conversation" style={[styles.window, { bottom: 96 + space }]}>
       {alone || !dialogue ? <Recorder /> : <Words {...dialogue} />}
       <Button label="✕" name="Hang up" onPress={beQuiet} />
     </View>
@@ -110,7 +112,6 @@ const styles = StyleSheet.create({
     position: "fixed" as "absolute", // works in browsers, but react-native has no type for it
     left: 16,
     right: 16,
-    bottom: 96,
     zIndex: 10_000, // above everything, like a toast
     flexDirection: "row",
     alignItems: "center",

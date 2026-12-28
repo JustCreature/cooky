@@ -89,7 +89,7 @@ type Timer struct {
 type DueTimer struct {
 	ID          int64
 	Label       string
-	RecipeTitle string
+	RecipeTitle string // empty when it does not belong to a recipe
 	EndsAt      time.Time
 }
 

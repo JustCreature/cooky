@@ -22,6 +22,8 @@ const (
 	voiceRepeat   = "repeat"
 	voiceLeft     = "left"
 	voiceAdjust   = "adjust"
+	voiceTimer    = "timer"
+	voiceWatch    = "stopwatch"
 	voiceShopping = "shopping"
 	voiceTask     = "task"
 	voiceAnswer   = "answer"
@@ -30,9 +32,13 @@ const (
 )
 
 const (
-	voiceKinds = `- "start": start or resume the timer. "stop": stop or pause the timer, or silence its alarm.
-- "next": the current step is finished. "repeat": read the current step again. "left": how much time is left.
-- "adjust": change the timer; "minutes" says by how much, negative for less time.
+	voiceKinds = `- "next": the current step of the recipe is finished. "repeat": read it again. "start": start or resume its timer.
+- "timer": start a new timer that does not belong to a step, also a reminder in some minutes, such as "10 minutes for the eggs". "minutes" and
+  "seconds" say how long, or are 0 when they do not say it. "stopwatch": start to count up until somebody stops it, such as "time the dough".
+  For both, "timer" is a short name for it in the language that you answer in, such as "Eggs", or empty.
+- "stop": stop or pause a timer, or silence its alarm. "left": how much time is left, or how much a stopwatch has counted. "adjust": change a timer;
+  "minutes" and "seconds" say by how much, negative for less time. For these three, "timer" is the name of the one they mean, as it is written
+  below, or empty when they name none.
 - "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping; "text" is the task.
 - "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
   "the tofu has 150 kcal", recipes, planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, or a yes or no to your last question.
@@ -42,7 +48,7 @@ const (
 ` + voiceKinds + `- "answer": anything else, mostly questions about cooking. Answer in "text", in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
 - "nothing": noise, or talk that is not meant for you.
 "heard" is exactly what was said, in the original language.
-"minutes" is 0 and "text" is empty when they do not apply.`
+"minutes" and "seconds" are 0, and "text" and "timer" are empty, when they do not apply.`
 )
 
 // voicePause is how long a yes still belongs to the last question.
@@ -68,13 +74,20 @@ type voiceWish struct {
 	Heard   string `json:"heard"`
 	Kind    string `json:"kind"`
 	Text    string `json:"text"`
+	Timer   string `json:"timer"` // its name
 	Minutes int    `json:"minutes"`
+	Seconds int    `json:"seconds"`
+}
+
+func (w voiceWish) length() time.Duration {
+	return time.Duration(w.Minutes)*time.Minute + time.Duration(w.Seconds)*time.Second
 }
 
 // Voice does what people say in the kitchen.
 type Voice struct {
 	assistant *Assistant
 	cooking   *Cooking
+	timers    *Timers
 	home      *Home
 	operator  *Operator
 	live      *gemini.Client
@@ -90,8 +103,8 @@ type Voice struct {
 
 // NewVoice returns a Voice service. The live client has the conversations that somebody has asked for, and the listening one those of a microphone
 // that is always on: its models must be able to stay silent, and the judge says whether the kitchen was meant. All of them end when the stopping channel closes.
-func NewVoice(assistant *Assistant, cooking *Cooking, home *Home, operator *Operator, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
-	return &Voice{assistant: assistant, cooking: cooking, home: home, operator: operator, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
+func NewVoice(assistant *Assistant, cooking *Cooking, timers *Timers, home *Home, operator *Operator, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
+	return &Voice{assistant: assistant, cooking: cooking, timers: timers, home: home, operator: operator, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
 }
 
 // Say acts on a sentence, or on a WAV recording of one.
@@ -137,9 +150,22 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		reply.Text, err = s.shopping(ctx, wish.Heard, l)
 	case voiceTask:
 		reply.Text, err = s.remember(ctx, wish.Text, l)
+	case voiceTimer, voiceWatch:
+		reply.Text, err = s.startTimer(ctx, wish, l)
 	default:
+		var steps []domain.Timer
+		if session != nil {
+			steps = session.Timers
+		}
+		var own bool
+		if reply.Text, own, err = s.ownTimer(ctx, steps, wish, l); own || err != nil {
+			break
+		}
 		if session == nil {
 			reply.Text = l.say("Nothing is cooking right now.")
+			if wish.Kind == voiceStart {
+				reply.Text = l.say("How long should the timer run?")
+			}
 			break
 		}
 		var step *domain.Timer
@@ -191,6 +217,17 @@ func (s *Voice) situation(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
+	timers, now, err := s.timers.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range timers {
+		kind, so := "Timer", ""
+		if t.EndsAt == nil {
+			kind, so = "Stopwatch", " so far"
+		}
+		situation += fmt.Sprintf("\n%s %q, not of the recipe: %s%s", kind, t.Name, english.counted(t, now), so)
+	}
 	people, err := s.operator.macros.Profiles(ctx)
 	if err != nil {
 		return "", err
@@ -224,9 +261,9 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 		question, sound = "They said what is on the recording.", []gemini.Attachment{{MIME: "audio/wav", Data: recording}}
 	}
 	schema := object(map[string]any{
-		"heard": text(), "text": text(), "minutes": map[string]any{"type": "integer"},
-		"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceShopping, voiceTask, voiceApp, voiceAnswer, voiceNothing),
-	}, "heard", "kind", "text", "minutes")
+		"heard": text(), "text": text(), "timer": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
+		"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voiceWatch, voiceShopping, voiceTask, voiceApp, voiceAnswer, voiceNothing),
+	}, "heard", "kind", "text", "timer", "minutes", "seconds")
 	answers, err := s.assistant.settings.answerRule(ctx)
 	if err != nil {
 		return voiceWish{}, err
@@ -308,10 +345,11 @@ func (s *Voice) control(ctx context.Context, timers []domain.Timer, now time.Tim
 		}
 		action, sentence = domain.ActionPause, "Paused: %s, %s."
 	case voiceAdjust:
-		if wish.Minutes == 0 || wish.Minutes < -600 || wish.Minutes > 600 {
+		by := wish.length()
+		if by == 0 || by.Abs() > 10*time.Hour {
 			return l.say("By how many minutes?"), nil, nil
 		}
-		action, delta = domain.ActionAdjust, wish.Minutes*60
+		action, delta = domain.ActionAdjust, int(by/time.Second)
 	default: // how much time is left
 		if timer.Status == domain.TimerIdle {
 			return l.say("%s has not started yet.", timer.Label), nil, nil

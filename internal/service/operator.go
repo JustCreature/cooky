@@ -416,7 +416,7 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	// Most requests are about these, and knowing them saves a question to Gemini, which allows few per minute.
 	b.WriteString("\nWhat the app shows now:\n")
 	today := s.now().In(s.zone).Format(time.DateOnly)
-	for _, path := range []string{"/api/fridge/products", "/api/shopping", "/api/recipes", "/api/home", "/api/macros/diary?date=" + today} {
+	for _, path := range []string{"/api/fridge/products", "/api/shopping", "/api/recipes", "/api/home", "/api/timers", "/api/macros/diary?date=" + today} {
 		_, answer := s.api.Call(ctx, "GET", path, nil)
 		fmt.Fprintf(&b, "GET %s: %s\n", path, cut(answer))
 	}
