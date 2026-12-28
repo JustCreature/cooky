@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
@@ -29,6 +30,10 @@ func (s *Settings) Get(ctx context.Context) (domain.Settings, error) { return s.
 
 // Set replaces the settings. Recipes and goods that exist keep their language.
 func (s *Settings) Set(ctx context.Context, settings domain.Settings) error {
+	settings.Assistant = strings.TrimSpace(settings.Assistant)
+	if settings.Assistant != "" && len([]rune(plainWords(settings.Assistant))) < 2 {
+		return fmt.Errorf("%w: a name needs at least two letters, or the assistant hears it everywhere", domain.ErrInvalid)
+	}
 	if err := s.repo.Set(ctx, settings); err != nil {
 		return err
 	}
@@ -47,6 +52,12 @@ func (s *Settings) language(ctx context.Context) (string, error) {
 func (s *Settings) answerRule(ctx context.Context) (string, error) {
 	language, err := s.language(ctx)
 	return fmt.Sprintf("Always answer in %s, whatever language people use, also when they mix several, and when a product has a name in another one.", language), err
+}
+
+// called tells Gemini its name.
+func (s *Settings) called(ctx context.Context) (name, rule string, err error) {
+	settings, err := s.repo.Get(ctx)
+	return settings.Assistant, fmt.Sprintf("People call you %s.", settings.Assistant), err
 }
 
 // household introduces the people to Gemini.

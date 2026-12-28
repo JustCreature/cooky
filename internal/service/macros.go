@@ -90,6 +90,24 @@ func (s *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, err
 	return s.repo.Day(ctx, date)
 }
 
+const (
+	habitTime  = 60 * 24 * time.Hour
+	mostHabits = 20
+)
+
+// Habits describes what the household often eats, for the assistant. It is empty when nobody eats anything twice.
+func (s *Macros) Habits(ctx context.Context, now time.Time) (string, error) {
+	habits, err := s.repo.Habits(ctx, now.Add(-habitTime).Format(time.DateOnly), mostHabits)
+	if err != nil || len(habits) == 0 {
+		return "", err
+	}
+	lines := make([]string, len(habits))
+	for i, h := range habits {
+		lines[i] = fmt.Sprintf("- %s, %d meals, the last time %s", h.Name, h.Times, cmp.Or(h.Amount, "all of it"))
+	}
+	return "What they often eat. When a word fits several things, they mean the one that they often eat:\n" + strings.Join(lines, "\n"), nil
+}
+
 // Totals returns the sums of each day in a period of at most a year.
 func (s *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal, error) {
 	first, err := time.Parse(time.DateOnly, from)

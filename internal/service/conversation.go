@@ -36,12 +36,12 @@ const (
 	alwaysRules = `
 
 The microphone is always on, so most of what you hear is not for you: the two talk with each other or on the phone, or a radio plays. You are only meant when
-somebody calls you "Kitchen", asks for something or orders something that a kitchen screen can do or a cook can answer, or reports what one of them
+somebody calls you by your name, asks for something or orders something that a kitchen screen can do or a cook can answer, or reports what one of them
 ate, bought or ran out of: pass such a report on to "kitchen", which writes it down. To everything else, say nothing at all: no sound, no call, and no comment that you were not meant. When in doubt, stay silent. But when you have called "kitchen", always say what
 came of it, also when they talk about something else by now: they wait for it.`
 
 	kitchenTool = `Asks the app, or lets it do something. "kind" is one of:
-` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. For "task" it is only the task.
+` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. A product or a recipe has the name that is written below. For "task" it is only the task.
 "timer", "minutes" and "seconds" belong to the timers.`
 )
 
@@ -78,7 +78,15 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 	if err != nil {
 		return err
 	}
-	rules, model, quiet := liveRules+"\n- "+answers, s.live, quietTime
+	name, called, err := s.assistant.settings.called(ctx)
+	if err != nil {
+		return err
+	}
+	words, names, err := s.words(ctx)
+	if err != nil {
+		return err
+	}
+	rules, model, quiet := liveRules+"\n- "+called+" "+answers, s.live, quietTime
 	if always {
 		rules, model, quiet = rules+alwaysRules, s.listening, alwaysQuiet
 	}
@@ -87,7 +95,7 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 		situation += "\n\nYou have talked with them a moment ago:\n" + s.last.text
 	}
 	s.mu.Unlock()
-	talk, err := model.Talk(ctx, rules+"\n\n"+situation, kitchenTools())
+	talk, err := model.Talk(ctx, rules+"\n\n"+situation+words, kitchenTools(), append(names, name))
 	if errors.Is(err, domain.ErrUnavailable) {
 		return screen.Show(domain.VoiceEvent{Type: domain.VoiceUnavailable})
 	}
@@ -97,7 +105,7 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 	defer talk.Close()
 	said, line := &transcript{Screen: screen}, line(talk)
 	if always {
-		line = &doorman{line: talk, ctx: ctx, judge: s.judge, situation: situation, now: time.Now}
+		line = &doorman{line: talk, ctx: ctx, judge: s.judge, name: name, situation: situation, now: time.Now}
 	}
 	err = s.talkOn(ctx, line, quiet, microphone, said)
 	if text := said.last(); text != "" {

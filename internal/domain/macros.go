@@ -126,6 +126,13 @@ type EntryChange struct {
 	Macros *Macros  `json:"macros,omitempty" doc:"Values that a person knows better, of what was eaten and not per 100 g. The source becomes manual"`
 }
 
+// Habit is something that people eat again and again.
+type Habit struct {
+	Name   string
+	Amount string // the last time
+	Times  int    // meals
+}
+
 // DayTotal sums up what one person ate on one day.
 type DayTotal struct {
 	Date   string `json:"date" format:"date"`

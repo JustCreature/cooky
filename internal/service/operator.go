@@ -58,6 +58,9 @@ How you work:
   recipe for a change. When it is being cooked, the dish and its timers follow by themselves. Say in the reply what you have changed. When that was wrong, take
   it back with POST /api/recipes/{id}/undo. Nobody can change or delete a recipe that "is_locked", and only people can open the lock, on the
   screen: never work around that. When a locked one is being cooked, or they say that a change is only for today, change the dish alone, with /api/cooking/used, and say that it can be kept as a new recipe when they finish it ("save_as").
+- People name food in their own words, in any language, or only in part: "lime cake" and "Zitronenkuchen" are the same product of the fridge. Compare what they say with
+  the names, with "additional_info", and with what they often eat, and use its "product_id". When two of them fit, never choose one yourself: "add cake to my lunch", with a Zitronenkuchen and a Marmorkuchen in the fridge, needs no call but the
+  question "The lemon cake or the marble cake?". Only what they often eat decides without a question.
 - Do only what the person asked for. A question gets an answer and never changes or creates anything, also when what they ask about does not exist. If several things fit, ask which one. Never repeat a call that has succeeded.
 - Say that something is done only when its result has a status from 200 to 299. Otherwise say what went wrong.
 - The person reads only the last "reply". It covers everything that was done for the message, also by calls before the last ones, and never
@@ -93,7 +96,7 @@ How you work:
 
 	spokenRule = `
 The reply is read aloud in the kitchen: at most three short sentences, without lists. The words were heard by a machine:
-a name that sounds like one of the people, such as Tim instead of Kim, is that person. When somebody else has eaten something, ask who is meant, and log it for nobody.`
+food that makes no sense here can be a product that sounds like it, such as the "Zitronenkuchen" that was heard as "citron and cucumber", and a name that sounds like one of the people, such as Tim instead of Kim, is that person. When somebody else has eaten something, ask who is meant, and log it for nobody.`
 )
 
 // API is the app, seen by its own assistant: the same endpoints that the screens use.
@@ -406,7 +409,11 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	b.WriteString("\n- " + answers)
+	_, called, err := s.settings.called(ctx)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString("\n- " + called + " " + answers)
 	naming, err := s.settings.goodsRules(ctx)
 	if err != nil {
 		return "", err
@@ -433,6 +440,11 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 		_, answer := s.api.Call(ctx, "GET", path, nil)
 		fmt.Fprintf(&b, "GET %s: %s\n", path, cut(answer))
 	}
+	habits, err := s.macros.Habits(ctx, s.now())
+	if err != nil {
+		return "", err
+	}
+	b.WriteString(habits + "\n")
 	people, err := s.macros.Profiles(ctx)
 	if err != nil {
 		return "", err

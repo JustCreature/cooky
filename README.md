@@ -192,8 +192,10 @@ Talk in any language: "next step", "stop the timer", "two more minutes", "we nee
 about cooking. The answers are always in the language of the kitchen. It understands what you refer to, and you can interrupt it. What takes a while, like logging a meal, goes on in the background while
 you talk. ✕ in the window ends the current answer.
 
-- **You do not have to say a name**, but "Kitchen, …" makes sure that you are meant. When you talk with each other, the assistant stays silent, and
-  nothing of that is shown or stored in the app.
+- **"Jay, …" always reaches the assistant.** Without the name, it reacts when it is sure that you mean it, and does nothing when it is not. So when you talk
+  with each other, it stays silent, and nothing of that is shown or stored in the app. Choose another name with the language button on the Cook tab.
+- **Say the names of food as you like**, in any language: "add lime cake to lunch" is the "Zitronenkuchen" from the fridge. Products keep the name of their package; what
+  they are in other words is written down once, invisibly, and given to Gemini together with your recipes and what you often eat. When two things fit, it asks.
 - **What leaves the kitchen:** as long as nobody talks, only the iPad listens. When it hears a voice, it connects with Gemini, until nobody has said anything
   for half a minute. So Google also hears what you say to each other near an assistant that is on. Turn it off when you do not want that.
 - "Next step" never ends a timer that is still running: the broth simmers on while you hear what to do next.

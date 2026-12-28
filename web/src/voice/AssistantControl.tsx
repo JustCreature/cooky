@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, type Schemas, unwrap } from "../api/client";
+import { useData } from "../api/useData";
 import { color, radius } from "../theme";
 import { useBubbleSpace } from "../timers/TimersContext";
 import { Button, Note } from "../ui/controls";
@@ -22,13 +23,15 @@ function describe({ on, microphone, dialogue }: Assistant): string {
 export function AssistantControl({ compact }: { compact: boolean }) {
   const assistant = useAssistant();
   const { on } = assistant;
+  const { data } = useData("settings", () => unwrap(api.GET("/api/settings")));
+  const name = data?.assistant_name;
   useEffect(unlockSpeech, []);
   useEffect(restoreAssistant, []);
   return (
     <>
       <Pressable
         role="switch"
-        aria-label="Assistant"
+        aria-label={name ? `Assistant ${name}` : "Assistant"}
         aria-checked={on}
         onPress={tapAssistant}
         style={[styles.switch, compact ? styles.compact : styles.wide, on && styles.on]}
@@ -36,7 +39,7 @@ export function AssistantControl({ compact }: { compact: boolean }) {
         <Icon name="mic" color={on ? color.accent : color.text} size={20} />
         {!compact && (
           <View style={styles.words}>
-            <Text numberOfLines={1} style={styles.title}>Assistant</Text>
+            <Text numberOfLines={1} style={styles.title}>{name ?? "Assistant"}</Text>
             <Text numberOfLines={1} style={styles.subtitle}>{describe(assistant)}</Text>
           </View>
         )}

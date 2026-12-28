@@ -1,0 +1,120 @@
+package app_test
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+const cakeName = "Gut&Günstig Zitronenkuchen"
+
+// explain lets Gemini say what a product is.
+func (k kitchen) explain(t *testing.T, id int64, info string) {
+	t.Helper()
+	k.remote.gemini.when("by the names on their packages", fmt.Sprintf(`{"products":[{"id":%d,"info":%q},{"id":999,"info":"made up"}]}`, id, info))
+	if err := k.app.Explain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// "Add Zitronenkuchen to lunch" and "add lime cake to lunch" are about the same cake.
+func TestProductsKeepTheirNameAndAreKnownInOtherWords(t *testing.T) {
+	k := start(t)
+	cake := k.addProduct(t, product(cakeName, "have"))
+	k.explain(t, cake.ID, "lemon cake, Zitronenkuchen")
+	if got := k.known(t, cakeName); got.Info != "lemon cake, Zitronenkuchen" {
+		t.Errorf("product = %+v, want its name and what it is", got)
+	}
+	k.remote.gemini.set("", nil)
+	if err := k.app.Explain(t.Context()); err != nil || k.remote.gemini.questions() != 0 {
+		t.Errorf("explained again: %d questions, %v", k.remote.gemini.questions(), err)
+	}
+
+	k.speak(t, "de") // then it needs other words
+	k.explain(t, cake.ID, "Zitronenkuchen, Kuchen")
+	if !strings.Contains(k.remote.gemini.askedAbout("by the names on their packages"), "simple name in German") {
+		t.Error("asked for the wrong language")
+	}
+	body := product("Marmorkuchen", "have")
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", cake.ID), body) // now it is something else
+	k.explain(t, cake.ID, "Marmorkuchen, Rührkuchen")
+	if got := k.known(t, "Marmorkuchen"); got.Info != "Marmorkuchen, Rührkuchen" {
+		t.Errorf("renamed product = %+v", got)
+	}
+
+	k.remote.gemini.set("", down(503))
+	k.addProduct(t, product("Magerquark", "have"))
+	if err := k.app.Explain(t.Context()); err == nil {
+		t.Error("no error, although Gemini did not answer")
+	}
+	var about string // it stays empty, so that somebody asks again
+	if err := k.conn.QueryRowContext(t.Context(), "SELECT info_about FROM fridge_products WHERE name = 'Magerquark'").Scan(&about); err != nil || about != "" {
+		t.Errorf("explained without an answer: %q, %v", about, err)
+	}
+}
+
+func TestTheVoiceKnowsTheNamesOfTheKitchen(t *testing.T) {
+	k := start(t)
+	cake := k.addProduct(t, product(cakeName, "have"))
+	k.explain(t, cake.ID, "lemon cake")
+	k.addProduct(t, product("Magerquark", "out"))
+	call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	k.log(t, map[string]any{"product_id": cake.ID, "amount": 80})
+	k.log(t, map[string]any{"product_id": cake.ID, "amount": 120, "meal": "dinner"})
+	k.log(t, map[string]any{"product_id": cake.ID, "amount": 10, "meal": "dinner", "person": "person2"}) // the same meal
+	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}})
+
+	knows := func(where, question string) {
+		t.Helper()
+		for _, part := range []string{"(lemon cake)", "They live in Germany", "Magerquark", "Spicy Miso Ramen", "2 meals, the last time 10 g"} {
+			if !strings.Contains(question, part) {
+				t.Errorf("%s: %q is missing", where, part)
+			}
+		}
+		if strings.Contains(question, "- Croissant") {
+			t.Errorf("%s: one croissant is no habit", where)
+		}
+	}
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		knows("conversation", gemini.setup)
+		if _, words, _ := strings.Cut(gemini.setup, `"customVocabulary":[`); !strings.Contains(words, "Zitronenkuchen") || !strings.Contains(words, `"Jay"`) {
+			t.Errorf("the words that it listens for = %.300s", words)
+		}
+		gemini.send(goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	happenings(t, conn)
+	k.remote.gemini.when("They said: I had the cake", `{"kind":"answer","text":"Enjoy!"}`)
+	k.say(t, "I had the cake")
+	knows("one sentence", k.remote.gemini.askedAbout("I had the cake"))
+}
+
+func TestPeopleChooseTheNameOfTheAssistant(t *testing.T) {
+	k := start(t)
+	name := func() string {
+		return call[domain.Settings](t, k, http.MethodGet, "/api/settings", nil).Assistant
+	}
+	if got := name(); got != "Jay" {
+		t.Errorf("name = %q, want Jay", got)
+	}
+	call[any](t, k, http.MethodPut, "/api/settings", map[string]any{"language": "en", "assistant_name": " Küchen-Max "})
+	k.speak(t, "en") // does not change it
+	if got := name(); got != "Küchen-Max" {
+		t.Errorf("name = %q, want the new one", got)
+	}
+	if code, _ := k.send(t, http.MethodPut, "/api/settings", map[string]any{"language": "en", "assistant_name": "J."}); code != 422 {
+		t.Errorf("a letter as a name = %d, want 422", code)
+	}
+
+	k.remote.gemini.pick("Jay", "private talk")
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("Jay is a friend of mine."), said("Nice."), finished, heard("Hey, küchen max: two eggs?"), said("Six minutes."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	if got, want := happenings(t, conn), "ready\nheard Hey, küchen max: two eggs?\nsaid Six minutes.\nsound 3\nfinished\nend"; got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
+	}
+}

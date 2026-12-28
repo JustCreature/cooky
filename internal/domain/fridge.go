@@ -39,6 +39,7 @@ type Product struct {
 	ID int64 `json:"id"`
 	ProductDraft
 	Origin
+	Info       string    `json:"additional_info,omitempty" doc:"What it is in the language of the kitchen, and other words for it. Only for finding it, never shown"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	OtherNames []string  `json:"-"` // in lower case, from earlier purchases
 }

@@ -43,7 +43,7 @@ func (m *Matcher) match(ctx context.Context, bought []purchase, products []domai
 	}
 	fridge, purchases := map[string]string{noMatch: "None of them"}, map[string]string{noMatch: "None of them"}
 	for i, p := range products {
-		fridge[fmt.Sprintf("product%d", i)] = p.Name
+		fridge[fmt.Sprintf("product%d", i)] = inWords(p)
 	}
 	names := make([]string, len(bought))
 	for i, b := range bought {

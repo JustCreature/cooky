@@ -13,14 +13,14 @@ import (
 
 const (
 	newSentence = 2500 * time.Millisecond // after a longer pause, somebody says something else
-	surelyOther = 0.8                     // below this, the model knows better. Private talk had at least 0.86, questions for the kitchen as little as 0.58
+	surelyMeant = 0.5                     // up to here, nothing happens, unless they say the name. Private talk had at most 0.16, questions that make sense at least 0.52
 	resultTime  = 8 * time.Second         // after a result, the model talks about it
 	mostHeard   = 400                     // characters that decide who is meant
 	firstWords  = 25                      // characters that show what the model talks about
 
-	someoneTalks = `A microphone in a kitchen is always on. Two people live there. A voice assistant called "Kitchen" listens as well. It runs timers and the steps of a
-recipe, keeps the shopping list, the fridge, the calendar and a food diary, and answers questions about cooking. It has no hands and knows
-nothing else about the lives of the people.`
+	someoneTalks = `A microphone in a kitchen is always on. Two people live there. A voice assistant called %q listens as well. It runs timers and the steps of a
+recipe, changes recipes, keeps the shopping list, the fridge, the calendar and a food diary, knows the weather, and answers questions about cooking. It has no hands and knows
+nothing else about the lives of the people. Its name can be written as it sounds.`
 )
 
 // line is a connection to a model that talks.
@@ -46,6 +46,7 @@ type doorman struct {
 	line
 	ctx       context.Context //nolint:containedctx // he lives as long as the conversation
 	judge     *gemini.Judge
+	name      string // of the assistant
 	situation string
 	now       func() time.Time
 
@@ -170,8 +171,12 @@ func wishOf(calls []gemini.Call) string {
 	return ""
 }
 
-// whoIsMeant asks the judge about what was said.
+// whoIsMeant asks the judge about what was said, unless somebody has said the name of the assistant.
 func (d *doorman) whoIsMeant(heard string) verdict {
+	if calls(heard, d.name) {
+		slog.InfoContext(d.ctx, "somebody has called the assistant by its name")
+		return forKitchen
+	}
 	return d.judged(fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)))
 }
 
@@ -184,33 +189,41 @@ func (d *doorman) whoIsAnswered(answer string) verdict {
 	return d.judged(fmt.Sprintf("Now somebody says something, but the words are missing. The assistant would answer: %q. Who was meant?", lastOf(strings.TrimSpace(answer), mostHeard)))
 }
 
-// judged lets the judge answer a question. When nobody can tell, the model has decided it by answering.
+// judged lets the judge answer a question. When it is not sure, or cannot answer, nobody was meant: people can say the name, but they cannot
+// take back what the assistant has heard in their private talk.
 func (d *doorman) judged(question string) verdict {
-	situation := someoneTalks + "\n" + d.situation
+	situation := d.around()
 	if d.context != "" {
 		situation += "\n\nThey have talked with it a moment ago:" + d.context
 	}
 	picks, err := d.judge.Choose(d.ctx, situation, map[string]gemini.Choice{"meant": {
 		Question: question,
 		Options: map[string]string{
-			"assistant": "The assistant: a question or an order that it can fulfil, or a report about what they ate, bought or ran out of, which it writes down",
+			"assistant": "The assistant: a question or an order that it can fulfil, or a report about what they ate, bought, need or ran out of, which it writes down",
 			"other":     "The other person, somebody on the phone, or nobody: private talk, a request that needs hands, a radio",
 		},
 	}})
 	if err != nil {
 		slog.WarnContext(d.ctx, "nobody knows who was meant", "err", err)
-		return forKitchen
-	}
-	slog.InfoContext(d.ctx, "somebody has talked near the microphone", "meant", picks["meant"].Option, "confidence", picks["meant"].Confidence)
-	if picks["meant"].Option == "other" && picks["meant"].Confidence >= surelyOther {
 		return private
 	}
-	return forKitchen
+	slog.InfoContext(d.ctx, "somebody has talked near the microphone", "meant", picks["meant"].Option, "confidence", picks["meant"].Confidence)
+	if picks["meant"].Option == "assistant" && picks["meant"].Confidence > surelyMeant {
+		return forKitchen
+	}
+	return private
+}
+
+func (d *doorman) around() string { return fmt.Sprintf(someoneTalks, d.name) + "\n" + d.situation }
+
+// calls reports whether somebody says a name: "Jay, how long do eggs take?"
+func calls(said, name string) bool {
+	return name != "" && strings.Contains(" "+plainWords(said)+" ", " "+plainWords(name)+" ")
 }
 
 // isResult reports whether the model talks about a result of the app, and not about the talk of the people that came at the same time.
 func (d *doorman) isResult(result string) bool {
-	picks, err := d.judge.Choose(d.ctx, fmt.Sprintf("%s\nThe app has just told the assistant: %q\nAt the same time, somebody has said: %q", someoneTalks, lastOf(result, mostHeard), lastOf(d.heard, mostHeard)),
+	picks, err := d.judge.Choose(d.ctx, fmt.Sprintf("%s\nThe app has just told the assistant: %q\nAt the same time, somebody has said: %q", fmt.Sprintf(someoneTalks, d.name), lastOf(result, mostHeard), lastOf(d.heard, mostHeard)),
 		map[string]gemini.Choice{"about": {
 			Question: fmt.Sprintf("Now the assistant says: %q. What is that about?", d.held.Said),
 			Options:  map[string]string{"result": "What the app has told it", "talk": "What somebody has said"},

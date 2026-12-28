@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,9 +40,9 @@ const (
 - "stop": stop or pause a timer, or silence its alarm. "left": how much time is left, or how much a stopwatch has counted. "adjust": change a timer;
   "minutes" and "seconds" say by how much, negative for less time. For these three, "timer" is the name of the one they mean, as it is written
   below, or empty when they name none.
-- "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping; "text" is the task.
+- "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping, and no feedback about this app; "text" is the task.
 - "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
-  "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, or a yes or no to your last question.
+  "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, feedback for the people who build this app ("make a note that the timer was wrong"), or a yes or no to your last question.
 `
 
 	voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:
@@ -251,6 +252,58 @@ func (s *Voice) situation(ctx context.Context) (string, error) {
 	return situation, nil
 }
 
+const mostWords = 150 // products that the voice knows by name
+
+// words are the names that people say here, explained in a text and as a list. A model that has never seen "Zitronenkuchen" hears "citron and cucumber".
+func (s *Voice) words(ctx context.Context) (text string, names []string, err error) {
+	products, err := s.operator.macros.products.List(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	recipes, err := s.assistant.recipes.List(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	habits, err := s.operator.macros.Habits(ctx, s.now())
+	if err != nil {
+		return "", nil, err
+	}
+	slices.SortStableFunc(products, func(a, b domain.Product) int { // what is there goes before what is out
+		return cmp.Compare(btoi(a.StockStatus == domain.StockOut), btoi(b.StockStatus == domain.StockOut))
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\nThey live in %s, and many names are in the language of that country, also in the middle of a sentence in another one. "+
+		"These are the names in this kitchen, as the app writes them, with what they are. People say them in any language, or only a part of them. "+
+		"When you hear something that makes no sense here but sounds like one of them, it is that one: \"citron and cucumber\" is the \"Zitronenkuchen\". "+
+		"If two of them fit, ask.\nProducts:", s.assistant.settings.country)
+	for _, p := range products[:min(len(products), mostWords)] {
+		b.WriteString("\n- " + inWords(p))
+		names = append(names, p.Name)
+	}
+	b.WriteString("\nRecipes:")
+	for _, r := range recipes[:min(len(recipes), mostWords)] {
+		b.WriteString("\n- " + r.Title)
+		names = append(names, r.Title)
+	}
+	b.WriteString("\n" + habits)
+	return b.String(), names, nil
+}
+
+// inWords is a product as the app writes it, with what it is.
+func inWords(p domain.Product) string {
+	if p.Info == "" {
+		return p.Name
+	}
+	return p.Name + " (" + p.Info + ")"
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func (s *Voice) understand(ctx context.Context, sentence string, recording []byte) (voiceWish, error) {
 	situation, err := s.situation(ctx)
 	if err != nil {
@@ -268,8 +321,12 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 	if err != nil {
 		return voiceWish{}, err
 	}
+	words, _, err := s.words(ctx)
+	if err != nil {
+		return voiceWish{}, err
+	}
 	var wish voiceWish
-	err = s.assistant.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation, question, schema, &wish, sound...)
+	err = s.assistant.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation+words, question, schema, &wish, sound...)
 	return wish, err
 }
 

@@ -30,6 +30,7 @@ import (
 type App struct {
 	Hub     *events.Hub
 	Handler http.Handler
+	Explain func(context.Context) error // what new products are. Run does that by itself, but not at once
 
 	jobs []func(context.Context)
 }
@@ -110,7 +111,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	})
 
 	var notify func(context.Context, string) error
-	jobs := []func(context.Context){uploads.Run}
+	infos := service.NewProductInfos(productRepo, quick, settings)
+	jobs := []func(context.Context){uploads.Run, infos.Run}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
 			service.NewGroceries(scanner, fridge, matcher, looking), operator, mediaRecipes, feedback, macros, now)
@@ -121,5 +123,5 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	}
 	jobs = append(jobs, media.Run, mediaRecipes.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, timersRepo, hub, notify, now).Run)
 
-	return &App{jobs: jobs, Hub: hub, Handler: local.Handler}, nil
+	return &App{jobs: jobs, Hub: hub, Handler: local.Handler, Explain: infos.Explain}, nil
 }

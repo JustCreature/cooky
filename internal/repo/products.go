@@ -12,7 +12,7 @@ import (
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
 	kcal_100g, protein_100g, fat_100g, carbs_100g, source, confidence, quantity, package_quantity,
-	coalesce(image_path, ''), updated_at,
+	coalesce(image_path, ''), updated_at, additional_info,
 	coalesce((SELECT group_concat(n.name, char(10)) FROM product_names n WHERE n.product_id = fridge_products.id), '')`
 
 // Products stores what is in the fridge and pantry.
@@ -24,7 +24,7 @@ func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
 func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
-		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Image, &p.UpdatedAt,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Image, &p.UpdatedAt, &p.Info,
 		(*lines)(&p.OtherNames),
 	}
 }
