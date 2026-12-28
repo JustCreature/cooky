@@ -3,6 +3,7 @@ package app_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"strings"
@@ -464,5 +465,31 @@ func TestNothingIsChangedAfterARefusedCall(t *testing.T) {
 		if !strings.Contains(k.seen(), want) {
 			t.Errorf("the assistant was not told %q", want)
 		}
+	}
+}
+
+// A small model logged 110 eggs with 8712 kcal, because it meant 110 g.
+func TestNobodyEatsAHundredEggs(t *testing.T) {
+	k := start(t)
+	eggs := k.addProduct(t, measured("Eggs", "pcs", 6, 10))
+	entry := func(change map[string]any) map[string]any {
+		body := map[string]any{"date": today, "person": "person1", "meal": "breakfast"}
+		maps.Copy(body, change)
+		return body
+	}
+	for name, body := range map[string]map[string]any{
+		"a product": entry(map[string]any{"product_id": eggs.ID, "amount": 110}),
+		"a package": entry(map[string]any{"name": "Chocolate", "amount": 2000, "per_100g": map[string]any{"kcal": 550, "protein": 6, "fat": 32, "carbs": 58}, "source": "label", "confidence": 90}),
+		"a dish":    entry(map[string]any{"name": "Döner", "macros": map[string]any{"kcal": 6500, "protein": 35, "fat": 28, "carbs": 60}}),
+	} {
+		code, answer := k.send(t, http.MethodPost, "/api/macros/diary", body)
+		if code != 422 || !strings.Contains(string(answer), "kcal for one person") {
+			t.Errorf("%s: status %d, %s", name, code, answer)
+		}
+	}
+	k.expectLevels(t, "nothing was eaten", "Eggs have, 6 pcs") // and the chocolate is not there either
+	shared := entry(map[string]any{"name": "Wedding cake", "percent": 5, "macros": map[string]any{"kcal": 9000, "protein": 90, "fat": 400, "carbs": 1200}})
+	if code, answer := k.send(t, http.MethodPost, "/api/macros/diary", shared); code != 201 {
+		t.Errorf("a part of something big: status %d, %s", code, answer)
 	}
 }

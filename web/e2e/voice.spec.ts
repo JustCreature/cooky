@@ -48,14 +48,14 @@ async function pretend(page: Page) {
 
 /** Our server, as far as conversations go. */
 async function answering(page: Page) {
-  const server = { calls: [] as string[], heard: 0, open: 0, send: (_type: string, _text?: string) => {}, play: (_seconds: number) => {} };
+  const server = { calls: [] as string[], heard: 0, told: 0, open: 0, send: (_type: string, _text?: string) => {}, play: (_seconds: number) => {} };
   await page.routeWebSocket("**/api/voice/live*", (ws: WebSocketRoute) => {
     server.calls.push(new URL(ws.url()).search);
     server.open++;
     server.heard = 0;
     server.send = (type, text) => ws.send(JSON.stringify({ type, text }));
     server.play = (seconds) => ws.send(Buffer.alloc(seconds * 48_000));
-    ws.onMessage((sound) => void (server.heard += sound.length / 32_000)); // seconds
+    ws.onMessage((sound) => void (typeof sound === "string" ? server.told++ : (server.heard += sound.length / 32_000))); // seconds
     ws.onClose(() => void server.open--);
   });
   return server;
@@ -101,6 +101,7 @@ test("the assistant talks and listens on all tabs until somebody turns it off", 
   await talk(true);
   await expect.poll(() => server.calls).toEqual(["", "?always=true"]);
   await expect.poll(() => server.heard).toBeGreaterThan(1);
+  await expect.poll(() => server.told).toBeGreaterThan(0); // so that nobody hangs up meanwhile
   server.send("ready");
   await expect(assistant).toHaveText(/Listening/);
   await expect(conversation).toHaveCount(0);

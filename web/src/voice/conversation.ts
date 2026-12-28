@@ -5,6 +5,7 @@ export type VoiceEvent = Schemas["VoiceEvent"];
 
 const spokenRate = 24_000;
 const patience = 8000; // milliseconds until the connection has to be there
+const often = 1000; // milliseconds between two messages that somebody is talking
 
 /** Plays pieces of sound without gaps. */
 class Speaker {
@@ -45,6 +46,8 @@ class Speaker {
 export interface Conversation {
   /** Sound from the microphone, 16 bit at 16 kHz. It must also get the silence. */
   hear: (sound: Int16Array<ArrayBuffer>) => void;
+  /** Somebody is talking, so the conversation must not end now. */
+  goOn: () => void;
   hangUp: () => void;
 }
 
@@ -56,6 +59,7 @@ export function converse(always: boolean, onEvent: (event: VoiceEvent) => void):
   const speaker = new Speaker(soundContext());
   let early: Int16Array<ArrayBuffer>[] = []; // what people said before the connection was there
   let over = false;
+  let told = 0;
   const address = new URL("/api/voice/live", window.location.href.replace(/^http/, "ws"));
   if (always) address.searchParams.set("always", "true");
   const socket = new WebSocket(address);
@@ -98,6 +102,11 @@ export function converse(always: boolean, onEvent: (event: VoiceEvent) => void):
     hear: (sound) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(sound);
       else if (socket.readyState === WebSocket.CONNECTING) early.push(sound);
+    },
+    goOn: () => {
+      if (socket.readyState !== WebSocket.OPEN || Date.now() - told < often) return;
+      told = Date.now();
+      socket.send("talking");
     },
     hangUp,
   };

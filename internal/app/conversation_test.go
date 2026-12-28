@@ -46,7 +46,7 @@ func (l *geminiLine) send(messages ...string) {
 
 // hear returns the next message of a kind.
 func (l *geminiLine) hear(kind string) string {
-	_ = l.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = l.conn.SetReadDeadline(time.Now().Add(8 * time.Second))
 	for {
 		_, raw, err := l.conn.ReadMessage()
 		if err != nil {
@@ -81,7 +81,7 @@ func happenings(t *testing.T, conn *websocket.Conn) string {
 	t.Helper()
 	var all []string
 	for {
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(8 * time.Second))
 		kind, raw, err := conn.ReadMessage()
 		if websocket.IsCloseError(err, websocket.CloseNormalClosure) {
 			return strings.Join(all, "\n")
@@ -106,9 +106,12 @@ func TestAConversationUsesTheKitchen(t *testing.T) {
 	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
 	k.say(t, "next step")
 	k.speak(t, "de")
+	k.send(t, http.MethodPut, "/api/household/person2/name", map[string]any{"name": "Kim"})
 	k.remote.live = talker(t, func(gemini *geminiLine) {
-		if !strings.Contains(gemini.setup, "models/talker") || !strings.Contains(gemini.setup, "Simmer broth") || !strings.Contains(gemini.setup, "Always answer in German") {
-			t.Errorf("setup = %s, want the model, the recipe and the language", gemini.setup)
+		for _, want := range []string{"models/talker", "Simmer broth", "live Kim", "Always answer in German"} {
+			if !strings.Contains(gemini.setup, want) {
+				t.Errorf("setup = %s, want %q in it", gemini.setup, want)
+			}
 		}
 		if sound := gemini.hear("realtimeInput"); !strings.Contains(sound, `"data":"AQIDBA=="`) || !strings.Contains(sound, "rate=16000") {
 			t.Errorf("sound = %s", sound)
@@ -178,22 +181,32 @@ func TestTheNextConversationKnowsTheLastOne(t *testing.T) {
 }
 
 // Two people talk in the kitchen, and the model often has something to say to that.
+// What Gemini sends in a conversation.
+const (
+	finished  = `{"serverContent":{"turnComplete":true}}`
+	goodbye   = `{"toolCall":{"functionCalls":[{"id":"9","name":"goodbye","args":{}}]}}`
+	addButter = `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[{"name":"Butter","quantity":"","store_category":"dairy"}],"stock":[]}`
+)
+
+func heard(text string) string {
+	return fmt.Sprintf(`{"serverContent":{"inputTranscription":{"text":%q}}}`, text)
+}
+
+func said(text string) string {
+	return fmt.Sprintf(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAAA"}}]},"outputTranscription":{"text":%q}}}`, text)
+}
+
+func butter(id string) string {
+	return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"shopping","text":"We need butter","language":"en"}}]}}`
+}
+
 func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 	k := start(t)
-	for heard, who := range map[string]string{"your mother": "private talk", "the salt": "private talk", "need butter": "an order", "any milk": "an order", "your day": "private talk"} {
+	for heard, who := range map[string]string{"your mother": "private talk", "the salt": "private talk", "need butter": "an order", "any milk": "an order", "your day": "private talk", "it enough": "private talk"} {
 		k.remote.gemini.pick(heard, who)
 	}
-	heard := func(text string) string {
-		return fmt.Sprintf(`{"serverContent":{"inputTranscription":{"text":%q}}}`, text)
-	}
-	said := func(text string) string {
-		return fmt.Sprintf(`{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAAA"}}]},"outputTranscription":{"text":%q}}}`, text)
-	}
-	const finished = `{"serverContent":{"turnComplete":true}}`
-	butter := func(id string) string {
-		return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"shopping","text":"We need butter","language":"en"}}]}}`
-	}
-	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[{"name":"Butter","quantity":"","store_category":"dairy"}],"stock":[]}`)
+	k.remote.gemini.doubt = "it enough" // then the model knows better
+	k.remote.gemini.when("Update a household", addButter)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished,
 			said("I can only talk."), heard("Pass me the salt!"), finished, // the words come after the answer
@@ -207,15 +220,97 @@ func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 		}
 		gemini.send(said("Butter is on the list."), finished, // people talk about something else by now, but want to know that
 			heard("How was your day?"), said("Busy!"), finished, heard("Is there any milk?"), said("Yes."), finished,
-			`{"toolCall":{"functionCalls":[{"id":"3","name":"goodbye","args":{}}]}}`)
+			heard("Is it enough?"), said("Probably."), finished, goodbye)
 	})
 	conn, _ := k.converse(t, true, k.URL)
-	want := "ready\nheard We need butter.\nsaid One moment.\nsound 3\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nheard Is there any milk?\nsaid Yes.\nsound 3\nfinished\nend"
+	want := "ready\nheard We need butter.\nsaid One moment.\nsound 3\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nheard Is there any milk?\nsaid Yes.\nsound 3\nfinished\nheard Is it enough?\nsaid Probably.\nsound 3\nfinished\nend"
 	if got := happenings(t, conn); got != want {
 		t.Errorf("events =\n%s\nwant\n%s", got, want)
 	}
 	if list := call[[]domain.ShoppingItem](t, k, http.MethodGet, "/api/shopping", nil); len(list) != 1 {
 		t.Errorf("shopping list = %+v, want only the butter, and once", list)
+	}
+}
+
+// People talked about something else while the app was working, and then nobody heard the result.
+func TestAResultIsSpokenAfterPrivateTalk(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.pick("need butter", "an order")
+	k.remote.gemini.pick("your day", "private talk")
+	k.remote.gemini.when("Update a household", addButter)
+	k.remote.gemini.gate, k.remote.gemini.gated = make(chan struct{}), "Update a household"
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("We need butter."), butter("1"), finished, heard("How was your day?"), said("Busy!"), finished)
+		for range 500 {
+			if k.remote.gemini.askedAbout("your day") != "" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		close(k.remote.gemini.gate)
+		if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Butter") {
+			t.Errorf("answer = %s", answer)
+		}
+		gemini.send(said("Butter is on the list."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	want := "ready\nheard We need butter.\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nend"
+	if got := happenings(t, conn); got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// When a result came while people were talking, the model answered to their talk and forgot the result.
+func TestAForgottenResultIsSaidLater(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.pick("need butter", "an order")
+	k.remote.gemini.pick("your day", "private talk")
+	k.remote.gemini.pick("no opinion", "What somebody has said")
+	k.remote.gemini.when("Update a household", addButter)
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("We need butter."), butter("1"), finished)
+		if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Butter") {
+			t.Errorf("answer = %s", answer)
+		}
+		gemini.send(heard("How was your day?"), said("I have "), said("no opinion on your day."), finished,
+			heard("Busy."), said("<no "), said("speech>"), finished) // this is how a model writes that it stays silent
+		if reminder := gemini.hear("realtimeInput"); !strings.Contains(reminder, "not heard this result yet") || !strings.Contains(reminder, "Butter") {
+			t.Errorf("reminder = %s", reminder)
+		}
+		gemini.send(said("Butter is on the list."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	want := "ready\nheard We need butter.\nfinished\nsaid Butter is on the list.\nsound 3\nfinished\nend"
+	if got := happenings(t, conn); got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Sometimes the Live API never sends the words of a sentence. An order was then judged by the private talk before it.
+func TestAnOrderWhoseWordsNeverCome(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.pick("need butter", "an order")
+	k.remote.gemini.pick("your mother", "private talk")
+	k.remote.gemini.when("Update a household", addButter)
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		order := func(id string) {
+			gemini.send(said("One moment."), butter(id), finished)
+			if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Butter") {
+				t.Errorf("answer = %s", answer)
+			}
+			gemini.send(said("Done."), finished)
+		}
+		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished)
+		order("1")
+		gemini.send(heard("And your mother?")) // the model stays silent
+		time.Sleep(2600 * time.Millisecond)    // long enough for another sentence
+		order("2")
+		gemini.send(goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	order := "\nsaid One moment.\nsound 3\nfinished\nsaid Done.\nsound 3\nfinished"
+	if got, want := happenings(t, conn), "ready"+order+order+"\nend"; got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
 	}
 }
 

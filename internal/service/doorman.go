@@ -13,8 +13,10 @@ import (
 
 const (
 	newSentence = 2500 * time.Millisecond // after a longer pause, somebody says something else
+	surelyOther = 0.8                     // below this, the model knows better. Private talk had at least 0.86, questions for the kitchen as little as 0.58
 	resultTime  = 8 * time.Second         // after a result, the model talks about it
 	mostHeard   = 400                     // characters that decide who is meant
+	firstWords  = 25                      // characters that show what the model talks about
 
 	someoneTalks = `A microphone in a kitchen is always on. Two people live there. A voice assistant called "Kitchen" listens as well. It runs timers and the steps of a
 recipe, keeps the shopping list, the fridge, the calendar and a food diary, and answers questions about cooking. It has no hands and knows
@@ -25,6 +27,7 @@ nothing else about the lives of the people.`
 type line interface {
 	Hear(sound []byte) error
 	Answer(call gemini.Call, result string, aloud bool) error
+	Remind(result string) error
 	Next() (gemini.Moment, error)
 }
 
@@ -51,16 +54,29 @@ type doorman struct {
 	meant   verdict
 	held    gemini.Moment // what the model says before we know the words that it reacts to
 	over    bool          // the model has finished, so the next words are something new
-	owed    atomic.Int64  // until when the model may talk about a result, whatever was said meanwhile, in milliseconds
-	context string        // the last things that were meant for the kitchen
+	heldAt  time.Time     // when the last part of that came
+	owed    atomic.Pointer[debt]
+	context string // the last things that were meant for the kitchen
+}
+
+// debt is a result that people wait for. Until then, the model may talk about it, whatever was said meanwhile.
+type debt struct {
+	result string
+	until  time.Time
 }
 
 // Answer passes on the result of a call. People hear about it, also when they talk about something else by now.
 func (d *doorman) Answer(call gemini.Call, result string, aloud bool) error {
 	if aloud {
-		d.owed.Store(d.now().Add(resultTime).UnixMilli())
+		d.owed.Store(&debt{result, d.now().Add(resultTime)})
 	}
 	return d.line.Answer(call, result, aloud)
+}
+
+// Remind passes on a result again.
+func (d *doorman) Remind(result string) error {
+	d.owed.Store(&debt{result, d.now().Add(resultTime)})
+	return d.line.Remind(result)
 }
 
 func (d *doorman) Next() (gemini.Moment, error) {
@@ -69,29 +85,49 @@ func (d *doorman) Next() (gemini.Moment, error) {
 		return m, err
 	}
 	nothing := gemini.Moment{Interrupted: m.Interrupted}
+	owed := d.owed.Load()
+	if owed != nil && d.now().After(owed.until) {
+		owed = nil
+	}
 	if m.Heard != "" {
 		if d.over || d.meant == undecided && d.now().Sub(d.heardAt) > newSentence {
 			d.heard, d.meant, d.over = "", undecided, false
 		}
+		if d.now().Sub(d.heldAt) > newSentence {
+			d.held = gemini.Moment{} // the words that belong to it have never come
+		}
 		d.heard, d.heardAt, m.Heard = d.heard+m.Heard, d.now(), ""
+	}
+	if d.meant == private && d.over && (m.Said != "" || m.Sound != nil || m.Calls != nil) {
+		d.meant, d.heard, d.over = undecided, "", false // the answer to private talk has ended, and this is something else
 	}
 	d.over = d.over || m.Finished || m.Interrupted
 	if d.meant == undecided {
 		d.held = gemini.Moment{
 			Said: d.held.Said + m.Said, Sound: append(d.held.Sound, m.Sound...), Calls: append(d.held.Calls, m.Calls...),
-			Finished: d.held.Finished || m.Finished, Interrupted: m.Interrupted,
+			Finished: d.held.Finished || m.Finished,
 		}
+		if m.Interrupted {
+			d.held = gemini.Moment{} // nobody will hear that any more
+			return nothing, nil
+		}
+		d.heldAt = d.now()
 		reacts := d.held.Said != "" || d.held.Sound != nil || d.held.Calls != nil
+		late := d.heard == "" || d.now().Sub(d.heardAt) > newSentence // the words can come later than the answer to them, or never
 		switch {
 		case !reacts:
 			d.held = gemini.Moment{}
 			return nothing, nil
-		case d.now().UnixMilli() < d.owed.Load():
-			d.meant, d.heard = forKitchen, "" // the result, and not an answer to what was said meanwhile
-		case d.heard == "":
-			return nothing, nil // the words can come later than the answer to them
+		case owed != nil && !late && len(d.held.Said) < firstWords && !d.held.Finished && d.held.Calls == nil:
+			return nothing, nil // is it the result, or an answer to what was said meanwhile?
+		case owed != nil && (late || d.held.Calls != nil || d.isResult(owed.result)):
+			d.meant, d.heard = forKitchen, ""
+		case late && wishOf(d.held.Calls) != "":
+			d.meant, d.heard = d.whoIsMeant(wishOf(d.held.Calls)), ""
+		case d.heard == "", late && !d.held.Finished:
+			return nothing, nil
 		default:
-			d.meant = d.whoIsMeant()
+			d.meant = d.whoIsMeant(d.heard)
 		}
 		m, d.held = d.held, gemini.Moment{}
 	}
@@ -104,7 +140,7 @@ func (d *doorman) Next() (gemini.Moment, error) {
 		return nothing, nil
 	}
 	if m.Finished {
-		d.owed.Store(0)
+		d.owed.Store(nil)
 	}
 	m.Heard, d.heard = d.heard, ""
 	d.remember("They: ", m.Heard)
@@ -122,14 +158,24 @@ func (d *doorman) remember(who, text string) {
 	d.context = lastOf(d.context+text, 2*mostHeard)
 }
 
-// whoIsMeant asks the judge. When nobody can tell, the model has decided it by answering.
-func (d *doorman) whoIsMeant() verdict {
+// wishOf returns what somebody has said, as the model repeats it in its calls.
+func wishOf(calls []gemini.Call) string {
+	for _, call := range calls {
+		if text, ok := call.Input["text"].(string); ok && text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// whoIsMeant asks the judge about what was said. When nobody can tell, the model has decided it by answering.
+func (d *doorman) whoIsMeant(heard string) verdict {
 	situation := someoneTalks + "\n" + d.situation
 	if d.context != "" {
 		situation += "\n\nThey have talked with it a moment ago:" + d.context
 	}
 	picks, err := d.judge.Choose(d.ctx, situation, map[string]gemini.Choice{"meant": {
-		Question: fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(d.heard), mostHeard)),
+		Question: fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)),
 		Options: map[string]string{
 			"assistant": "The assistant: a question or an order that it can fulfil, or a report about what they ate, bought or ran out of, which it writes down",
 			"other":     "The other person, somebody on the phone, or nobody: private talk, a request that needs hands, a radio",
@@ -140,10 +186,20 @@ func (d *doorman) whoIsMeant() verdict {
 		return forKitchen
 	}
 	slog.InfoContext(d.ctx, "somebody has talked near the microphone", "meant", picks["meant"].Option, "confidence", picks["meant"].Confidence)
-	if picks["meant"].Option == "other" {
+	if picks["meant"].Option == "other" && picks["meant"].Confidence >= surelyOther {
 		return private
 	}
 	return forKitchen
+}
+
+// isResult reports whether the model talks about a result of the app, and not about the talk of the people that came at the same time.
+func (d *doorman) isResult(result string) bool {
+	picks, err := d.judge.Choose(d.ctx, fmt.Sprintf("%s\nThe app has just told the assistant: %q\nAt the same time, somebody has said: %q", someoneTalks, lastOf(result, mostHeard), lastOf(d.heard, mostHeard)),
+		map[string]gemini.Choice{"about": {
+			Question: fmt.Sprintf("Now the assistant says: %q. What is that about?", d.held.Said),
+			Options:  map[string]string{"result": "What the app has told it", "talk": "What somebody has said"},
+		}})
+	return err != nil || picks["about"].Option != "talk"
 }
 
 // lastOf returns the end of a text.

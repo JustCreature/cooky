@@ -76,8 +76,10 @@ function hangUp() {
 function hear(sound: Int16Array<ArrayBuffer>) {
   if (held) return;
   ears.hear(sound);
-  if (conversation) conversation.hear(sound);
-  else if (ears.talking && !state.alone && Date.now() > restUntil) talk(false);
+  if (conversation) {
+    conversation.hear(sound);
+    if (ears.talking) conversation.goOn();
+  } else if (ears.talking && !state.alone && Date.now() > restUntil) talk(false);
 }
 
 async function open(tapped: boolean) {

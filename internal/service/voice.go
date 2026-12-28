@@ -191,6 +191,19 @@ func (s *Voice) situation(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
+	people, err := s.operator.macros.Profiles(ctx)
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, p := range people {
+		if p.HasName {
+			names = append(names, p.DisplayName)
+		}
+	}
+	if len(names) > 0 {
+		situation += "\nIn this household live " + strings.Join(names, " and ") + ". A name that sounds like one of these is probably meant to be it."
+	}
 	before, err := s.operator.chats.Last(ctx, kitchenChat, 1)
 	if err != nil {
 		return "", err
