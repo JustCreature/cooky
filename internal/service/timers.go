@@ -42,7 +42,8 @@ func (s *Timers) List(ctx context.Context) ([]domain.KitchenTimer, time.Time, er
 }
 
 // Start starts a countdown, or a stopwatch when it lasts no time. No two timers have the same name, so that people can say which one they mean.
-func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration) (domain.KitchenTimer, error) {
+// A countdown can wait until somebody starts it, and tell the household when some seconds are left.
+func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration, waits bool, warn int) (domain.KitchenTimer, error) {
 	now := s.now().UTC()
 	t := domain.KitchenTimer{StartedAt: now}
 	if lasts < 0 || lasts > domain.LongestTimer {
@@ -52,6 +53,20 @@ func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration) (d
 	if lasts > 0 {
 		ends := now.Add(lasts)
 		t.EndsAt, usual = &ends, "Timer"
+	}
+	var err error
+	if waits {
+		if lasts == 0 {
+			return t, fmt.Errorf("%w: a stopwatch cannot wait, so start it when you need it", domain.ErrInvalid)
+		}
+		if t, err = t.Run(false, now); err != nil {
+			return t, err
+		}
+	}
+	if warn != 0 {
+		if t, err = t.Warned(warn, now); err != nil {
+			return t, err
+		}
 	}
 	others, err := s.repo.List(ctx)
 	if err != nil {
@@ -66,7 +81,7 @@ func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration) (d
 	return t, s.changed(err)
 }
 
-// Change renames, extends or stops a timer and returns it as it is afterwards.
+// Change renames, extends, pauses or continues a timer and returns it as it is afterwards.
 func (s *Timers) Change(ctx context.Context, id int64, change domain.TimerChange) (domain.KitchenTimer, error) {
 	now := s.now()
 	others, err := s.repo.List(ctx)
@@ -82,8 +97,11 @@ func (s *Timers) Change(ctx context.Context, id int64, change domain.TimerChange
 		if change.AddSeconds != 0 {
 			t, err = t.Extended(time.Duration(change.AddSeconds)*time.Second, now)
 		}
-		if err == nil && change.Stop {
-			t, err = t.Stopped(now)
+		if err == nil && change.Running != nil {
+			t, err = t.Run(*change.Running, now)
+		}
+		if err == nil && change.Warn != nil {
+			t, err = t.Warned(*change.Warn, now)
 		}
 		return t, err
 	})

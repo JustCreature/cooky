@@ -36,8 +36,11 @@ func (k kitchen) expectTimers(t *testing.T, when, want string) {
 	var shown []string
 	for _, timer := range list.Timers {
 		mark := "↑"
-		if timer.EndsAt != nil {
+		if timer.CountsDown() {
 			mark = ""
+		}
+		if timer.Paused() {
+			mark = "⏸" + mark
 		}
 		shown = append(shown, fmt.Sprintf("%s %s%d", timer.Name, mark, timer.Seconds))
 	}
@@ -58,17 +61,17 @@ func TestTimersWithoutARecipe(t *testing.T) {
 	k.clock.Advance(150 * time.Second)
 	k.expectTimers(t, "after the end, they go on", "Eggs -30, Dough ↑150, Eggs 2 150, Timer -90, Stopwatch ↑150")
 	k.changeTimer(t, eggs.ID, map[string]any{"add_seconds": 60})
-	k.changeTimer(t, dough.ID, map[string]any{"stop": true, "name": "Bread"})
+	k.changeTimer(t, dough.ID, map[string]any{"running": false, "name": "Bread"})
 	k.clock.Advance(20 * time.Second)
-	k.expectTimers(t, "more time counts from now", "Eggs 40, Bread ↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
+	k.expectTimers(t, "more time counts from now", "Eggs 40, Bread ⏸↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
 	k.changeTimer(t, eggs.ID, map[string]any{"add_seconds": -3600})
-	k.expectTimers(t, "less time ends it", "Eggs 0, Bread ↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
+	k.expectTimers(t, "less time ends it", "Eggs 0, Bread ⏸↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
 
 	path := fmt.Sprintf("/api/timers/%d", eggs.ID)
 	if code, _ := k.send(t, http.MethodDelete, path, nil); code != http.StatusNoContent {
 		t.Errorf("remove = %d", code)
 	}
-	k.expectTimers(t, "removed", "Bread ↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
+	k.expectTimers(t, "removed", "Bread ⏸↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
 	for name, c := range map[string]struct {
 		method, path string
 		body         map[string]any
@@ -210,6 +213,8 @@ func TestVoiceTakesTheStepThatWasSaid(t *testing.T) {
 	k.hears("How long do the noodles need", "left", "noodles", 0, 0)
 	k.hears("Start the noodles", "start", "noodles", 0, 0)
 	k.hears("Stop the broth", "stop", "broth", 0, 0)
+	k.hears("Pause the broth", "pause", "broth", 0, 0)
+	k.hears("Tell me when the broth has five minutes left", "warn", "broth", 5, 0)
 	k.conversation(t, "en", []voiceLine{
 		{"next step", "Step 2: Simmer broth. Add stock and miso.", 0},
 		{"start", "Started: Simmer broth, 12 minutes left.", 0},
@@ -218,6 +223,8 @@ func TestVoiceTakesTheStepThatWasSaid(t *testing.T) {
 		{"Start the noodles", "Started: Cook noodles, 3 minutes left.", 0},
 		{"Stop the broth", "Paused: Simmer broth, 11 minutes left.", time.Minute},
 		{"Stop the broth", "Paused: Simmer broth, 11 minutes left.", time.Minute}, // and the noodles go on
+		{"Pause the broth", "Paused: Simmer broth, 11 minutes left.", 0},
+		{"Tell me when the broth has five minutes left", "I will tell you when Simmer broth has 5 minutes left.", 0},
 		{"how long is left", "Cook noodles: 1 minute left.", 0},
 	})
 }
@@ -237,4 +244,106 @@ func TestTheAssistantUsesTimers(t *testing.T) {
 	if asked := k.seen(); !strings.Contains(asked, `"name":"Eggs"`) {
 		t.Error("the assistant does not know which timers there are")
 	}
+}
+
+func TestPausedAndPreparedTimers(t *testing.T) {
+	k := start(t)
+	eggs, dough := k.startTimer(t, "Eggs", 300), k.startTimer(t, "Dough", 0)
+	tea := call[domain.KitchenTimer](t, k, http.MethodPost, "/api/timers", map[string]any{"name": "Tea", "seconds": 180, "waits": true})
+	k.clock.Advance(time.Minute)
+	for _, id := range []int64{eggs.ID, dough.ID, tea.ID} {
+		k.changeTimer(t, id, map[string]any{"running": false}) // also what does not run
+	}
+	k.clock.Advance(10 * time.Minute)
+	k.expectTimers(t, "paused", "Eggs ⏸240, Dough ⏸↑60, Tea ⏸180")
+	k.changeTimer(t, eggs.ID, map[string]any{"add_seconds": 30})
+	k.changeTimer(t, tea.ID, map[string]any{"add_seconds": -600})
+	k.expectTimers(t, "changed", "Eggs ⏸270, Dough ⏸↑60, Tea ⏸1")
+	for _, id := range []int64{eggs.ID, dough.ID} {
+		k.changeTimer(t, id, map[string]any{"running": true})
+	}
+	k.clock.Advance(20 * time.Second)
+	k.expectTimers(t, "they go on", "Eggs 250, Dough ↑80, Tea ⏸1")
+
+	k.clock.Advance(5 * time.Minute)
+	path := fmt.Sprintf("/api/timers/%d", eggs.ID)
+	for what, change := range map[string]map[string]any{"pause what is over": {"running": false}, "a warning after the end": {"warn_seconds": 60}} {
+		if code, answer := k.send(t, http.MethodPatch, path, change); code != 422 {
+			t.Errorf("%s = %d %s, want 422", what, code, answer)
+		}
+	}
+	for what, body := range map[string]map[string]any{
+		"a stopwatch that waits": {"waits": true}, "a stopwatch with a warning": {"warn_seconds": 5}, "a warning before the start": {"seconds": 60, "warn_seconds": 60},
+	} {
+		if code, answer := k.send(t, http.MethodPost, "/api/timers", body); code != 422 {
+			t.Errorf("%s = %d %s, want 422", what, code, answer)
+		}
+	}
+}
+
+// "Tell me when one minute is left", for timers of both kinds.
+func TestAWarningBeforeATimerIsOver(t *testing.T) {
+	k := start(t)
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.hears("Tell me when the broth has two minutes left", "warn", "broth", 2, 0)
+	k.hears("Tell me when one minute is left", "warn", "", 1, 0)
+	k.hears("Tell me when the tea has an hour left", "warn", "Tea", 60, 0)
+	k.hears("Tell me before the end", "warn", "Tea", 0, 0)
+	k.conversation(t, "en", []voiceLine{
+		{"next step", "Step 2: Simmer broth. Add stock and miso.", 0},
+		{"start", "Started: Simmer broth, 12 minutes left.", 0},
+		{"Tell me when the broth has two minutes left", "I will tell you when Simmer broth has 2 minutes left.", 0},
+	})
+	tea := call[domain.KitchenTimer](t, k, http.MethodPost, "/api/timers", map[string]any{"name": "Tea", "seconds": 180})
+	k.conversation(t, "en", []voiceLine{
+		{"Tell me when one minute is left", "Which one: Tea, Simmer broth?", 0},
+		{"Tell me when the tea has an hour left", "Tea has less time than that: 3 minutes left.", 0},
+		{"Tell me before the end", "How much time should be left then?", 0},
+	})
+	k.changeTimer(t, tea.ID, map[string]any{"warn_seconds": 60})
+	k.runJobs(t)
+	const teaSoon, brothSoon = "to 101: ⏳ Tea: 1 minute left", "to 101: ⏳ Simmer broth: 2 minutes left"
+	k.clock.Advance(2 * time.Minute)
+	k.waitForMessage(t, teaSoon)
+	k.changeTimer(t, tea.ID, map[string]any{"add_seconds": 60}) // then there is something to say again
+	k.clock.Advance(time.Minute)
+	eventually(t, "second warning", func() bool { return strings.Count(k.remote.telegram.messages(), teaSoon) == 2 })
+	k.clock.Advance(time.Minute)
+	k.waitForMessage(t, "to 101: ⏰ Tea: time is up!")
+	k.clock.Advance(6 * time.Minute)
+	k.waitForMessage(t, brothSoon)
+	time.Sleep(1200 * time.Millisecond) // one check of the timers
+	if sent := k.remote.telegram.messages(); strings.Count(sent, teaSoon) != 2 || strings.Count(sent, brothSoon) != 1 || strings.Contains(sent, "is done!") {
+		t.Errorf("sent %s", sent)
+	}
+}
+
+func TestVoicePausesAndPreparesTimers(t *testing.T) {
+	k := start(t)
+	k.hears("Eight minutes for the eggs", "timer", "Eggs", 8, 0)
+	k.hears("Prepare three minutes for the tea", "prepare", "Tea", 3, 0)
+	k.hears("Pause the eggs", "pause", "Eggs", 0, 0)
+	k.hears("Go on with the eggs", "start", "Eggs", 0, 0)
+	k.conversation(t, "en", []voiceLine{
+		{"Eight minutes for the eggs", "Started: Eggs, 8 minutes left.", 0},
+		{"pause", "Paused: Eggs, 6 minutes left.", 2 * time.Minute},
+		{"Pause the eggs", "Eggs is paused, 6 minutes left.", time.Minute},
+		{"continue", "Started: Eggs, 6 minutes left.", 0},
+		{"Go on with the eggs", "Eggs is already running, 5 minutes left.", time.Minute},
+		{"Prepare three minutes for the tea", "Prepared: Tea, 3 minutes left. Say start when you need it.", 0},
+		{"pause", "Paused: Eggs, 4 minutes left.", time.Minute}, // the tea does not run
+		{"start", "Which one: Eggs, Tea?", 0},
+		{"Go on with the eggs", "Started: Eggs, 4 minutes left.", 0},
+		{"start", "Started: Tea, 3 minutes left.", 0},
+		{"stop", "Which one: Eggs, Tea?", 0},
+		{"pause", "Nothing is cooking right now.", 10 * time.Minute}, // both are over
+		{"stop", "Eggs is done. Tea is done.", 0},
+	})
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.conversation(t, "en", []voiceLine{
+		{"Prepare three minutes for the tea", "Prepared: Tea, 3 minutes left. Say start when you need it.", 0},
+		{"next step", "Step 2: Simmer broth. Add stock and miso.", 0}, // the first one has no timer
+		{"start the timer", "Which one: Tea, Simmer broth?", 0},
+		{"pause", "No timer is running.", 0},
+	})
 }

@@ -17,15 +17,15 @@ export const useTimers = () => useContext(TimersContext);
 /** How much higher everything floats that sits above the bottom bar, because the bubble with the timers is there. */
 export const useBubbleSpace = () => (useTimers().length > 0 ? 68 : 0);
 
-/** Without seconds, it is a stopwatch. */
-export const startTimer = (name: string, seconds?: number) =>
-  change("timers", api.POST("/api/timers", { body: { name: name.trim() || undefined, seconds } }));
+/** Without seconds, it is a stopwatch. A countdown can wait until somebody starts it. */
+export const startTimer = (name: string, seconds?: number, waits?: boolean, warn_seconds?: number) =>
+  change("timers", api.POST("/api/timers", { body: { name: name.trim() || undefined, seconds, waits, warn_seconds } }));
 
 const params = (id: number) => ({ path: { id } });
 
 export const extendTimer = (id: number, seconds: number) =>
   change("timers", api.PATCH("/api/timers/{id}", { params: params(id), body: { add_seconds: seconds } }));
 
-export const stopTimer = (id: number) => change("timers", api.PATCH("/api/timers/{id}", { params: params(id), body: { stop: true } }));
+export const runTimer = (id: number, running: boolean) => change("timers", api.PATCH("/api/timers/{id}", { params: params(id), body: { running } }));
 
 export const removeTimer = (id: number) => change("timers", api.DELETE("/api/timers/{id}", { params: params(id) }));

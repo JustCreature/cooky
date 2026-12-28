@@ -1191,7 +1191,7 @@ export interface paths {
         /** Countdowns and stopwatches that do not belong to the recipe on the stove */
         get: operations["list-timers"];
         put?: never;
-        /** Start a countdown, also as a reminder in some minutes, or a stopwatch that counts up until somebody stops it */
+        /** Start or prepare a countdown, also as a reminder in some minutes, or start a stopwatch that counts up until somebody stops it */
         post: operations["start-timer"];
         delete?: never;
         options?: never;
@@ -1213,7 +1213,7 @@ export interface paths {
         delete: operations["remove-timer"];
         options?: never;
         head?: never;
-        /** Rename a timer, extend a countdown, or stop a stopwatch */
+        /** Pause or start a timer, rename it, extend a countdown, or tell the household when some of its time is left */
         patch: operations["change-timer"];
         trace?: never;
     };
@@ -1709,11 +1709,16 @@ export interface components {
         KitchenTimer: {
             /**
              * Format: date-time
-             * @description Only of a countdown, which counts the overtime after that. A timer without it is a stopwatch
+             * @description Only of a countdown that runs, which counts the overtime after that
              */
             ends_at?: string;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Of a countdown that does not run, because it was paused or not started yet: what is left. A timer without this and without ends_at is a stopwatch
+             */
+            left_seconds?: number;
             name: string;
             /**
              * Format: int64
@@ -1724,9 +1729,14 @@ export interface components {
             started_at: string;
             /**
              * Format: date-time
-             * @description Of a stopwatch that was stopped, so it shows the time until then
+             * @description Of a stopwatch that was paused, so it shows the time until then
              */
             stopped_at?: string;
+            /**
+             * Format: int64
+             * @description The household hears about a countdown when this much is left, and again when it is over
+             */
+            warn_seconds?: number;
         };
         LockInputBody: {
             locked: boolean;
@@ -2284,6 +2294,13 @@ export interface components {
              * @description How long a countdown runs. Without it, the timer is a stopwatch
              */
             seconds?: number;
+            /** @description Only prepare the countdown. It starts when somebody says so */
+            waits?: boolean;
+            /**
+             * Format: int64
+             * @description Tell the household when this much is left, and again when it is over
+             */
+            warn_seconds?: number;
         };
         Step: {
             /**
@@ -2370,6 +2387,11 @@ export interface components {
             status: "idle" | "running" | "paused" | "done";
             /** Format: int64 */
             step_num: number;
+            /**
+             * Format: int64
+             * @description The household hears about it when this much is left, and again when it is over
+             */
+            warn_sec?: number;
         };
         TimerChange: {
             /**
@@ -2378,8 +2400,13 @@ export interface components {
              */
             add_seconds?: number;
             name?: string;
-            /** @description Of a stopwatch: ends it, and keeps the time on the screen until somebody removes it */
-            stop?: boolean;
+            /** @description false pauses a timer, which keeps its time, and true starts it or lets it go on. To get rid of a timer, remove it instead */
+            running?: boolean;
+            /**
+             * Format: int64
+             * @description Of a countdown: tell the household when this much is left. 0 for not any more
+             */
+            warn_seconds?: number;
         };
         TimerInputBody: {
             /** @enum {string} */

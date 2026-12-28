@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { showError, showToast } from "../ui/toast";
 import { type Conversation, converse, type Dialogue, follow, silence, type VoiceEvent } from "./conversation";
 import { Ears } from "./ears";
-import { onMicrophoneHeld, openMicrophone, soundContext } from "./microphone";
+import { holdMicrophone, onMicrophoneHeld, openMicrophone, soundContext, speak } from "./microphone";
 import { Downsampler } from "./pcm";
 
 const onKey = "assistant-on";
@@ -149,6 +149,12 @@ onMicrophoneHeld((now) => {
   if (now && conversation) hangUp();
   if (!now) ears = new Ears();
 });
+
+/** Lets the assistant say something by itself, when it is on and nobody is talking with it. It does not hear itself meanwhile. */
+export function tell(text: string, language: string) {
+  if (!state.on || conversation || held) return;
+  void speak(text, language).finally(holdMicrophone());
+}
 
 /** Turns the assistant on again after the page was loaded, when it was on before. */
 export function restoreAssistant(): () => void {

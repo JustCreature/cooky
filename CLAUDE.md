@@ -69,6 +69,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Timers belong to the server (`ends_at` in UTC). The frontend only displays `ends_at - now`.
 - The steps of a recipe have timers in `session_timers`, everything else in `timers` (`service.Timers`): countdowns, and stopwatches without `ends_at`.
   A countdown that is over stays until somebody dismisses it. By voice, `Voice.ownTimer` decides which of both kinds is meant, and asks when it is not clear.
+- "Pause" keeps a timer and "stop" removes it. A countdown that does not run has `left_seconds` instead of `ends_at`; without both, a timer is a stopwatch
+  (`KitchenTimer.CountsDown`). A model sometimes sends the same call twice at once, and `Voice.answer` does it only once.
 - Beeps of the app are shorter than 0.17 s, with pauses: a longer sound is a voice for `Ears`, and the assistant would connect with Gemini.
 
 ## Git on this laptop

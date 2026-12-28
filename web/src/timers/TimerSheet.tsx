@@ -9,8 +9,8 @@ import { readAmount } from "../ui/numbers";
 import { Pills } from "../ui/Pills";
 import { Sheet } from "../ui/Sheet";
 import { useBusy } from "../ui/useBusy";
-import { counted, isOver, type KitchenTimer, tintOf } from "./timers";
-import { extendTimer, removeTimer, startTimer, stopTimer, useTimers } from "./TimersContext";
+import { counted, countsDown, isOver, isPaused, type KitchenTimer, tintOf } from "./timers";
+import { extendTimer, removeTimer, runTimer, startTimer, useTimers } from "./TimersContext";
 
 const types = [
   { value: "countdown", label: "Countdown" },
@@ -34,17 +34,21 @@ function NewTimer() {
   const [name, setName] = useState("");
   const [minutes, setMinutes] = useState("");
   const [seconds, setSeconds] = useState("");
+  const [warn, setWarn] = useState("");
   const [busy, run] = useBusy();
-  const start = async () => {
+  const start = async (waits = false) => {
     let length: number | undefined;
+    let warning: number | undefined;
     if (type === "countdown") {
       length = Math.round((readAmount(minutes, "Minutes") ?? 0) * 60 + (readAmount(seconds, "Seconds") ?? 0));
       if (length === 0) throw new Error("How long should the timer run?");
+      warning = Math.round((readAmount(warn, "Warn at minute") ?? 0) * 60) || undefined;
     }
-    await startTimer(name, length);
+    await startTimer(name, length, waits, warning);
     setName("");
     setMinutes("");
     setSeconds("");
+    setWarn("");
   };
   const pick = (value: string) => {
     setMinutes(value);
@@ -59,14 +63,16 @@ function NewTimer() {
           <View style={styles.row}>
             <NumberField label="Minutes" value={minutes} onChange={setMinutes} />
             <NumberField label="Seconds" value={seconds} onChange={setSeconds} />
+            <NumberField label="Warn at minute" value={warn} onChange={setWarn} />
           </View>
         </>
       ) : (
         <Note>It counts up until you stop it.</Note>
       )}
       <View style={styles.row}>
-        <Field aria-label="Name" placeholder="Name, such as Eggs" maxLength={24} value={name} onChangeText={setName} onSubmitEditing={() => run(start)} />
-        <Button label="Start" name="Start timer" kind="primary" disabled={busy} onPress={() => run(start)} />
+        <Field aria-label="Name" placeholder="Name, such as Eggs" maxLength={24} value={name} onChangeText={setName} onSubmitEditing={() => run(() => start())} />
+        {type === "countdown" && <Button label="Prepare" name="Prepare timer" disabled={busy} onPress={() => run(() => start(true))} />}
+        <Button label="Start" name="Start timer" kind="primary" disabled={busy} onPress={() => run(() => start())} />
       </View>
     </>
   );
@@ -85,7 +91,8 @@ function Running({ timers }: { timers: KitchenTimer[] }) {
 
 function Row({ timer, now }: { timer: KitchenTimer; now: number }) {
   const [busy, run] = useBusy();
-  const { id, name, ends_at, stopped_at } = timer;
+  const { id, name } = timer;
+  const paused = isPaused(timer);
   const over = isOver(timer, now);
   const button = (label: string, title: string, work: () => Promise<unknown>) => (
     <Button label={label} name={`${title} ${name}`} disabled={busy} onPress={() => run(work)} />
@@ -96,11 +103,10 @@ function Row({ timer, now }: { timer: KitchenTimer; now: number }) {
       <Text numberOfLines={1} style={styles.name}>{name}</Text>
       <Text style={[styles.time, over && styles.over]}>{formatSeconds(counted(timer, now))}</Text>
       <View style={styles.buttons}>
-        {ends_at !== undefined && !over && button("−1m", "Shorten", () => extendTimer(id, -60))}
-        {ends_at !== undefined && button("+1m", "Extend", () => extendTimer(id, 60))}
-        {ends_at === undefined && stopped_at === undefined
-          ? button("Stop", "Stop", () => stopTimer(id))
-          : button(over ? "Done" : "Remove", over ? "Dismiss" : "Remove", () => removeTimer(id))}
+        {countsDown(timer) && !over && button("−1m", "Shorten", () => extendTimer(id, -60))}
+        {countsDown(timer) && button("+1m", "Extend", () => extendTimer(id, 60))}
+        {!over && button(paused ? "Start" : "Pause", paused ? "Start" : "Pause", () => runTimer(id, paused))}
+        {button(over ? "Done" : "✕", over ? "Dismiss" : "Remove", () => removeTimer(id))}
       </View>
     </View>
   );

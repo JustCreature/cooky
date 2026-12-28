@@ -19,11 +19,14 @@ import (
 const (
 	voiceStart    = "start"
 	voiceStop     = "stop"
+	voicePause    = "pause"
 	voiceNext     = "next"
 	voiceRepeat   = "repeat"
 	voiceLeft     = "left"
 	voiceAdjust   = "adjust"
 	voiceTimer    = "timer"
+	voicePrepare  = "prepare"
+	voiceWarn     = "warn"
 	voiceWatch    = "stopwatch"
 	voiceShopping = "shopping"
 	voiceTask     = "task"
@@ -33,13 +36,15 @@ const (
 )
 
 const (
-	voiceKinds = `- "next": the current step of the recipe is finished. "repeat": read it again. "start": start or resume its timer.
+	voiceKinds = `- "next": the current step of the recipe is finished. "repeat": read it again. "start": start its timer, or any timer that was paused or prepared.
 - "timer": start a new timer that does not belong to a step, also a reminder in some minutes, such as "10 minutes for the eggs". "minutes" and
   "seconds" say how long, or are 0 when they do not say it. "stopwatch": start to count up until somebody stops it, such as "time the dough".
-  For both, "timer" is a short name for it in the language that you answer in, such as "Eggs", or empty.
-- "stop": stop or pause a timer, or silence its alarm. "left": how much time is left, or how much a stopwatch has counted. "adjust": change a timer;
-  "minutes" and "seconds" say by how much, negative for less time. For these three, "timer" is the name of the one they mean, as it is written
-  below, or empty when they name none.
+  "prepare": like "timer", but it waits until they start it. For these three, "timer" is a short name in the language that you answer in, such as "Eggs". It
+  comes from the words that they have just said about this new timer. When they say none, it is empty: never give it the name of an earlier timer.
+- "pause": pause a timer that they want to continue later. "stop": they do not need a timer any more: stop, remove or cancel it, or silence its alarm.
+  "left": how much time is left, or how much a stopwatch has counted. "adjust": change a timer; "minutes" and "seconds" say by how much, negative for
+  less time. "warn": tell them before a timer is over, such as "tell me when one minute is left"; "minutes" and "seconds" say how much is left then.
+  For these five and "start", "timer" is the name of the one they mean, as it is written below, or empty when they name none.
 - "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping, and no feedback about this app; "text" is the task.
 - "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
   "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, feedback for the people who build this app ("make a note that the timer was wrong"), or a yes or no to your last question.
@@ -52,19 +57,20 @@ const (
 "minutes" and "seconds" are 0, and "text" and "timer" are empty, when they do not apply.`
 )
 
-// voicePause is how long a yes still belongs to the last question.
-const voicePause = 3 * time.Minute
+// sameTalk is how long a yes still belongs to the last question.
+const sameTalk = 3 * time.Minute
 
 // phrases work without Gemini, because a timer has to stop at once and also without internet.
 var phrases = map[language]map[string]string{
 	english: {
-		"stop": voiceStop, "stop timer": voiceStop, "stop the timer": voiceStop, "pause": voiceStop, "pause timer": voiceStop, "pause the timer": voiceStop,
+		"stop": voiceStop, "stop timer": voiceStop, "stop the timer": voiceStop, "pause": voicePause, "pause timer": voicePause, "pause the timer": voicePause,
 		"start": voiceStart, "start timer": voiceStart, "start the timer": voiceStart, "resume": voiceStart, "continue": voiceStart, "go on": voiceStart,
 		"next": voiceNext, "next step": voiceNext, "done": voiceNext, "step done": voiceNext,
 		"repeat": voiceRepeat, "repeat that": voiceRepeat, "repeat the step": voiceRepeat, "read the step": voiceRepeat,
 		"how long": voiceLeft, "how much time is left": voiceLeft, "how long is left": voiceLeft, "time left": voiceLeft,
 	},
 	german: {
+		"timer pausieren": voicePause, "pausiere den timer": voicePause,
 		"stopp": voiceStop, "timer stoppen": voiceStop, "stopp den timer": voiceStop, "timer starten": voiceStart, "starte den timer": voiceStart,
 		"weiter": voiceNext, "nächster schritt": voiceNext, "fertig": voiceNext,
 		"wiederholen": voiceRepeat, "noch mal": voiceRepeat, "nochmal": voiceRepeat, "wie lange noch": voiceLeft,
@@ -151,7 +157,7 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		reply.Text, err = s.shopping(ctx, wish.Heard, l)
 	case voiceTask:
 		reply.Text, err = s.remember(ctx, wish.Text, l)
-	case voiceTimer, voiceWatch:
+	case voiceTimer, voiceWatch, voicePrepare:
 		reply.Text, err = s.startTimer(ctx, wish, l)
 	default:
 		var steps []domain.Timer
@@ -224,8 +230,11 @@ func (s *Voice) situation(ctx context.Context) (string, error) {
 	}
 	for _, t := range timers {
 		kind, so := "Timer", ""
-		if t.EndsAt == nil {
+		if !t.CountsDown() {
 			kind, so = "Stopwatch", " so far"
+		}
+		if t.Paused() {
+			so += ", but it does not run now"
 		}
 		situation += fmt.Sprintf("\n%s %q, not of the recipe: %s%s", kind, t.Name, english.counted(t, now), so)
 	}
@@ -246,7 +255,7 @@ func (s *Voice) situation(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(before) > 0 && s.operator.now().Sub(before[0].At) < voicePause {
+	if len(before) > 0 && s.operator.now().Sub(before[0].At) < sameTalk {
 		situation += "\nThe last thing you said, a moment ago: " + before[0].Text
 	}
 	return situation, nil
@@ -326,7 +335,7 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 	}
 	schema := object(map[string]any{
 		"heard": text(), "text": text(), "timer": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
-		"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voiceWatch, voiceShopping, voiceTask, voiceApp, voiceAnswer, voiceNothing),
+		"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceShopping, voiceTask, voiceApp, voiceAnswer, voiceNothing),
 	}, "heard", "kind", "text", "timer", "minutes", "seconds")
 	answers, err := s.assistant.settings.answerRule(ctx)
 	if err != nil {
@@ -383,19 +392,23 @@ func (s *Voice) control(ctx context.Context, timers []domain.Timer, now time.Tim
 	}
 	running, paused := soonest(timers, domain.TimerRunning, now), soonest(timers, domain.TimerPaused, now)
 	if meant := meantStep(timers, wish.Timer, now); meant != nil && wish.Kind != voiceNext && wish.Kind != voiceRepeat {
+		stops := wish.Kind == voiceStop || wish.Kind == voicePause
 		switch current, running, paused = meant, nil, nil; meant.Status {
 		case domain.TimerRunning:
 			running = meant
 		case domain.TimerPaused:
-			if paused = meant; wish.Kind == voiceStop {
+			if paused = meant; stops {
 				return l.say("Paused: %s, %s.", meant.Label, l.timeLeft(meant.Remaining(now))), nil, nil
 			}
 		case domain.TimerDone:
 			return l.say("%s is done.", meant.Label), nil, nil
 		case domain.TimerIdle:
-			if wish.Kind == voiceStop {
+			if stops {
 				return l.say("%s has not started yet.", meant.Label), nil, nil
 			}
+		}
+		if wish.Kind == voiceWarn { // also about one that does not run yet
+			running = meant
 		}
 	}
 	timer := cmp.Or(running, paused, current)
@@ -406,7 +419,7 @@ func (s *Voice) control(ctx context.Context, timers []domain.Timer, now time.Tim
 		return "", current, nil
 	case voiceStart: // something else can be running already
 		timer = cmp.Or(paused, current)
-	case voiceStop:
+	case voiceStop, voicePause, voiceWarn:
 		if running == nil {
 			return l.say("No timer is running."), nil, nil
 		}
@@ -428,6 +441,17 @@ func (s *Voice) control(ctx context.Context, timers []domain.Timer, now time.Tim
 			return l.say("%s is done.", timer.Label), nil, err
 		}
 		action, sentence = domain.ActionPause, "Paused: %s, %s."
+	case voicePause:
+		if left <= 0 {
+			return l.say("%s: %s.", timer.Label, l.timeLeft(left)), nil, nil
+		}
+		action, sentence = domain.ActionPause, "Paused: %s, %s."
+	case voiceWarn:
+		if reply := l.noWarning(timer.Label, wish.length(), left); reply != "" {
+			return reply, nil, nil
+		}
+		_, err := s.cooking.ControlTimer(ctx, timer.ID, domain.ActionWarn, int(wish.length()/time.Second))
+		return l.say("I will tell you when %s has %s.", timer.Label, l.timeLeft(int(wish.length()/time.Second))), nil, err
 	case voiceAdjust:
 		by := wish.length()
 		if by == 0 || by.Abs() > 10*time.Hour {

@@ -178,6 +178,9 @@ The stopwatch in the top bar opens the timers that do not belong to a recipe. As
 - **A countdown** runs for the time you choose. When it is over, the kitchen screen beeps and Telegram writes to both of you. The timer turns red and
   counts the overtime until somebody taps on it. The timers of a recipe beep as well.
 - **A stopwatch** counts up until you stop it.
+- **Pause** keeps a timer for later, and **✕** or "remove the eggs" deletes it. **Prepare** makes a countdown that waits until you start it. Each of
+  them also works by voice: "pause the eggs", "go on", "prepare three minutes for the tea".
+- **"Tell me when one minute is left"** works for every timer, also those of a recipe: then the screen beeps twice, Telegram writes, and the assistant says it when it is on.
 
 They are in one line above the bottom bar, on all tabs. They run on the server, so you can close the window, reload the page or use another device.
 By voice and in Telegram: "10 minutes for the eggs", "two more minutes for the eggs", "how long do the potatoes need?", "stop the dough", or
@@ -185,7 +188,7 @@ By voice and in Telegram: "10 minutes for the eggs", "two more minutes for the e
 
 ## Voice assistant
 
-*Assistant* in the top bar turns it on, and another tap turns it off. While it is on, it listens on all tabs, and the app works as usual. What it says
+*Jay* in the top bar turns it on, and another tap turns it off. While it is on, it listens on all tabs, and the app works as usual. What it says
 also appears in a small window above the bottom bar.
 
 Talk in any language: "next step", "stop the timer", "two more minutes", "we need milk", "I had two eggs", "what is on today?", or a question
