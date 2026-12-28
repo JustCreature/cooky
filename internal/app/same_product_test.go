@@ -215,3 +215,16 @@ func TestAScannedNameIsLearnedWhenItIsSaved(t *testing.T) {
 		t.Errorf("%d pictures, want 1", len(files))
 	}
 }
+
+// Another model decides then. A product that is there twice is easier to notice than smoked tofu that became plain tofu.
+func TestMatchingWithoutTheDecisionModel(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set(oatLabel, map[string]int{"decide": 503})
+	milk := k.addProduct(t, product("Milk", "out"))
+	for sure, want := range map[string]int64{"certain": milk.ID, "likely": 0, "guess": 0} {
+		k.remote.gemini.when("The purchase: ", fmt.Sprintf(`{"purchase0":{"option":"product0","sure":%q}}`, sure))
+		if got := scan(t, k, "").ProductID; got != want {
+			t.Errorf("%s: product %d, want %d", sure, got, want)
+		}
+	}
+}

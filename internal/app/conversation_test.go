@@ -232,6 +232,21 @@ func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 	}
 }
 
+// Another model decides then. Only when it is certain, the assistant ignores what somebody has said.
+func TestPrivateTalkWithoutTheDecisionModel(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", map[string]int{"decide": 503})
+	k.remote.gemini.when("your mother", `{"meant":{"option":"other","sure":"certain"}}`)
+	k.remote.gemini.when("on today", `{"meant":{"option":"other","sure":"likely"}}`)
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished, heard("What is on today?"), said("Nothing."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	if got, want := happenings(t, conn), "ready\nheard What is on today?\nsaid Nothing.\nsound 3\nfinished\nend"; got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
+	}
+}
+
 // People talked about something else while the app was working, and then nobody heard the result.
 func TestAResultIsSpokenAfterPrivateTalk(t *testing.T) {
 	k := start(t)

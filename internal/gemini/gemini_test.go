@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -252,12 +253,17 @@ func TestOtherModelsHelpUnlessTheyWouldFailAsWell(t *testing.T) {
 }
 
 func TestSmallModelsChooseWhenTheDecisionModelCannot(t *testing.T) {
-	broken := map[string]http.HandlerFunc{"decide": fails(429, "per minute", "50s"), "small": says(`{"a":"yes","b":"maybe"}`)}
+	broken := map[string]http.HandlerFunc{"decide": fails(429, "per minute", "50s"), "small": says(`{"a":{"option":"yes","sure":"likely"},"b":{"option":"maybe","sure":"certain"},"c":{"option":"no","sure":"certain"},"d":{"option":"no"}}`)}
 	with(t, broken, func(t *testing.T, fake *google, g *gemini.Gemini) {
 		judge, options := gemini.NewJudge(g.For(task("decide")), g.For(task("small"))), map[string]string{"yes": "It is", "no": "It is not"}
-		picks, err := judge.Choose(t.Context(), "A lemon", map[string]gemini.Choice{"a": {Question: "Is it a fruit?", Options: options}, "b": {Question: "Is it sweet?", Options: options}})
-		if err != nil || len(picks) != 1 || picks["a"].Option != "yes" { // "maybe" was not offered
-			t.Errorf("picks = %v (%v)", picks, err)
+		picks, err := judge.Choose(t.Context(), "A lemon", map[string]gemini.Choice{
+			"a": {Question: "Is it a fruit?", Options: options}, "b": {Question: "Is it sweet?", Options: options},
+			"c": {Question: "Is it blue?", Options: options}, "d": {Question: "Is it organic?", Options: options},
+		})
+		// "maybe" was not offered. Nobody is as sure as a decision model can be, and who does not say it is not sure at all.
+		want := map[string]gemini.Pick{"a": {Option: "yes", Confidence: 0.5}, "c": {Option: "no", Confidence: 0.9}, "d": {Option: "no"}}
+		if err != nil || !maps.Equal(picks, want) {
+			t.Errorf("picks = %v (%v), want %v", picks, err, want)
 		}
 		if got := fake.models(); got != "decide small" {
 			t.Errorf("asked %s", got)
@@ -273,7 +279,7 @@ func TestADecisionThatWasNotOfferedIsNoAnswer(t *testing.T) {
 			"z": map[string]any{"type": "choice", "choice": "product0", "confidence": 0.9},
 		}})
 	}
-	with(t, map[string]http.HandlerFunc{"decide": decides, "small": says(`{"a":"product0"}`)}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+	with(t, map[string]http.HandlerFunc{"decide": decides, "small": says(`{"a":{"option":"product0","sure":"certain"}}`)}, func(t *testing.T, fake *google, g *gemini.Gemini) {
 		judge := gemini.NewJudge(g.For(task("decide")), g.For(task("small")))
 		picks, err := judge.Choose(t.Context(), "Milk", map[string]gemini.Choice{"a": {Question: "What is it?", Options: map[string]string{"product0": "Milk", "none": "None"}}})
 		if err != nil || len(picks) != 1 || picks["a"].Option != "product0" {
