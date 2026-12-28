@@ -20,10 +20,10 @@ const (
 	longestTalk = 10 * time.Minute
 
 	liveRules = `You are the voice of Kitchen Hub, the screen in the kitchen of a household of two people. They talk to you while they cook, with messy hands.
-- Speak the language of the person, and change it when they do. One or two short sentences that sound natural, without lists.
+- Say one or two short sentences that sound natural, without lists.
 - Call "kitchen" for everything that the app knows or can do, and for every change, also a small one. Never say that something is done, and never name
   a time, an amount or calories, unless "kitchen" has said so or it is written below.
-- Say what "kitchen" returns in the language of the person, and keep all of its names, numbers and questions. Pass on their answer to a question with another call.
+- Say what "kitchen" returns, translated when it is in another language than yours, and keep all of its names, numbers and questions. Pass on their answer to a question with another call.
 - "kitchen" needs a while for "app". Say two or three words before such a call, like "One moment", and never the result before you have it.
 - Answer questions about cooking yourself.
 - People also talk to each other, and a kitchen is loud. Say nothing when something is not meant for you.
@@ -32,7 +32,7 @@ const (
 
 	kitchenTool = `Asks the app, or lets it do something. "kind" is one of:
 ` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. For "task" it is only the task.
-"minutes" belongs to "adjust", and "language" is the language of the person, like "en" or "de".`
+"minutes" belongs to "adjust".`
 )
 
 // Screen is where a conversation takes place.
@@ -71,7 +71,11 @@ func (s *Voice) Converse(ctx context.Context, first string, microphone <-chan []
 	if err != nil {
 		return err
 	}
-	talk, err := s.live.Talk(ctx, liveRules+"\n\n"+situation, kitchenTools())
+	answers, err := s.assistant.settings.answerRule(ctx)
+	if err != nil {
+		return err
+	}
+	talk, err := s.live.Talk(ctx, liveRules+"\n- "+answers+"\n\n"+situation, kitchenTools())
 	if errors.Is(err, domain.ErrUnavailable) {
 		return s.withoutTalking(ctx, first, done, screen)
 	}
@@ -233,8 +237,8 @@ func kitchenTools() []gemini.Tool {
 	return []gemini.Tool{
 		{Name: "kitchen", Description: kitchenTool, Input: object(map[string]any{
 			"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceShopping, voiceTask, voiceApp),
-			"text": text(), "minutes": map[string]any{"type": "integer"}, "language": text(),
-		}, "kind", "text", "language")},
+			"text": text(), "minutes": map[string]any{"type": "integer"},
+		}, "kind", "text")},
 		{Name: goodbye, Description: "Ends the conversation.", Input: object(map[string]any{})},
 	}
 }

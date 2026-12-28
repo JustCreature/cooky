@@ -941,9 +941,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The language of recipes and goods */
+        /** The language of the kitchen */
         get: operations["get-settings"];
-        /** Change the language of new recipes and goods */
+        /** Change the language of the assistant and of new recipes and goods */
         put: operations["update-settings"];
         post?: never;
         delete?: never;
@@ -1911,7 +1911,7 @@ export interface components {
         };
         Settings: {
             /**
-             * @description Language of recipes and goods
+             * @description Of the kitchen: recipes and goods are in this language, and the assistant answers in it, whatever language people use
              * @enum {string}
              */
             language: "en" | "de" | "ru" | "uk" | "es" | "fr" | "it" | "pl" | "tr";

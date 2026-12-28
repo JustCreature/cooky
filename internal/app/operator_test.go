@@ -279,12 +279,28 @@ func TestAFailedMessageStaysInTheContext(t *testing.T) {
 	}
 }
 
-func TestRepliesNameALanguageThatBrowsersKnow(t *testing.T) {
+func TestTheAssistantAnswersInTheLanguageOfTheKitchen(t *testing.T) {
 	k := start(t)
-	for said, want := range map[string]string{"German": "de", "de-AT": "de-AT", "ru": "ru", "": "en", "English (US)": "en"} {
-		k.remote.gemini.set(fmt.Sprintf(`{"heard":"x","kind":"answer","text":"Ja.","minutes":0,"language":%q}`, said), nil)
-		if reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "is rice ok?"}); reply.Language != want {
-			t.Errorf("%q became %q, want %q", said, reply.Language, want)
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	k.remote.gemini.when("They said: ist Reis ok?", `{"heard":"ist Reis ok?","kind":"answer","text":"Sì.","minutes":0}`)
+	k.remote.gemini.when("They said: ich hatte Reis", `{"heard":"ich hatte Reis","kind":"app","text":"","minutes":0}`)
+	k.remote.gemini.when("You are the assistant of Kitchen Hub", `{"calls":[],"final":false,"look":false,"read_messages":0,"reply":"Quanto?"}`)
+	k.remote.gemini.when("You are the sous-chef", "Sì, va bene.")
+	for language, name := range map[string]string{"en": "English", "it": "Italian"} {
+		k.speak(t, language)
+		for _, said := range []string{"ist Reis ok?", "ich hatte Reis"} {
+			if reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": said}); reply.Language != language {
+				t.Errorf("%q in a kitchen that speaks %s: read aloud in %q", said, name, reply.Language)
+			}
+		}
+		call[any](t, k, http.MethodPost, fmt.Sprintf("/api/recipes/%d/ask", recipe.ID), map[string]any{"messages": []map[string]any{{"role": "user", "text": "Geht auch Reis?"}}})
+		for _, who := range []string{"You are the voice assistant", "You are the assistant of Kitchen Hub", "You are the sous-chef"} {
+			if !strings.Contains(k.remote.gemini.askedAbout(who), "Always answer in "+name) {
+				t.Errorf("%q was not told to answer in %s", who, name)
+			}
+		}
+		if !strings.Contains(k.remote.gemini.askedAbout("You are the assistant of Kitchen Hub"), "Answer this message in "+name) {
+			t.Errorf("the assistant was not reminded of %s after the messages before", name)
 		}
 	}
 }

@@ -20,10 +20,10 @@ const names: Record<Language, string> = {
 };
 const languages = (Object.keys(names) as Language[]).map((value) => ({ value, label: names[value] }));
 
-/** Shows the language of recipes and opens the dialog to change it. */
+/** Shows the language of the kitchen and opens the dialog to change it. */
 export function LanguageButton({ onPress }: { onPress: () => void }) {
   const { data, error } = useData("settings", () => unwrap(api.GET("/api/settings")));
-  return <Button label={data ? names[data.language] : error ? "Language" : "…"} name="Language of recipes" onPress={onPress} />;
+  return <Button label={data ? names[data.language] : error ? "Language" : "…"} name="Language of the kitchen" onPress={onPress} />;
 }
 
 export function LanguageSheet({ onClose }: { onClose: () => void }) {
@@ -33,11 +33,11 @@ export function LanguageSheet({ onClose }: { onClose: () => void }) {
     change("settings", api.PUT("/api/settings", { body: { language } })).catch(showError);
   };
   return (
-    <Sheet title="Language of recipes" onClose={onClose}>
+    <Sheet title="Language of the kitchen" onClose={onClose}>
       <Pills label="Language" options={languages} value={data?.language} onChange={choose} />
       {error && !data && <Note>Could not load the language: {error}</Note>}
       <Note>
-        New recipes and goods are always in this language, also when a video or a message is in another one. Recipes that you already have stay as they are.
+        The assistant always answers in this language, whatever language you speak or write. New recipes and goods are in it, too. Recipes that you already have stay as they are.
       </Note>
     </Sheet>
   );

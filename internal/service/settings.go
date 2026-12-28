@@ -36,10 +36,17 @@ func (s *Settings) Set(ctx context.Context, settings domain.Settings) error {
 	return nil
 }
 
-// language returns the English name of the language for recipes and goods.
+// language returns the English name of the language of the kitchen.
 func (s *Settings) language(ctx context.Context) (string, error) {
 	settings, err := s.repo.Get(ctx)
 	return settings.LanguageName(), err
+}
+
+// answerRule tells Gemini in which language it answers. People mix languages in a sentence, and goods have the names of their packages, so
+// an assistant that follows the speaker changes its language all the time.
+func (s *Settings) answerRule(ctx context.Context) (string, error) {
+	language, err := s.language(ctx)
+	return fmt.Sprintf("Always answer in %s, whatever language people use, also when they mix several, and when a product has a name in another one.", language), err
 }
 
 // household introduces the people to Gemini.

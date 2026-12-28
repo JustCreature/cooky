@@ -106,17 +106,18 @@ func TestAConversationUsesTheKitchen(t *testing.T) {
 	k := start(t)
 	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
 	k.say(t, "next step")
+	k.speak(t, "de")
 	k.remote.live = talker(t, func(gemini *geminiLine) {
-		if !strings.Contains(gemini.setup, "models/talker") || !strings.Contains(gemini.setup, "Simmer broth") {
-			t.Errorf("setup = %s, want the model and the recipe", gemini.setup)
+		if !strings.Contains(gemini.setup, "models/talker") || !strings.Contains(gemini.setup, "Simmer broth") || !strings.Contains(gemini.setup, "Always answer in German") {
+			t.Errorf("setup = %s, want the model, the recipe and the language", gemini.setup)
 		}
 		if sound := gemini.hear("realtimeInput"); !strings.Contains(sound, `"data":"AQIDBA=="`) || !strings.Contains(sound, "rate=16000") {
 			t.Errorf("sound = %s", sound)
 		}
 		gemini.send(`{"serverContent":{"inputTranscription":{"text":"Starte den Timer"}}}`,
-			`{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"start","text":"Starte den Timer","language":"de"}},
-				{"id":"2","name":"kitchen","args":{"kind":"adjust","text":"fünf Minuten mehr","minutes":5,"language":"en"}}]}}`)
-		for id, want := range []string{"Gestartet: Simmer broth, noch 12 Minuten", "17 minutes left"} { // in this order
+			`{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"start","text":"Starte den Timer"}},
+				{"id":"2","name":"kitchen","args":{"kind":"adjust","text":"five more minutes","minutes":5}}]}}`)
+		for id, want := range []string{"Gestartet: Simmer broth, noch 12 Minuten", "noch 17 Minuten"} { // in this order
 			if answer := gemini.hear("toolResponse"); !strings.Contains(answer, want) || !strings.Contains(answer, fmt.Sprintf(`"id":"%d"`, id+1)) {
 				t.Errorf("answer = %s, want %s", answer, want)
 			}
