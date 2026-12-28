@@ -24,6 +24,9 @@ type Timers struct {
 	repo *repo.Timers
 	hub  *events.Hub
 	now  func() time.Time
+
+	// Did hears what happens to the timers of an improvisation, in words, because its recipe needs the times.
+	Did func(ctx context.Context, improvisation int64, what string)
 }
 
 // NewTimers returns a Timers service.
@@ -42,7 +45,7 @@ func (s *Timers) List(ctx context.Context) ([]domain.KitchenTimer, time.Time, er
 }
 
 // Start starts a countdown, or a stopwatch when it lasts no time. No two timers have the same name, so that people can say which one they mean.
-// A countdown can wait until somebody starts it, and tell the household when some seconds are left.
+// A countdown can wait until somebody starts it. Both can tell the household something on the way: when some seconds are left, or counted.
 func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration, waits bool, warn int) (domain.KitchenTimer, error) {
 	now := s.now().UTC()
 	t := domain.KitchenTimer{StartedAt: now}
@@ -78,6 +81,9 @@ func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration, wa
 	t.Name = freeName(cmp.Or(shortName(name), usual), others)
 	t, err = s.repo.Create(ctx, t)
 	t.Seconds = t.Counted(now)
+	if err == nil && t.EndsAt != nil {
+		s.did(ctx, t, ": %s", english.duration(t.Seconds))
+	}
 	return t, s.changed(err)
 }
 
@@ -89,8 +95,10 @@ func (s *Timers) Change(ctx context.Context, id int64, change domain.TimerChange
 		return domain.KitchenTimer{}, err
 	}
 	others = slices.DeleteFunc(others, func(t domain.KitchenTimer) bool { return t.ID == id })
+	waited := false
 	t, err := s.repo.Update(ctx, id, now, func(t domain.KitchenTimer) (domain.KitchenTimer, error) {
 		var err error
+		waited = t.Left != nil
 		if change.Name != nil && shortName(*change.Name) != "" {
 			t.Name = freeName(shortName(*change.Name), others)
 		}
@@ -106,12 +114,47 @@ func (s *Timers) Change(ctx context.Context, id int64, change domain.TimerChange
 		return t, err
 	})
 	t.Seconds = t.Counted(now)
+	switch {
+	case err != nil:
+	case change.AddSeconds > 0:
+		s.did(ctx, t, ": %s more", english.duration(change.AddSeconds))
+	case change.AddSeconds < 0:
+		s.did(ctx, t, ": %s less", english.duration(-change.AddSeconds))
+	case waited && t.EndsAt != nil:
+		s.did(ctx, t, ": %s from now", english.duration(t.Seconds))
+	case change.Running != nil && !*change.Running && !t.CountsDown(): // nobody has to remove it for the recipe to know that
+		s.did(ctx, t, ": stopped after %s", english.duration(t.Seconds))
+	}
 	return t, s.changed(err)
 }
 
 // Remove deletes a timer: somebody has noticed that it is over, or does not need it any more.
 func (s *Timers) Remove(ctx context.Context, id int64) error {
-	return s.changed(s.repo.Delete(ctx, id))
+	timers, now, err := s.List(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.changed(s.repo.Delete(ctx, id)); err != nil {
+		return err
+	}
+	for _, t := range timers {
+		switch {
+		case t.ID != id:
+		case !t.CountsDown():
+			s.did(ctx, t, " took %s", english.duration(t.Seconds))
+		case !t.Over(now):
+			s.did(ctx, t, ": stopped with %s", english.timeLeft(t.Seconds))
+		case t.Seconds <= -30:
+			s.did(ctx, t, ": noticed %s after the end", english.duration(-t.Seconds))
+		}
+	}
+	return nil
+}
+
+func (s *Timers) did(ctx context.Context, t domain.KitchenTimer, format string, args ...any) {
+	if s.Did != nil && t.ImprovisationID != nil {
+		s.Did(ctx, *t.ImprovisationID, t.Name+fmt.Sprintf(format, args...))
+	}
 }
 
 func (s *Timers) changed(err error) error {
@@ -123,12 +166,18 @@ func (s *Timers) changed(err error) error {
 
 // shortName makes "eggs" from a conversation look like the "Eggs" that people type.
 func shortName(name string) string {
-	letters := []rune(strings.Join(strings.Fields(name), " "))
+	letters := []rune(capital(strings.Join(strings.Fields(name), " ")))
+	return strings.TrimSpace(string(letters[:min(len(letters), domain.LongestTimerName)]))
+}
+
+// capital makes the first letter of a name a big one.
+func capital(name string) string {
+	letters := []rune(name)
 	if len(letters) == 0 {
 		return ""
 	}
 	letters[0] = unicode.ToUpper(letters[0])
-	return strings.TrimSpace(string(letters[:min(len(letters), domain.LongestTimerName)]))
+	return string(letters)
 }
 
 // freeName adds a number to a name that another timer has: "Eggs 2".

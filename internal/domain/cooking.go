@@ -232,9 +232,10 @@ type Timer struct {
 type DueTimer struct {
 	ID          int64
 	Label       string
-	RecipeTitle string // empty when it does not belong to a recipe
-	EndsAt      time.Time
-	Left        int // seconds, when it is not over yet, but somebody wants to know that
+	RecipeTitle string    // empty when it does not belong to a recipe
+	At          time.Time // when that happened. Somebody can have changed the timer since then
+	Left        int       // seconds, when it is not over yet, but somebody wants to know that
+	Counted     int       // seconds, when a stopwatch has got so far
 }
 
 // Remaining is the time left in seconds, negative in overtime.

@@ -142,6 +142,7 @@ func startAlone(t *testing.T, files ...file) kitchen {
 		Strong: []string{"first", "second"}, Spoken: []string{"spoken"}, Fast: []string{"fast"}, Decision: []string{"decide"},
 		Live: []string{"talker"}, Listening: []string{"listener"}, Speech: []string{"speech"},
 	}
+	cfg.NotePause = 0
 	cfg.TelegramURL, cfg.TelegramToken, cfg.TelegramUserIDs = external.URL, "secret-token", []int64{partnerA, partnerB}
 	ctx, stop := context.WithCancel(t.Context())
 	a, err := app.New(ctx, cfg, conn, http.NotFoundHandler(), clk.Now)

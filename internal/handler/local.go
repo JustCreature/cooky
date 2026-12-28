@@ -16,7 +16,8 @@ import (
 // notForTheAssistant lists endpoints that need a file or a browser, or that would let the assistant talk to itself.
 var notForTheAssistant = []string{
 	"/api/events", "/api/health", "/api/voice", "/api/voice/live", "/api/home/background", "/api/home/background/version", "/api/uploads", "/api/uploads/{name}", "/api/fridge/scan",
-	"/api/recipes/{id}/lock", // people lock what the assistant must not change
+	"/api/recipes/{id}/lock",          // people lock what the assistant must not change
+	"DELETE /api/improvisations/{id}", // nothing brings one back
 	"/api/admin/backup", "/api/feedback/transcript", "/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
 }
 
@@ -50,7 +51,7 @@ var endpoints = sync.OnceValue(func() []domain.Endpoint {
 		for method, op := range map[string]*huma.Operation{
 			http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodPut: item.Put, http.MethodPatch: item.Patch, http.MethodDelete: item.Delete,
 		} {
-			if op != nil {
+			if op != nil && !slices.Contains(notForTheAssistant, method+" "+path) {
 				list = append(list, domain.Endpoint{
 					Method: method, Path: path, Summary: op.Summary, Input: describeInput(op, spec.Components.Schemas),
 					Confirm: confirm(method, path),

@@ -44,6 +44,7 @@ export default defineConfig({
         SPOTIFY_CLIENT_ID: "test",
         PUBLIC_URL: url,
         GEMINI_URL: fakes,
+        NOTE_PAUSE: "0s",
         GEMINI_API_KEY: "test",
       },
       gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },

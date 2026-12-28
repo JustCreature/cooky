@@ -57,7 +57,8 @@ func entries(ctx context.Context, db querier, where string, arg any) ([]domain.M
 		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Source, &e.Confidence,
 			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.Portion, &e.RecipeID)
 	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs, source, confidence,
-		product_id, eaten_grams, taken_grams, dish_id, portion, (SELECT recipe_id FROM dishes WHERE dishes.id = dish_id)
+		product_id, eaten_grams, taken_grams, dish_id, portion,
+		(SELECT coalesce(i.written_id, d.recipe_id) FROM dishes d LEFT JOIN improvisations i ON i.recipe_id = d.recipe_id WHERE d.id = macro_logs.dish_id)
 		FROM macro_logs WHERE `+where, arg)
 	for i := range found {
 		if e := &found[i]; err == nil && e.DishID != nil {
@@ -101,6 +102,15 @@ func updateEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) error {
 		}
 	}
 	return nil
+}
+
+// Improvised returns what is in a dish, and the improvisation that it belongs to, or 0.
+func (r *Macros) Improvised(ctx context.Context, dish int64) (id int64, parts []domain.DishPart, err error) {
+	if err := r.db.QueryRowContext(ctx, "SELECT coalesce(max(recipe_id), 0) FROM improvisations WHERE dish_id = ?", dish).Scan(&id); err != nil {
+		return 0, nil, fmt.Errorf("find improvisation: %w", err)
+	}
+	parts, err = dishParts(ctx, r.db, dish, 0)
+	return id, parts, err
 }
 
 // edit reads an entry and changes it in one transaction.

@@ -50,7 +50,9 @@ func (r *Macros) AddPortion(ctx context.Context, e domain.MacroEntry, recipeID i
 	}
 	defer func() { _ = tx.Rollback() }()
 	var dish int64
-	err = tx.QueryRowContext(ctx, "SELECT id FROM dishes WHERE recipe_id = ? AND cooked_on = ? ORDER BY id DESC LIMIT 1", recipeID, e.Date).Scan(&dish)
+	// The recipe can have been written of a dish that somebody has improvised on that day.
+	err = tx.QueryRowContext(ctx, `SELECT id FROM dishes WHERE cooked_on = ?2
+		AND (recipe_id = ?1 OR recipe_id IN (SELECT recipe_id FROM improvisations WHERE written_id = ?1)) ORDER BY id DESC LIMIT 1`, recipeID, e.Date).Scan(&dish)
 	if errors.Is(err, sql.ErrNoRows) {
 		dish, err = insertDish(ctx, tx, recipeID, e.Date, parts)
 	}
@@ -78,6 +80,13 @@ func (r *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange)
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := correctDish(ctx, tx, id, c.Parts); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func correctDish(ctx context.Context, tx *sql.Tx, id int64, changes []domain.PartAmount) error {
 	var known bool
 	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM dishes WHERE id = ?)", id).Scan(&known); err != nil {
 		return fmt.Errorf("find dish: %w", err)
@@ -85,7 +94,7 @@ func (r *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange)
 	if !known {
 		return domain.ErrNotFound
 	}
-	for _, change := range c.Parts {
+	for _, change := range changes {
 		parts, err := dishParts(ctx, tx, id, 0) // again, because the change before this one can be about the same part
 		if err != nil {
 			return err
@@ -119,7 +128,7 @@ func (r *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange)
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func correctPart(ctx context.Context, tx *sql.Tx, p domain.DishPart, grams float64) error {
@@ -135,6 +144,10 @@ func correctPart(ctx context.Context, tx *sql.Tx, p domain.DishPart, grams float
 	if _, err := tx.ExecContext(ctx, "UPDATE eaten_parts SET grams = grams * ? WHERE part_id = ?", grams/before, p.ID); err != nil {
 		return fmt.Errorf("correct own amounts: %w", err)
 	}
+	return savePart(ctx, tx, p)
+}
+
+func savePart(ctx context.Context, tx *sql.Tx, p domain.DishPart) error {
 	return mustAffect(tx.ExecContext(ctx, "UPDATE dish_parts SET grams = ?, taken_grams = ?, kcal = ?, protein = ?, fat = ?, carbs = ? WHERE id = ?",
 		p.InDish, p.Taken, p.Whole.Kcal, p.Whole.Protein, p.Whole.Fat, p.Whole.Carbs, p.ID))
 }

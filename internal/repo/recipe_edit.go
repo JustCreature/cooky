@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -43,6 +44,9 @@ func (r *Recipes) Edit(ctx context.Context, id int64, now time.Time, change func
 		if err != nil {
 			return after, err
 		}
+		if before.IsDraft && reflect.DeepEqual(before.Ingredients, after.Ingredients) {
+			return after, nil // people take back what went into the dish, and not its name
+		}
 		raw, err := json.Marshal(content{before.Title, before.Servings, before.EstTotalSec, before.Steps, before.Ingredients})
 		if err != nil {
 			return after, fmt.Errorf("encode version: %w", err)
@@ -74,6 +78,9 @@ func (r *Recipes) Undo(ctx context.Context, id int64, work effects) error {
 		if err := json.Unmarshal([]byte(raw), &c); err != nil {
 			return now, fmt.Errorf("read version: %w", err)
 		}
+		if now.IsDraft {
+			c.Title = now.Title // the app changes that by itself, and nobody wants to take that back
+		}
 		now.Title, now.Servings, now.EstTotalSec, now.Steps, now.Ingredients = c.Title, c.Servings, c.EstTotalSec, c.Steps, c.Ingredients
 		return now, nil
 	})
@@ -96,8 +103,18 @@ func (r *Recipes) edit(ctx context.Context, id int64, work effects, change func(
 	if err != nil {
 		return err
 	}
+	if before.IsDraft && before.Title != after.Title {
+		if err := rename(ctx, tx, id, after.Title); err != nil {
+			return err
+		}
+	}
 	if err := saveContent(ctx, tx, after); err != nil {
 		return err
+	}
+	if before.IsDraft {
+		if err := settle(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	session, err := activeSession(ctx, tx)
 	if err != nil {

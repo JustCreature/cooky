@@ -56,7 +56,7 @@ type finishInput struct {
 	Body struct {
 		Outcome string          `json:"outcome" enum:"completed,abandoned"`
 		Meal    *domain.MealLog `json:"meal,omitempty" doc:"Also log the dish in the food diary"`
-		SaveAs  string          `json:"save_as,omitempty" maxLength:"200" doc:"Keeps the dish as a new recipe with this title and the amounts that were used. For a locked recipe that was cooked in another way"`
+		SaveAs  string          `json:"save_as,omitempty" maxLength:"200" doc:"Keeps the dish as a new recipe with this title and the amounts that were used, for a locked recipe that was cooked in another way"`
 	}
 }
 
@@ -119,7 +119,7 @@ func registerRecipes(api huma.API, svc *service.Recipes) {
 
 	register(api, huma.Operation{
 		OperationID: "update-recipe", Method: http.MethodPatch, Path: "/api/recipes/{id}", Tags: tags,
-		Summary: "Change a recipe: its title, servings, ingredients and steps, only with what changes. When it is being cooked, the dish and its timers follow. " +
+		Summary: "Change a recipe: its title, servings, ingredients and steps, only with what changes. When it is being cooked, the dish and its timers follow. The same for the name and the ingredients of an improvisation, with its id. " +
 			"Also marks a favorite, or plans to cook it, which puts its missing ingredients on the shopping list",
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateRecipeInput) (*recipeOutput, error) {
@@ -129,7 +129,7 @@ func registerRecipes(api huma.API, svc *service.Recipes) {
 
 	register(api, huma.Operation{
 		OperationID: "undo-recipe-change", Method: http.MethodPost, Path: "/api/recipes/{id}/undo", Tags: tags,
-		Summary: "Take the last change of a recipe back", Errors: []int{http.StatusNotFound, http.StatusConflict},
+		Summary: "Take the last change of a recipe, or of the ingredients of an improvisation, back", Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *idInput) (*recipeOutput, error) {
 		if err := svc.Undo(ctx, in.ID); err != nil {
 			return nil, err
@@ -159,7 +159,7 @@ func registerCooking(api huma.API, svc *service.Cooking) {
 
 	register(api, huma.Operation{
 		OperationID: "get-active-cooking", Method: http.MethodGet, Path: "/api/cooking/active", Tags: tags,
-		Summary: "The cooking session in progress, with its timers",
+		Summary: "The recipe that is being cooked, with its timers",
 	}, func(ctx context.Context, _ *struct{}) (*activeOutput, error) {
 		session, now, err := svc.Active(ctx)
 		out := &activeOutput{}
@@ -169,7 +169,7 @@ func registerCooking(api huma.API, svc *service.Cooking) {
 
 	register(api, huma.Operation{
 		OperationID: "start-cooking", Method: http.MethodPost, Path: "/api/cooking/start", Tags: tags,
-		Summary: "Start cooking a recipe", DefaultStatus: http.StatusNoContent,
+		Summary: "Start cooking a recipe. An improvisation that is on the stove is paused", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *startInput) (*struct{}, error) {
 		return nil, svc.Start(ctx, in.Body.RecipeID)
@@ -177,7 +177,7 @@ func registerCooking(api huma.API, svc *service.Cooking) {
 
 	register(api, huma.Operation{
 		OperationID: "finish-cooking", Method: http.MethodPost, Path: "/api/cooking/finish", Tags: tags,
-		Summary: "Finish the session in progress, which takes the used products out of the fridge, or abandon it", DefaultStatus: http.StatusNoContent,
+		Summary: "Finish cooking the recipe, which takes the used products out of the fridge, or abandon it. Not for improvisations", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *finishInput) (*struct{}, error) {
 		return nil, svc.Finish(ctx, in.Body.Outcome == domain.SessionCompleted, in.Body.Meal, in.Body.SaveAs)

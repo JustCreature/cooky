@@ -2,6 +2,7 @@ import type { Schemas } from "../api/client";
 
 export type Session = Schemas["Session"];
 export type Timer = Schemas["Timer"];
+export type Improvised = Schemas["ImprovisationSummary"];
 
 /** Seconds left, negative in overtime. Mirrors Timer.Remaining on the server. */
 export function remaining(timer: Timer, now: number): number {
@@ -18,6 +19,11 @@ export function canShorten(timer: Timer): boolean {
 /** Seconds since cooking started. Not negative, because the server time is only known up to the network delay. */
 export function elapsed(session: Session, now: number): number {
   return Math.max(0, (now - Date.parse(session.started_at)) / 1000);
+}
+
+/** Seconds that people have cooked an improvisation until now. */
+export function spent({ spent_sec, cooking_since }: Improvised, now: number): number {
+  return spent_sec + (cooking_since === undefined ? 0 : Math.max(0, (now - Date.parse(cooking_since)) / 1000));
 }
 
 /** 95 becomes "01:35", 3700 becomes "1:01:40", and overtime gets a plus: -5 becomes "+00:05". */

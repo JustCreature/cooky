@@ -71,7 +71,11 @@ func learnName(ctx context.Context, db execer, id int64, name string) error {
 
 // List returns all products by name.
 func (r *Products) List(ctx context.Context) ([]domain.Product, error) {
-	return collect(ctx, r.db, func(rows *sql.Rows) (domain.Product, error) {
+	return allProducts(ctx, r.db)
+}
+
+func allProducts(ctx context.Context, q querier) ([]domain.Product, error) {
+	return collect(ctx, q, func(rows *sql.Rows) (domain.Product, error) {
 		var p domain.Product
 		return p, rows.Scan(productFields(&p)...)
 	}, "SELECT "+productColumns+" FROM fridge_products ORDER BY name COLLATE NOCASE, id")

@@ -3,26 +3,35 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from "
 import { api, change, type Schemas, unwrap } from "../api/client";
 import { useData } from "../api/useData";
 import { showError } from "../ui/toast";
-import type { Session } from "./timers";
+import type { Improvised, Session } from "./timers";
 
 interface Cooking {
+  /** The recipe on the stove. */
   session?: Session;
+  /** Dishes without a recipe. The one on the stove comes first and has "cooking_since". */
+  improvisations: Improvised[];
   /** Server clock minus device clock, in milliseconds. */
   offset: number;
 }
 
-const CookingContext = createContext<Cooking>({ offset: 0 });
+const nothing: Cooking = { improvisations: [], offset: 0 };
+const CookingContext = createContext(nothing);
 
-/** Loads the active cooking session once for the whole app. */
+/** Loads what is being cooked once for the whole app. */
 export function CookingProvider({ children }: { children: ReactNode }) {
   const { data } = useData<Cooking>("cooking", async () => {
+    const improvised = unwrap(api.GET("/api/improvisations"));
     const { session, now } = await unwrap(api.GET("/api/cooking/active"));
-    return { session, offset: Date.parse(now) - Date.now() };
+    const offset = Date.parse(now) - Date.now();
+    return { session, improvisations: await improvised, offset };
   });
-  return <CookingContext value={data ?? { offset: 0 }}>{children}</CookingContext>;
+  return <CookingContext value={data ?? nothing}>{children}</CookingContext>;
 }
 
 export const useCooking = () => useContext(CookingContext);
+
+/** The improvisation on the stove. */
+export const useImprovised = () => useCooking().improvisations.find(({ cooking_since }) => cooking_since !== undefined);
 
 /** Server time in milliseconds. Renders the caller again every second. */
 export function useServerNow(): number {

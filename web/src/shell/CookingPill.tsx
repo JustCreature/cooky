@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { useCooking, useServerNow } from "../cooking/CookingContext";
-import { elapsed, formatSeconds, overdue, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
+import { useCooking, useImprovised, useServerNow } from "../cooking/CookingContext";
+import { elapsed, formatSeconds, type Improvised, overdue, remaining, runningTimers, type Session, spent, timerAlert } from "../cooking/timers";
 import { color, phoneWidth } from "../theme";
 import { useAlarm, useWarning } from "../timers/alarm";
 import { warningOf } from "../timers/timers";
@@ -12,7 +12,21 @@ import { open, useRoute } from "./tabs";
 /** Shortcut to the dish on the stove, visible on every tab while cooking. */
 export function CookingPill() {
   const { session } = useCooking();
-  return session ? <Pill session={session} /> : null;
+  const improvised = useImprovised();
+  if (session) return <Pill session={session} />;
+  return improvised ? <ImprovisedPill dish={improvised} /> : null;
+}
+
+function ImprovisedPill({ dish }: { dish: Improvised }) {
+  const seconds = spent(dish, useServerNow());
+  const phone = useWindowDimensions().width < phoneWidth;
+  return (
+    <Pressable role="button" aria-label={`Open active cooking: ${dish.title}`} onPress={() => open("cook", dish.id)} style={styles.pill}>
+      <Icon name="cook" color={color.onAccent} />
+      {!phone && <Text numberOfLines={1} style={styles.title}>{dish.title}</Text>}
+      <Text style={styles.time}>{formatSeconds(seconds)}</Text>
+    </Pressable>
+  );
 }
 
 function Pill({ session }: { session: Session }) {

@@ -33,17 +33,24 @@ export function tintOf(timer: KitchenTimer, now: number): string {
 export interface Warning {
   id: number;
   name: string;
-  /** What they hear: how much is left then. */
+  /** What they hear: how much is left then, or how much a stopwatch has counted. */
   seconds: number;
-  /** The moment for it, and the end of the timer, in milliseconds. */
+  /** The moment for it, and the end of a countdown, in milliseconds. */
   at: number;
-  ends: number;
+  ends?: number;
 }
 
 export function warningOf(id: number, name: string, ends_at: string | undefined, seconds = 0): Warning[] {
   if (ends_at === undefined || seconds === 0) return [];
   const ends = Date.parse(ends_at);
   return [{ id, name, seconds, at: ends - seconds * 1000, ends }];
+}
+
+/** The same for a timer that does not belong to a recipe. Mirrors KitchenTimer.WarnAt on the server. */
+export function warningOfTimer(timer: KitchenTimer): Warning[] {
+  const { id, name, started_at, ends_at, warn_seconds } = timer;
+  if (countsDown(timer)) return warningOf(id, name, ends_at, warn_seconds);
+  return !warn_seconds || isPaused(timer) ? [] : [{ id, name, seconds: warn_seconds, at: Date.parse(started_at) + warn_seconds * 1000 }];
 }
 
 const soon = 1500; // milliseconds. The clock of a screen ticks once a second, so what has just started again can seem to be a moment before its warning
@@ -55,7 +62,7 @@ const soon = 1500; // milliseconds. The clock of a screen ticks once a second, s
 export function dueWarnings(warnings: Warning[], waiting: Warning[], now: number) {
   const waited = warnings.filter(({ id, at }) => waiting.some((other) => other.id === id && other.at === at));
   return {
-    due: waited.filter(({ at, ends }) => at <= now && now < ends),
+    due: waited.filter(({ at, ends }) => at <= now && (ends === undefined || now < ends)),
     later: warnings.filter((warning) => warning.at > now + soon || (warning.at > now && waited.includes(warning))),
   };
 }

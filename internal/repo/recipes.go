@@ -19,7 +19,7 @@ const atHome = `(CASE WHEN p.quantity IS NOT NULL AND (p.grams_per_piece IS NOT 
 		/ CASE p.default_unit WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END END, 2)
 	ELSE p.stock_status = 'have' END)`
 
-const summaryColumns = `id, title, is_planned, is_cooked, is_favorite, is_locked, servings, est_total_sec, last_actual_sec,
+const summaryColumns = `id, title, is_planned, is_cooked, is_favorite, is_locked, is_draft, servings, est_total_sec, last_actual_sec,
 	EXISTS (SELECT 1 FROM recipe_ingredients i JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND p.source <> 'shopping' AND p.kcal_100g > 0
 		AND (i.unit <> 'pcs' OR p.grams_per_piece IS NOT NULL)),
@@ -35,7 +35,7 @@ func NewRecipes(db *sql.DB) *Recipes { return &Recipes{db: db} }
 
 func summaryFields(r *domain.RecipeSummary) []any {
 	return []any{
-		&r.ID, &r.Title, &r.IsPlanned, &r.IsCooked, &r.IsFavorite, &r.IsLocked, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition, &r.FromFridge,
+		&r.ID, &r.Title, &r.IsPlanned, &r.IsCooked, &r.IsFavorite, &r.IsLocked, &r.IsDraft, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition, &r.FromFridge,
 	}
 }
 
@@ -44,7 +44,7 @@ func (r *Recipes) List(ctx context.Context) ([]domain.RecipeSummary, error) {
 	return collect(ctx, r.db, func(rows *sql.Rows) (domain.RecipeSummary, error) {
 		var s domain.RecipeSummary
 		return s, rows.Scan(summaryFields(&s)...)
-	}, "SELECT "+summaryColumns+" FROM recipes ORDER BY id DESC")
+	}, "SELECT "+summaryColumns+" FROM recipes WHERE is_draft = 0 ORDER BY id DESC")
 }
 
 // Get returns one recipe with its steps and ingredients.
@@ -214,6 +214,9 @@ func (r *Recipes) Delete(ctx context.Context, id int64) error {
 	}
 	if recipe.IsLocked {
 		return errLocked(recipe)
+	}
+	if recipe.IsDraft {
+		return fmt.Errorf("%w: %s is an improvisation. People delete it on its page", domain.ErrConflict, recipe.Title)
 	}
 	if err := unplan(ctx, tx, id); err != nil {
 		return err

@@ -44,6 +44,9 @@ func (c RecipeChange) Empty() bool {
 
 // Changed returns the recipe after a change. New ingredients have no id yet.
 func (r Recipe) Changed(c RecipeChange) (Recipe, error) {
+	if r.IsDraft && len(c.Steps) > 0 {
+		return r, fmt.Errorf("%w: an improvisation has no steps. Its recipe gets them, written from the notes", ErrInvalid)
+	}
 	r.Title, r.Servings = cmp.Or(strings.TrimSpace(c.Title), r.Title), cmp.Or(c.Servings, r.Servings)
 	if c.EstTotalSec != nil {
 		r.EstTotalSec = *c.EstTotalSec
@@ -66,7 +69,7 @@ func (r Recipe) Changed(c RecipeChange) (Recipe, error) {
 			return r, err
 		}
 	}
-	if len(r.Steps) == 0 {
+	if len(r.Steps) == 0 && !r.IsDraft {
 		return r, fmt.Errorf("%w: a recipe needs at least one step", ErrInvalid)
 	}
 	for i := range r.Steps {

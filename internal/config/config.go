@@ -44,6 +44,8 @@ type Config struct {
 	GeminiKey string
 	Gemini    Models
 
+	NotePause time.Duration // of people who improvise a dish, after which they have finished a sentence
+
 	TelegramToken   string
 	TelegramUserIDs []int64 // the only people the bot talks to
 }
@@ -57,6 +59,10 @@ func Load() (Config, error) {
 	users, err := parseIDs(env("ALLOWED_TELEGRAM_USER_IDS", ""))
 	if err != nil {
 		return Config{}, fmt.Errorf("ALLOWED_TELEGRAM_USER_IDS: %w", err)
+	}
+	pause, err := time.ParseDuration(env("NOTE_PAUSE", "4s"))
+	if err != nil {
+		return Config{}, fmt.Errorf("NOTE_PAUSE: %w", err)
 	}
 	models, err := loadModels()
 	if err != nil {
@@ -74,6 +80,7 @@ func Load() (Config, error) {
 		GeminiURL:          env("GEMINI_URL", "https://generativelanguage.googleapis.com"),
 		GeminiKey:          env("GEMINI_API_KEY", ""),
 		Gemini:             models,
+		NotePause:          pause,
 		FactsURL:           env("FOOD_FACTS_URL", "https://world.openfoodfacts.org"),
 		YouTubeURL:         env("YOUTUBE_URL", "https://www.youtube.com"),
 		YTImageURL:         env("YOUTUBE_IMAGE_URL", "https://i.ytimg.com"),

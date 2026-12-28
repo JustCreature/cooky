@@ -1,15 +1,16 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { api, type Schemas, unwrap } from "../../api/client";
+import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
-import { useCooking } from "../../cooking/CookingContext";
-import { formatSeconds } from "../../cooking/timers";
+import { useCooking, useServerNow } from "../../cooking/CookingContext";
+import { formatSeconds, type Improvised, spent } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color, compactWidth, radius } from "../../theme";
-import { Card, Note } from "../../ui/controls";
+import { Button, Card, Note } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { plain, Pills } from "../../ui/Pills";
+import { useBusy } from "../../ui/useBusy";
 import { LanguageButton, LanguageSheet } from "./LanguageSheet";
 import { RecipeDetail } from "./RecipeDetail";
 import { WishForm } from "./WishForm";
@@ -50,6 +51,8 @@ function Library({ selected }: { selected?: number }) {
   const { data, error } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
   const recipes = data?.filter(filters[filter]);
   const sidebar = selected !== undefined;
+  const { session, improvisations } = useCooking();
+  const improvised = filter === "All" ? improvisations : [];
   return (
     <Card style={styles.library}>
       <View style={styles.titleRow}>
@@ -57,9 +60,21 @@ function Library({ selected }: { selected?: number }) {
         {!sidebar && <LanguageButton onPress={() => setChoosing(true)} />}
       </View>
       {!sidebar && <WishForm />}
+      {!sidebar && !session && <Improvise />}
       <Pills label="Filter recipes" options={plain(Object.keys(filters) as Filter[])} value={filter} onChange={setFilter} />
       {error && !data && <Note>Could not load recipes: {error}</Note>}
-      {recipes?.length === 0 && <Note>{filter === "All" ? "No recipes yet" : "No recipes match this filter"}</Note>}
+      {recipes?.length === 0 && improvised.length === 0 && <Note>{filter === "All" ? "No recipes yet" : "No recipes match this filter"}</Note>}
+      {improvised.length > 0 && (
+        <>
+          <Text role="heading" style={styles.section}>Improvisations</Text>
+          <View role="list" aria-label="Improvisations" style={sidebar ? styles.list : styles.grid}>
+            {improvised.map((dish) => (
+              <ImprovisedTile key={dish.id} dish={dish} selected={dish.id === selected} wide={!sidebar} />
+            ))}
+          </View>
+          {recipes && recipes.length > 0 && <Text role="heading" style={styles.section}>Recipes</Text>}
+        </>
+      )}
       <View style={sidebar ? styles.list : styles.grid}>
         {recipes?.map((recipe) => (
           <RecipeTile key={recipe.id} recipe={recipe} selected={recipe.id === selected} wide={!sidebar} />
@@ -67,6 +82,18 @@ function Library({ selected }: { selected?: number }) {
       </View>
       {choosing && <LanguageSheet onClose={() => setChoosing(false)} />}
     </Card>
+  );
+}
+
+function ImprovisedTile({ dish, selected, wide }: { dish: Improvised; selected: boolean; wide: boolean }) {
+  const now = useServerNow();
+  const cooking = dish.cooking_since !== undefined;
+  const facts = [formatSeconds(spent(dish, now)), dish.writing === "queued" ? "writing the recipe…" : dish.recipe_id !== undefined && "has a recipe"];
+  return (
+    <Tile title={dish.title} selected={selected} wide={wide} improvised onPress={() => open("cook", dish.id)}>
+      <Text style={cooking ? styles.activeText : undefined}>{cooking ? "Cooking now" : "Paused"}</Text>
+      {` · ${facts.filter(Boolean).join(" · ")}`}
+    </Tile>
   );
 }
 
@@ -78,23 +105,54 @@ function RecipeTile({ recipe, selected, wide }: { recipe: Summary; selected: boo
     recipe.est_total_sec > 0 && `${Math.round(recipe.est_total_sec / 60)} min`,
     recipe.last_actual_sec !== undefined && `took ${formatSeconds(recipe.last_actual_sec)}`,
   ];
+  const icons = (
+    <>
+      {recipe.is_locked && <Icon name="lock" color={color.muted} size={16} />}
+      {recipe.is_favorite && <Text style={styles.star}>★</Text>}
+    </>
+  );
   return (
-    <Pressable
-      role="link"
-      aria-label={recipe.title}
-      onPress={() => open("cook", recipe.id)}
-      style={[styles.tile, wide && styles.wideTile, selected && styles.active]}
-    >
+    <Tile title={recipe.title} icons={icons} selected={selected} wide={wide} onPress={() => open("cook", recipe.id)}>
+      <Text style={cooking || recipe.is_planned ? styles.activeText : undefined}>{state}</Text>
+      {(state ? " · " : "") + facts.filter(Boolean).join(" · ")}
+    </Tile>
+  );
+}
+
+interface TileProps {
+  title: string;
+  icons?: ReactNode;
+  selected: boolean;
+  wide: boolean;
+  /** It looks different from a recipe. */
+  improvised?: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}
+
+function Tile({ title, icons, selected, wide, improvised, onPress, children }: TileProps) {
+  return (
+    <Pressable role="link" aria-label={title} onPress={onPress} style={[styles.tile, improvised && styles.improvised, wide && styles.wideTile, selected && styles.active]}>
       <View style={styles.tileRow}>
-        <Text style={styles.tileTitle}>{recipe.title}</Text>
-        {recipe.is_locked && <Icon name="lock" color={color.muted} size={16} />}
-        {recipe.is_favorite && <Text style={styles.star}>★</Text>}
+        <Text style={styles.tileTitle}>{title}</Text>
+        {icons}
       </View>
-      <Text style={styles.meta}>
-        <Text style={cooking || recipe.is_planned ? styles.activeText : undefined}>{state}</Text>
-        {(state ? " · " : "") + facts.filter(Boolean).join(" · ")}
-      </Text>
+      <Text style={styles.meta}>{children}</Text>
     </Pressable>
+  );
+}
+
+function Improvise() {
+  const [busy, run] = useBusy();
+  const start = async () => {
+    const { id } = await change("cooking", api.POST("/api/improvisations", { body: {} }));
+    open("cook", id);
+  };
+  return (
+    <View style={styles.improvise}>
+      <Button label="New improvisation" icon="cook" disabled={busy} onPress={() => run(start)} />
+      <Text style={[styles.meta, styles.hint]}>Just cook, and say what you do. Pause it, go on, and make a recipe of it when you like.</Text>
+    </View>
   );
 }
 
@@ -120,8 +178,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
   },
   wideTile: { flexGrow: 1, flexBasis: 280, maxWidth: 480, minHeight: 84 },
+  improvised: { borderStyle: "dashed", borderColor: color.accent },
+  section: { color: color.muted, fontSize: 15, fontWeight: "700" },
   tileRow: { flexDirection: "row", gap: 8 },
   tileTitle: { flex: 1, color: color.text, fontSize: 16, fontWeight: "600" },
   star: { color: color.accent, fontSize: 16 },
+  improvise: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
+  hint: { flexShrink: 1 },
   meta: { color: color.muted, fontSize: 13 },
 });

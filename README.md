@@ -138,6 +138,21 @@ only a tap on the lock opens it again. When you cook a locked recipe in another 
 dish, because it was never in there. The second one is right for both of you and puts the food back into the fridge. *Portion* changes how much of the dish
 you had, and *Open recipe* goes to its recipe, which none of this changes. The assistant and the bot do the same: "I did not eat the sauce", "there were only 400 g of chicken in it".
 
+## Improvising
+
+*New improvisation* on the Cook tab, or "let us improvise", is for cooking without a recipe. Say what you do and what you add, in any language and in your words:
+"I fry 300 grams of chicken in a spoon of oil", "now two onions", "no, three". The assistant only answers "Noted", and you can type it as well.
+
+- The ingredients appear in the list a moment later. Where nobody said how much, the amount stays empty until you say or type it. Nothing is guessed, and the calories always say what they are without.
+- The dish gets a name from what you cook, until you type your own.
+- Timers that you start meanwhile are written down by themselves. A stopwatch can tell you when it has got so far: "tell me after ten minutes".
+- *Finish* is only a pause. It asks who ate how much, or *Nothing eaten yet*, and *Continue* goes on at any time. Improvisations have their own list on the Cook tab. Only one is on the stove: going on with another one, or cooking a recipe, pauses it.
+- Correct what you like, also days later: "the salad had 50 g of cheese". The fridge and the food diary follow, and nothing is subtracted or logged twice.
+- *Split or merge*, or "the salad is a separate dish", makes two dishes of one, or one of two. What each of you ate stays the same.
+- *Write the recipe* makes clear steps of your notes, whenever you are ready. That is a recipe like any other. The improvisation stays, and *Write it again* brings later corrections into the recipe.
+
+Only *Delete* on its page removes an improvisation. The assistant cannot do that. When Gemini does not answer, nothing gets lost: your notes stay, and are read or written later.
+
 ## One entry per product
 
 Buying, scanning or typing something again restocks the product that is already in the fridge and sets it to *Have*; it never becomes a second

@@ -69,6 +69,10 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Timers belong to the server (`ends_at` in UTC). The frontend only displays `ends_at - now`.
 - The steps of a recipe have timers in `session_timers`, everything else in `timers` (`service.Timers`): countdowns, and stopwatches without `ends_at`.
   A countdown that is over stays until somebody dismisses it. By voice, `Voice.ownTimer` decides which of both kinds is meant, and asks when it is not clear.
+- An improvisation is never over: finishing it is a pause, and only people can delete it. Its name and ingredients are a draft among the recipes (`is_draft`, the same id), so they change with `Recipes.Edit`. Writing its
+  recipe makes another one (`written_id`). Since the first pause it has a dish in the diary, and `settle` in the repo makes that and the fridge follow every change, also a split or a merge.
+- Notes of an improvisation are stored at once, and `Improviser.Run` reads them after a pause of speech (`NOTE_PAUSE`), because half a sentence means something else. Gemini quotes the words that say how much (`notedIngredient.Said`), and without
+  such words the amount stays 0: told only "never guess", models took all of the package. The app does the sums. What nobody has said is in `questions`, which the assistant asks.
 - "Pause" keeps a timer and "stop" removes it. A countdown that does not run has `left_seconds` instead of `ends_at`; without both, a timer is a stopwatch
   (`KitchenTimer.CountsDown`). A model sometimes sends the same call twice at once, and `Voice.answer` does it only once.
 - Beeps of the app are shorter than 0.17 s, with pauses: a longer sound is a voice for `Ears`, and the assistant would connect with Gemini.
