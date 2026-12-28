@@ -523,8 +523,25 @@ export interface paths {
         delete: operations["delete-diary-entry"];
         options?: never;
         head?: never;
-        /** Correct a diary entry: its portion, calories and nutrients, name, meal, person or day */
+        /** Correct a diary entry: its portion, what this person ate of the parts of a dish, calories and nutrients, name, meal, person or day */
         patch: operations["correct-diary-entry"];
+        trace?: never;
+    };
+    "/api/macros/dishes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Correct what went into a dish after it was cooked, for everybody who ate from it, and in the fridge. The recipe stays as it is */
+        patch: operations["correct-dish"];
         trace?: never;
     };
     "/api/macros/totals": {
@@ -1427,6 +1444,41 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
+        DishChange: {
+            parts: components["schemas"]["Item"][];
+        };
+        DishPart: {
+            /** Format: double */
+            carbs: number;
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
+            /** Format: double */
+            fat: number;
+            /**
+             * Format: double
+             * @description What this person ate of it
+             */
+            grams: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: double
+             * @description Grams in the whole dish
+             */
+            in_dish: number;
+            /** Format: double */
+            kcal: number;
+            name: string;
+            /** Format: int64 */
+            product_id?: number;
+            /** Format: double */
+            protein: number;
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
         EntryChange: {
             /** @description The portion as text, such as 250 g. It does not change the calories */
             amount?: string;
@@ -1437,6 +1489,13 @@ export interface components {
             /** @enum {string} */
             meal?: "breakfast" | "lunch" | "dinner" | "snack";
             name?: string;
+            /** @description Of a dish: how much this person ate of some of its parts, when that was not their portion. The other person, the fridge and the recipe stay as they are */
+            parts?: components["schemas"]["PartChange"][] | null;
+            /**
+             * Format: double
+             * @description Of a dish: another portion of this person. Not together with times
+             */
+            percent?: number;
             /** @enum {string} */
             person?: "person1" | "person2";
             /**
@@ -1630,6 +1689,23 @@ export interface components {
             /** @enum {string} */
             unit?: "g" | "ml" | "pcs" | "tbsp" | "tsp";
         };
+        Item: {
+            /**
+             * Format: double
+             * @description In the whole dish. 0 when it was not in there
+             */
+            grams: number;
+            /**
+             * Format: int64
+             * @description Of the part that was different
+             */
+            id?: number;
+            /**
+             * Format: int64
+             * @description Instead of id, for something from the fridge that is missing in the dish
+             */
+            product_id?: number;
+        };
         KitchenTimer: {
             /**
              * Format: date-time
@@ -1667,6 +1743,11 @@ export interface components {
             confidence?: number;
             /** Format: date */
             date: string;
+            /**
+             * Format: int64
+             * @description The same for everybody who ate from this dish
+             */
+            dish_id?: number;
             /** Format: double */
             fat: number;
             /** Format: int64 */
@@ -1681,10 +1762,22 @@ export interface components {
             /** @enum {string} */
             meal: "breakfast" | "lunch" | "dinner" | "snack";
             name: string;
+            /** @description What was in the dish */
+            parts?: components["schemas"]["DishPart"][];
+            /**
+             * Format: double
+             * @description Of a dish: the portion of this person
+             */
+            percent?: number;
             /** @enum {string} */
             person: "person1" | "person2";
             /** Format: double */
             protein: number;
+            /**
+             * Format: int64
+             * @description Of a dish. The recipe can be another one by now
+             */
+            recipe_id?: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
@@ -1873,6 +1966,18 @@ export interface components {
             protein: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        PartChange: {
+            /**
+             * Format: double
+             * @description 0 when they did not eat it
+             */
+            grams: number;
+            /**
+             * Format: int64
+             * @description Of the part
+             */
+            id: number;
         };
         PhotoInputBody: {
             /** @description JPEG, PNG or WebP picture, base64 encoded */
@@ -3994,6 +4099,57 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["EntryChange"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "correct-dish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DishChange"];
             };
         };
         responses: {

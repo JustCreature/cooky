@@ -12,6 +12,13 @@ import (
 
 const timerColumns = `t.id, t.step_id, t.step_num, t.label, t.est_sec, t.adjust_sec, t.ends_at, t.paused_remaining_sec, t.actual_sec, t.status`
 
+// Served is what becomes of a finished dish.
+type Served struct {
+	On    string // the day in the diary
+	Eaten []domain.MacroEntry
+	Keep  *domain.RecipeDraft // when it becomes a new recipe
+}
+
 // Cooking stores cooking sessions and their timers.
 type Cooking struct{ db *sql.DB }
 
@@ -219,8 +226,8 @@ func follow(ctx context.Context, tx *sql.Tx, s *domain.Session) error {
 
 // Finish closes the active session. The callback sets its final status and timers and returns who ate what.
 // Reading and writing happen in one transaction, so a timer or product changed on another screen is not lost.
-// A completed session also marks its recipe as cooked, and takes what was used out of the fridge. The callback can also return a new recipe to keep.
-func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) ([]domain.MacroEntry, *domain.RecipeDraft, error)) error {
+// A completed session also marks its recipe as cooked, and takes what was used out of the fridge. The diary keeps the dish as it was.
+func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) (Served, error)) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -233,12 +240,12 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 	if s == nil {
 		return fmt.Errorf("%w: nothing is being cooked", domain.ErrNotFound)
 	}
-	eaten, keep, err := closeSession(s)
+	served, err := closeSession(s)
 	if err != nil {
 		return err
 	}
-	if keep != nil {
-		if _, err := insertRecipe(ctx, tx, *keep); err != nil {
+	if served.Keep != nil {
+		if _, err := insertRecipe(ctx, tx, *served.Keep); err != nil {
 			return err
 		}
 	}
@@ -252,11 +259,6 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 			return err
 		}
 	}
-	for _, e := range eaten {
-		if _, err := insertEntry(ctx, tx, e); err != nil {
-			return err
-		}
-	}
 	if s.Status == domain.SessionCompleted {
 		if _, err := tx.ExecContext(ctx, "UPDATE recipes SET is_cooked = 1, last_actual_sec = ? WHERE id = ?",
 			total, s.RecipeID); err != nil {
@@ -265,11 +267,23 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		if err := unplan(ctx, tx, s.RecipeID); err != nil {
 			return err
 		}
+		var parts []domain.DishPart
 		for _, u := range s.Used {
-			if u.ProductID == nil { // deleted since then
-				continue
+			part := domain.PartOf(u)
+			if u.ProductID != nil { // it can have been deleted since then
+				if err := changeStock(ctx, tx, *u.ProductID, func(d *domain.ProductDraft) { part.Taken = d.Use(u.Grams) }); err != nil {
+					return err
+				}
 			}
-			if err := changeStock(ctx, tx, *u.ProductID, func(d *domain.ProductDraft) { d.Use(u.Grams) }); err != nil {
+			parts = append(parts, part)
+		}
+		dish, err := insertDish(ctx, tx, s.RecipeID, served.On, parts)
+		if err != nil {
+			return err
+		}
+		for _, e := range served.Eaten {
+			e.DishID = &dish
+			if _, err := insertEntry(ctx, tx, e); err != nil {
 				return err
 			}
 		}

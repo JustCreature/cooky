@@ -123,7 +123,7 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 	case n.ProductID != 0:
 		err = s.fromProduct(ctx, &entry, n)
 	case n.RecipeID != 0:
-		err = s.fromRecipe(ctx, &entry, n)
+		return s.fromRecipe(ctx, entry, n)
 	default:
 		entry.Name = strings.TrimSpace(n.Name)
 		if n.Source != "" && n.Source != domain.SourceManual && n.Confidence == nil {
@@ -261,20 +261,31 @@ func eaten(n domain.NewEntry) (float64, error) {
 	return n.Amount * *n.Percent / 100, nil
 }
 
-func (s *Macros) fromRecipe(ctx context.Context, entry *domain.MacroEntry, n domain.NewEntry) error {
+func (s *Macros) fromRecipe(ctx context.Context, entry domain.MacroEntry, n domain.NewEntry) (domain.MacroEntry, error) {
 	recipe, err := s.recipes.Get(ctx, n.RecipeID)
 	if err != nil {
-		return err
+		return entry, err
 	}
 	if n.Percent == nil {
-		return fmt.Errorf("%w: how much of the dish did you eat?", domain.ErrInvalid)
+		return entry, fmt.Errorf("%w: how much of the dish did you eat?", domain.ErrInvalid)
 	}
-	if recipe.Nutrition.Kcal == 0 {
-		return fmt.Errorf("%w: the fridge does not know the nutrition of any ingredient of %s", domain.ErrInvalid, recipe.Title)
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return entry, err
 	}
-	entry.Name, entry.Amount = recipe.Title, number(*n.Percent)+"%"
-	entry.Macros, entry.Origin = recipe.Nutrition.Times(*n.Percent/100), recipe.Nutrition.Origin
-	return nil
+	entry.Name = recipe.Title
+	entry, err = s.repo.AddPortion(ctx, entry, recipe.ID, *n.Percent/100, parts(recipe.Ingredients, products), func(e domain.MacroEntry) error {
+		if e.Kcal == 0 {
+			return fmt.Errorf("%w: the fridge does not know the nutrition of any ingredient of %s", domain.ErrInvalid, recipe.Title)
+		}
+		return edible(e.Kcal, e.Amount, e.Name)
+	})
+	return entry, s.changed(err)
+}
+
+// CorrectDish changes what went into a dish, for everybody who ate from it. The recipe stays as it is.
+func (s *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange) error {
+	return s.changed(s.repo.CorrectDish(ctx, id, c))
 }
 
 // Correct changes a diary entry. Whoever types other values knows better than any database. Another portion of the same food
@@ -283,18 +294,35 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 	if c.Times != nil && c.Macros != nil {
 		return fmt.Errorf("%w: times changes the portion and macros the values, so send only one of them", domain.ErrInvalid)
 	}
-	return s.changed(s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) {
+	if c.Percent != nil && (c.Times != nil || c.Macros != nil) || c.Parts != nil && c.Macros != nil {
+		return fmt.Errorf("%w: send either the values, or the portion and the parts", domain.ErrInvalid)
+	}
+	return s.changed(s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) error {
+		dish := entry.DishID != nil
+		if (c.Percent != nil || c.Parts != nil) && !dish {
+			return fmt.Errorf("%w: %s is not a dish with a portion and parts. Use times or macros", domain.ErrInvalid, entry.Name)
+		}
 		entry.Date, entry.Person = cmp.Or(c.Date, entry.Date), cmp.Or(c.Person, entry.Person)
 		entry.Meal, entry.Name = cmp.Or(c.Meal, entry.Meal), cmp.Or(strings.TrimSpace(c.Name), entry.Name)
-		if c.Times != nil {
+		switch {
+		case c.Percent != nil:
+			entry.ServeAgain(*c.Percent / 100)
+		case c.Times != nil && dish:
+			entry.ServeAgain(entry.Portion * *c.Times)
+		case c.Times != nil:
 			entry.Macros, entry.Eaten, entry.Amount = entry.Times(*c.Times), entry.Eaten**c.Times, portion(entry.Amount, *c.Times)
 		}
-		if c.Amount != nil {
+		if err := entry.Eat(c.Parts); err != nil {
+			return err
+		}
+		if c.Amount != nil && !dish {
 			entry.Amount = strings.TrimSpace(*c.Amount)
 		}
 		if c.Macros != nil && *c.Macros != entry.Macros {
 			entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
+			entry.DishID, entry.Portion, entry.Parts = nil, 0, nil // its parts do not add up to that
 		}
+		return nil
 	}))
 }
 

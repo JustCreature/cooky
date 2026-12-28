@@ -88,8 +88,13 @@ func (r *Products) ByBarcode(ctx context.Context, barcode string) (domain.Produc
 }
 
 func (r *Products) one(ctx context.Context, where string, arg any) (domain.Product, error) {
+	return oneProduct(ctx, r.db, where, arg)
+}
+
+// oneProduct is for use inside a transaction, too.
+func oneProduct(ctx context.Context, q querier, where string, arg any) (domain.Product, error) {
 	var p domain.Product
-	err := r.db.QueryRowContext(ctx, "SELECT "+productColumns+" FROM fridge_products WHERE "+where, arg).Scan(productFields(&p)...)
+	err := q.QueryRowContext(ctx, "SELECT "+productColumns+" FROM fridge_products WHERE "+where, arg).Scan(productFields(&p)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, domain.ErrNotFound
 	}

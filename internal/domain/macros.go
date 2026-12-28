@@ -58,11 +58,15 @@ type MacroEntry struct {
 	Amount string `json:"amount,omitempty" example:"150 g"`
 	Macros
 	Origin
-	SessionID *int64  `json:"-"`
-	ProductID *int64  `json:"-"`
-	Eaten     float64 `json:"-"` // grams of the product
-	Taken     float64 `json:"-"` // how many of them went out of the fridge, which may have had less
-	Left      string  `json:"left,omitempty" example:"have, 340 ml" doc:"What the fridge has of it afterwards. Only in the answer to logging it"`
+	RecipeID  *int64     `json:"recipe_id,omitempty" doc:"Of a dish. The recipe can be another one by now"`
+	DishID    *int64     `json:"dish_id,omitempty" doc:"The same for everybody who ate from this dish"`
+	Percent   *float64   `json:"percent,omitempty" doc:"Of a dish: the portion of this person"`
+	Parts     []DishPart `json:"parts,omitempty" nullable:"false" doc:"What was in the dish"`
+	Portion   float64    `json:"-"`
+	ProductID *int64     `json:"-"`
+	Eaten     float64    `json:"-"` // grams of the product
+	Taken     float64    `json:"-"` // how many of them went out of the fridge, which may have had less
+	Left      string     `json:"left,omitempty" example:"have, 340 ml" doc:"What the fridge has of it afterwards. Only in the answer to logging it"`
 }
 
 // crumb is less food, in grams, than anybody logs. A smaller difference comes from calculating.
@@ -110,6 +114,9 @@ func (n NewEntry) Packaged() bool {
 
 // EntryChange corrects a diary entry. What is missing stays as it was.
 type EntryChange struct {
+	Percent *float64     `json:"percent,omitempty" exclusiveMinimum:"0" maximum:"100" doc:"Of a dish: another portion of this person. Not together with times"`
+	Parts   []PartChange `json:"parts,omitempty" maxItems:"50" doc:"Of a dish: how much this person ate of some of its parts, when that was not their portion. The other person, the fridge and the recipe stay as they are"`
+
 	Date   string   `json:"date,omitempty" format:"date"`
 	Person string   `json:"person,omitempty" enum:"person1,person2"`
 	Meal   string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack"`

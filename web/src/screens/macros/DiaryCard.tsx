@@ -7,6 +7,7 @@ import { Button, Card, Note } from "../../ui/controls";
 import { describeOrigin } from "../../ui/origin";
 import { showError } from "../../ui/toast";
 import { type Meal, meals } from "./AddFoodSheet";
+import { DishParts } from "./DishLine";
 import { EditEntrySheet } from "./EditEntrySheet";
 import { formatDate, type Profile, sum } from "./stats";
 
@@ -46,13 +47,26 @@ export function DiaryCard({ date, people, everyone, entries, onAdd }: DiaryCardP
   );
 }
 
+/** A tap on a dish shows what was in it; a tap on anything else corrects it. */
 function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who?: string }) {
   const [editing, setEditing] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
+  const dish = entry.dish_id !== undefined;
+  const eater = everyone.find(({ person }) => person === entry.person)?.display_name ?? "";
   const grams = (value: number) => Math.round(value);
-  return (
+  const line = (
     <View style={styles.row}>
-      <Pressable role="button" aria-label={`Edit ${entry.name}`} onPress={() => setEditing(true)} style={styles.fill}>
-        <Text style={styles.food}>{entry.name}</Text>
+      <Pressable
+        role="button"
+        aria-label={dish ? `Parts of ${entry.name}` : `Edit ${entry.name}`}
+        aria-expanded={dish ? unfolded : undefined}
+        onPress={() => (dish ? setUnfolded(!unfolded) : setEditing(true))}
+        style={styles.fill}
+      >
+        <Text style={styles.food}>
+          {entry.name}
+          {dish && <Text style={styles.arrow}>{unfolded ? "  ▲" : "  ▼"}</Text>}
+        </Text>
         <Text style={styles.detail}>
           {[who, entry.amount, `C ${grams(entry.carbs)} F ${grams(entry.fat)} P ${grams(entry.protein)}`].filter(Boolean).join(" · ")}
         </Text>
@@ -69,6 +83,13 @@ function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who
       {editing && <EditEntrySheet entry={entry} people={everyone} onClose={() => setEditing(false)} />}
     </View>
   );
+  if (!unfolded || !dish) return line;
+  return (
+    <>
+      {line}
+      <DishParts entry={entry} eater={eater} onEdit={() => setEditing(true)} />
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -79,5 +100,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   food: { color: color.text, fontSize: 16 },
   detail: { color: color.muted, fontSize: 13 },
+  arrow: { color: color.accent, fontSize: 12 },
   kcal: { color: color.text, fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
 });
