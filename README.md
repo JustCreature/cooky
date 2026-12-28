@@ -134,6 +134,10 @@ What you have eaten stays in the diary as it was.
 **Locking a recipe:** the lock next to its name keeps a recipe that you are sure about as it is. Nobody can change or delete it then, neither you nor the assistant, and
 only a tap on the lock opens it again. When you cook a locked recipe in another way, only this dish changes, and *Finish* can keep it as a new recipe.
 
+**A dish in the diary** unfolds with a tap and shows what was in it. Tap a part to correct it: only for you, because you left the sauce, or for the whole
+dish, because it was never in there. The second one is right for both of you and puts the food back into the fridge. *Portion* changes how much of the dish
+you had, and *Open recipe* goes to its recipe, which none of this changes. The assistant and the bot do the same: "I did not eat the sauce", "there were only 400 g of chicken in it".
+
 ## One entry per product
 
 Buying, scanning or typing something again restocks the product that is already in the fridge and sets it to *Have*; it never becomes a second

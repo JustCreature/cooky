@@ -51,6 +51,11 @@ type entryOutput struct {
 	Body domain.MacroEntry
 }
 
+type dishInput struct {
+	ID   int64 `path:"id"`
+	Body domain.DishChange
+}
+
 type correctInput struct {
 	ID   int64 `path:"id"`
 	Body domain.EntryChange
@@ -100,10 +105,18 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "correct-diary-entry", Method: http.MethodPatch, Path: "/api/macros/diary/{id}", Tags: tags,
-		Summary: "Correct a diary entry: its portion, calories and nutrients, name, meal, person or day", DefaultStatus: http.StatusNoContent,
+		Summary: "Correct a diary entry: its portion, what this person ate of the parts of a dish, calories and nutrients, name, meal, person or day", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound},
 	}, func(ctx context.Context, in *correctInput) (*struct{}, error) {
 		return nil, svc.Correct(ctx, in.ID, in.Body)
+	})
+
+	register(api, huma.Operation{
+		OperationID: "correct-dish", Method: http.MethodPatch, Path: "/api/macros/dishes/{id}", Tags: tags,
+		Summary: "Correct what went into a dish after it was cooked, for everybody who ate from it, and in the fridge. The recipe stays as it is", DefaultStatus: http.StatusNoContent,
+		Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *dishInput) (*struct{}, error) {
+		return nil, svc.CorrectDish(ctx, in.ID, in.Body)
 	})
 
 	register(api, huma.Operation{

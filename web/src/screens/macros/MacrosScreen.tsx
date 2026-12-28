@@ -3,21 +3,23 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
-import { color } from "../../theme";
+import { color, phoneWidth, radius } from "../../theme";
 import { Button, Note } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
 import { dayKey, useMinute } from "../../ui/time";
+import { css } from "../../ui/web";
 import { AddFoodSheet, type Meal } from "./AddFoodSheet";
 import { DiaryCard } from "./DiaryCard";
 import { GoalsSheet } from "./GoalsSheet";
 import { MonthCard } from "./MonthCard";
 import { NamesCard } from "./NamesCard";
-import { monthPeriod, type Person, trendPeriod } from "./stats";
+import { formatDate, monthPeriod, type Person, trendPeriod } from "./stats";
 import { SummaryCard } from "./SummaryCard";
 import { TrendCard } from "./TrendCard";
 
 export function MacrosScreen() {
-  const roomy = useWindowDimensions().width >= 900;
+  const { width } = useWindowDimensions();
+  const roomy = width >= 900;
   const today = dayKey(useMinute());
   const [chosen, setChosen] = useState<string>();
   const date = chosen ?? today; // follows midnight until someone picks a day
@@ -44,15 +46,18 @@ export function MacrosScreen() {
   };
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Text role="heading" style={styles.title}>Macros</Text>
+      <View role="group" aria-label="Whose diary, and of which day" style={[styles.header, sticky]}>
+        <View style={styles.heading}>
+          <Text role="heading" style={styles.title}>Macros</Text>
+          <Text style={styles.date}>{formatDate(date, { weekday: "long", month: "short", day: "numeric" })}</Text>
+        </View>
         <Pills
           label="Person"
           options={[...people.map(({ person, display_name }) => ({ value: person, label: display_name })), { value: "both" as const, label: "Both" }]}
           value={who}
           onChange={setWho}
         />
-        <Button label="Names & goals" icon="person" onPress={() => setEditingGoals(true)} />
+        <Button label={width < phoneWidth ? "" : "Names & goals"} name="Names & goals" icon="person" onPress={() => setEditingGoals(true)} />
       </View>
       {problem}
       {people.some(({ has_name }) => !has_name) && <NamesCard people={people} />}
@@ -78,10 +83,26 @@ export function MacrosScreen() {
   );
 }
 
+// Everything below belongs to this person and this day, so that has to stay in sight.
+const sticky = css({ position: "sticky", top: 0, zIndex: 1 });
+
 const styles = StyleSheet.create({
   screen: { gap: 12 },
-  header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
-  title: { flexGrow: 1, color: color.text, fontSize: 28, fontWeight: "700" },
+  header: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: "#1b1815", // opaque, because the page moves behind it
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: radius.card,
+  },
+  heading: { flexGrow: 1 },
+  title: { color: color.text, fontSize: 22, fontWeight: "700" },
+  date: { color: color.muted, fontSize: 14 },
   columns: { gap: 12 },
   row: { flexDirection: "row", alignItems: "flex-start" },
   column: { gap: 12 },

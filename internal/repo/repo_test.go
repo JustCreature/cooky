@@ -212,3 +212,26 @@ func TestOldPeopleKeepTheirDiaryAndCalories(t *testing.T) {
 		t.Errorf("%d entries without a product, want 2", n)
 	}
 }
+
+// Before migration 021, the diary only knew the sum of a dish. Entries with values that somebody has typed since then stay without parts.
+func TestOldDishesGetTheirParts(t *testing.T) {
+	conn := open(t, oldDatabase(t, 20, `
+		INSERT INTO fridge_products (id, name) VALUES (7, 'Noodles');
+		INSERT INTO recipes (id, title, steps_json) VALUES (3, 'Ramen', '[]');
+		INSERT INTO cooking_sessions (id, recipe_id, status) VALUES (4, 3, 'completed'), (6, 3, 'completed');
+		INSERT INTO session_ingredients (session_id, product_id, name, grams_used, kcal, protein, fat, carbs, source, confidence) VALUES
+			(4, 7, 'Noodles', 200, 700, 20, 2, 140, 'off', 95), (4, NULL, 'Eggs', 120, 180, 15, 12, 1, 'manual', 100), (6, 7, 'Noodles', 100, 350, 10, 1, 70, 'off', 95);
+		INSERT INTO macro_logs (id, log_date, person, entry_name, session_id, grams_or_portion, kcal, protein, fat, carbs) VALUES
+			(1, '2026-12-25', 'person1', 'Ramen', 4, '65%', 572, 1, 2, 3), (2, '2026-12-25', 'person2', 'Ramen', 4, '35%', 100, 1, 2, 3),
+			(3, '2026-12-26', 'person1', 'Ramen', 6, 'a bowl', 350, 1, 2, 3), (4, '2026-12-26', 'person1', 'Tea', NULL, NULL, 0, 0, 0, 0);`))
+	for query, want := range map[string]string{
+		"SELECT group_concat(concat_ws(' ', id, coalesce(dish_id, '-'), portion, kcal), ', ' ORDER BY id) FROM macro_logs":                          "1 4 0.65 572.0, 2 - 0.0 100.0, 3 - 0.0 350.0, 4 - 0.0 0.0",
+		"SELECT group_concat(concat_ws(' ', id, recipe_id, cooked_on), ', ') FROM dishes":                                                           "4 3 2026-12-25",
+		"SELECT group_concat(concat_ws(' ', dish_id, coalesce(product_id, '-'), name, grams, taken_grams, kcal), ', ' ORDER BY id) FROM dish_parts": "4 7 Noodles 200.0 0.0 700.0, 4 - Eggs 120.0 0.0 180.0",
+	} {
+		var got string
+		if err := conn.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", query, got, err, want)
+		}
+	}
+}

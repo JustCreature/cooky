@@ -5,6 +5,7 @@ import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
 import { describeOrigin } from "../../ui/origin";
+import { readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
@@ -17,7 +18,18 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
   const [person, setPerson] = useState(entry.person);
   const [date, setDate] = useState(entry.date);
   const [amount, setAmount] = useState(entry.amount ?? "");
-  const [, run] = useBusy();
+  const [percent, setPercent] = useState(String(Math.round((entry.percent ?? 0) * 10) / 10));
+  const [busy, run] = useBusy();
+  const save = async (body: Schemas["EntryChange"]) => {
+    await change("macros", api.PATCH("/api/macros/diary/{id}", { params: { path: { id: entry.id } }, body: { meal, person, date, ...body } }));
+    onClose();
+  };
+  const savePortion = () =>
+    run(async () => {
+      const portion = readAmount(percent, "Portion");
+      if (!portion || portion > 100) throw new Error("The portion is between 1 and 100 percent");
+      await save({ percent: portion });
+    });
   return (
     <Sheet title="Edit food" onClose={onClose}>
       <Pills label="Meal" options={meals} value={meal} onChange={setMeal} />
@@ -29,21 +41,29 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
           <Button label="›" name="Day after" onPress={() => setDate(addDays(date, 1))} />
         </View>
       </View>
-      <Text style={styles.text}>{`What was eaten, not per 100 g · ${describeOrigin(entry)}`}</Text>
-      <Field aria-label="Portion" placeholder="Portion, for example 250 g" value={amount} onChangeText={setAmount} />
-      <ByHand
-        label="Save"
-        entry={entry}
-        onSave={(food) =>
-          run(async () => {
-            const { name, macros } = food();
-            const typed = (["kcal", "carbs", "fat", "protein"] as const).some((key) => macros[key] !== Math.round(entry[key] * 10) / 10);
-            const body = { meal, person, date, name, amount, macros: typed ? macros : undefined }; // the form shows rounded numbers
-            await change("macros", api.PATCH("/api/macros/diary/{id}", { params: { path: { id: entry.id } }, body }));
-            onClose();
-          })
-        }
-      />
+      {entry.dish_id !== undefined ? (
+        <View style={styles.day}>
+          <Field aria-label="Percent of the dish" inputMode="decimal" value={percent} onChangeText={setPercent} />
+          <Text style={styles.text}>% of the dish</Text>
+          <Button label="Save" name="Save food" kind="primary" disabled={busy} onPress={savePortion} />
+        </View>
+      ) : (
+        <>
+          <Text style={styles.text}>{`What was eaten, not per 100 g · ${describeOrigin(entry)}`}</Text>
+          <Field aria-label="Portion" placeholder="Portion, for example 250 g" value={amount} onChangeText={setAmount} />
+          <ByHand
+            label="Save"
+            entry={entry}
+            onSave={(food) =>
+              run(async () => {
+                const { name, macros } = food();
+                const typed = (["kcal", "carbs", "fat", "protein"] as const).some((key) => macros[key] !== Math.round(entry[key] * 10) / 10);
+                await save({ name, amount, macros: typed ? macros : undefined }); // the form shows rounded numbers
+              })
+            }
+          />
+        </>
+      )}
     </Sheet>
   );
 }

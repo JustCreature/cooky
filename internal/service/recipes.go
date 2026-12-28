@@ -55,31 +55,43 @@ func (s *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
 }
 
 func nutrition(ingredients []domain.Ingredient, products []domain.Product) domain.Nutrition {
-	known := make(map[int64]domain.Product, len(products))
-	for _, p := range products {
-		known[p.ID] = p
-	}
 	total := domain.Nutrition{Missing: []string{}}
 	var blend domain.Blend
 	for _, i := range ingredients {
 		if i.Amount == 0 { // "to taste"
 			continue
 		}
-		var product domain.Product
-		if i.ProductID != nil {
-			product = known[*i.ProductID]
-		}
-		grams, ok := product.Grams(i.Amount, i.Unit)
-		if !ok || !product.HasNutrition() {
+		part := partOf(i, products)
+		if part == nil {
 			total.Missing = append(total.Missing, i.Name)
 			continue
 		}
-		part := product.In(grams)
-		total.Macros = total.Plus(part)
-		blend.Add(part.Kcal, product.Origin)
+		total.Macros = total.Plus(part.Whole)
+		blend.Add(part.Whole.Kcal, part.Origin)
 	}
 	total.Origin = blend.Origin()
 	return total
+}
+
+// parts are the ingredients whose nutrition the fridge knows, as parts of a dish.
+func parts(ingredients []domain.Ingredient, products []domain.Product) []domain.DishPart {
+	var all []domain.DishPart
+	for _, i := range ingredients {
+		if part := partOf(i, products); part != nil && part.InDish > 0 {
+			all = append(all, *part)
+		}
+	}
+	return all
+}
+
+func partOf(i domain.Ingredient, products []domain.Product) *domain.DishPart {
+	for _, p := range products {
+		if grams, ok := p.Grams(i.Amount, i.Unit); ok && i.IsOf(p.ID) && p.HasNutrition() {
+			part := domain.PartOf(p.Used(grams))
+			return &part
+		}
+	}
+	return nil
 }
 
 // Create adds a recipe to the library. It does not touch the shopping list, because nobody has planned to cook it yet.

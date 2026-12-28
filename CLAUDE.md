@@ -25,6 +25,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - The fridge has `have / low / out` for every product, and a quantity (`default_unit`: g, ml or pcs) when it is known. The owner added that
   later; the PRD has only the levels. A known quantity decides, `NULL` means that nobody knows, and it is better to say so than to guess.
   Level and quantity change only through the methods in `domain/quantity.go`, which keep them in agreement.
+- A dish in the diary is a record of its own (`dishes`, `dish_parts`), which everybody eats a `portion` of. `eaten_parts` has only what somebody ate more or less
+  of. So a recipe can change or go without changing the past, and one correction of the dish (`Macros.CorrectDish`) is right for both people and the fridge.
 - Food leaves the fridge in two places: `Cooking.Finish` and logging a product in the diary. A diary entry remembers how much was eaten
   and how much of that the fridge had (`eaten_grams`, `taken_grams`), so removing it or changing its portion (`times`) puts the right amount
   back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.

@@ -82,7 +82,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.Gemini.Decision, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
 	matcher := service.NewMatcher(judge)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
-	cooking := service.NewCooking(cookingRepo, recipes, fridge, hub, now)
+	cooking := service.NewCooking(cookingRepo, recipes, fridge, hub, cfg.Zone, now)
 	timersRepo := repo.NewTimers(db)
 	timers := service.NewTimers(timersRepo, hub, now)
 	media := service.NewMedia(repo.NewMedia(db),

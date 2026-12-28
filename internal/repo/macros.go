@@ -52,27 +52,55 @@ func (r *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, err
 }
 
 func entries(ctx context.Context, db querier, where string, arg any) ([]domain.MacroEntry, error) {
-	return collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
+	found, err := collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
 		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Source, &e.Confidence,
-			&e.ProductID, &e.Eaten, &e.Taken)
+			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.Portion, &e.RecipeID)
 	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs, source, confidence,
-		product_id, eaten_grams, taken_grams
+		product_id, eaten_grams, taken_grams, dish_id, portion, (SELECT recipe_id FROM dishes WHERE dishes.id = dish_id)
 		FROM macro_logs WHERE `+where, arg)
+	for i := range found {
+		if e := &found[i]; err == nil && e.DishID != nil {
+			var parts []domain.DishPart
+			parts, err = dishParts(ctx, db, *e.DishID, e.ID)
+			e.Serve(e.Portion, parts)
+		}
+	}
+	return found, err
 }
 
 // Correct changes an entry, and takes the difference out of the fridge or puts it back.
-func (r *Macros) Correct(ctx context.Context, id int64, change func(*domain.MacroEntry)) error {
+func (r *Macros) Correct(ctx context.Context, id int64, change func(*domain.MacroEntry) error) error {
 	return r.edit(ctx, id, func(tx *sql.Tx, e domain.MacroEntry) error {
 		before := e.Eaten
-		change(&e)
+		if err := change(&e); err != nil {
+			return err
+		}
 		if err := moveStock(ctx, tx, &e, before); err != nil {
 			return err
 		}
-		return mustAffect(tx.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?, grams_or_portion = ?,
-			kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ? WHERE id = ?`,
-			e.Date, e.Person, e.Meal, e.Name, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.Eaten, e.Taken, id))
+		return updateEntry(ctx, tx, e)
 	})
+}
+
+func updateEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) error {
+	if err := mustAffect(tx.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?, grams_or_portion = ?,
+		kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ?, dish_id = ?, portion = ? WHERE id = ?`,
+		e.Date, e.Person, e.Meal, e.Name, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.Eaten, e.Taken, e.DishID, e.Portion, e.ID)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM eaten_parts WHERE log_id = ?", e.ID); err != nil {
+		return fmt.Errorf("forget own amounts: %w", err)
+	}
+	for _, p := range e.Parts {
+		if !p.Own {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO eaten_parts (log_id, part_id, grams) VALUES (?, ?, ?)", e.ID, p.ID, p.Grams); err != nil {
+			return fmt.Errorf("store own amount: %w", err)
+		}
+	}
+	return nil
 }
 
 // edit reads an entry and changes it in one transaction.
@@ -145,10 +173,10 @@ func (r *Macros) Add(ctx context.Context, e domain.MacroEntry) (int64, error) {
 
 func insertEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) (id int64, err error) {
 	if err := tx.QueryRowContext(ctx, `INSERT INTO macro_logs
-		(log_date, person, meal_type, entry_name, session_id, product_id, grams_or_portion, kcal, protein, fat, carbs, source, confidence,
+		(log_date, person, meal_type, entry_name, dish_id, portion, product_id, grams_or_portion, kcal, protein, fat, carbs, source, confidence,
 		eaten_grams, taken_grams)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-		e.Date, e.Person, e.Meal, e.Name, e.SessionID, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		e.Date, e.Person, e.Meal, e.Name, e.DishID, e.Portion, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence,
 		e.Eaten, e.Taken).Scan(&id); err != nil {
 		return 0, fmt.Errorf("log food: %w", err)
 	}

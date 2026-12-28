@@ -22,12 +22,13 @@ type Cooking struct {
 	recipes *Recipes
 	fridge  *Fridge
 	hub     *events.Hub
+	zone    *time.Location
 	now     func() time.Time
 }
 
 // NewCooking returns a Cooking service.
-func NewCooking(r *repo.Cooking, recipes *Recipes, fridge *Fridge, hub *events.Hub, now func() time.Time) *Cooking {
-	return &Cooking{repo: r, recipes: recipes, fridge: fridge, hub: hub, now: now}
+func NewCooking(r *repo.Cooking, recipes *Recipes, fridge *Fridge, hub *events.Hub, zone *time.Location, now func() time.Time) *Cooking {
+	return &Cooking{repo: r, recipes: recipes, fridge: fridge, hub: hub, zone: zone, now: now}
 }
 
 // Active returns the session in progress (or nil) and the server time that its timers refer to.
@@ -223,7 +224,7 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 	if err != nil {
 		return err
 	}
-	err = s.repo.Finish(ctx, now, func(session *domain.Session) ([]domain.MacroEntry, *domain.RecipeDraft, error) {
+	err = s.repo.Finish(ctx, now, func(session *domain.Session) (repo.Served, error) {
 		session.Status = domain.SessionAbandoned
 		if completed {
 			session.Status = domain.SessionCompleted
@@ -234,15 +235,17 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 			}
 			done, err := t.Apply(domain.ActionDone, 0, now)
 			if err != nil {
-				return nil, nil, err
+				return repo.Served{}, err
 			}
 			session.Timers[i] = done
 		}
+		served := repo.Served{On: now.In(s.zone).Format(time.DateOnly), Keep: keep(*session)}
 		if !completed || meal == nil {
-			return nil, keep(*session), nil
+			return served, nil
 		}
-		eaten, err := split(*session, *meal)
-		return eaten, keep(*session), err
+		served.On = meal.Date
+		served.Eaten, err = split(*session, *meal)
+		return served, err
 	})
 	if err != nil {
 		return err
@@ -279,8 +282,7 @@ func (s *Cooking) asCooked(ctx context.Context, title string) (func(domain.Sessi
 
 // split divides the dish between both people.
 func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, error) {
-	total, origin := session.Total()
-	if total.Kcal == 0 {
+	if total, _ := session.Total(); total.Kcal == 0 {
 		return nil, fmt.Errorf("%w: add the products you used before logging the meal", domain.ErrInvalid)
 	}
 	var eaten []domain.MacroEntry
@@ -291,10 +293,13 @@ func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, er
 		if share.percent <= 0 {
 			continue
 		}
-		eaten = append(eaten, domain.MacroEntry{
-			Date: meal.Date, Person: share.person, Meal: meal.Meal, Name: session.RecipeTitle, SessionID: &session.ID,
-			Amount: fmt.Sprintf("%d%%", share.percent), Macros: total.Times(float64(share.percent) / 100), Origin: origin,
-		})
+		entry := domain.MacroEntry{Date: meal.Date, Person: share.person, Meal: meal.Meal, Name: session.RecipeTitle}
+		parts := make([]domain.DishPart, 0, len(session.Used))
+		for _, u := range session.Used {
+			parts = append(parts, domain.PartOf(u))
+		}
+		entry.Serve(float64(share.percent)/100, parts)
+		eaten = append(eaten, entry)
 	}
 	return eaten, nil
 }
