@@ -173,12 +173,13 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 	}
 	calls, answered, waiting := make(chan []gemini.Call, 20), make(chan outcome, 20), 0
 	go func() { // one after the other: calls can build on each other
+		var before done
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case list := <-calls:
-				result, err := s.answer(ctx, talk, list)
+				result, err := s.answer(ctx, talk, list, &before)
 				answered <- outcome{result, err}
 			}
 		}
@@ -293,16 +294,31 @@ const goodbye = "goodbye"
 func kitchenTools() []gemini.Tool {
 	return []gemini.Tool{
 		{Name: "kitchen", Description: kitchenTool, Input: object(map[string]any{
-			"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voiceWatch, voiceShopping, voiceTask, voiceApp),
+			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceShopping, voiceTask, voiceApp),
 			"text": text(), "timer": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
 		}, "kind", "text")},
 		{Name: goodbye, Description: "Ends the conversation.", Input: object(map[string]any{})},
 	}
 }
 
+// done is the last thing that the model has called for.
+type done struct {
+	wish   voiceWish
+	result string
+	at     time.Time
+}
+
+const sameCall = 3 * time.Second
+
+// again reports whether the model repeats a call at once: it does that sometimes, and nobody can say "two more minutes" twice as fast. People do
+// say "next, next".
+func (d *done) again(w voiceWish) bool {
+	return w == d.wish && w.Kind != voiceNext && w.Kind != voiceRepeat && time.Since(d.at) < sameCall
+}
+
 // answer does what the model has called for, also when somebody hangs up meanwhile: half a meal in the diary helps nobody. What goes wrong
 // is an answer, too, so that people hear about it. It returns what they should hear.
-func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) (string, error) {
+func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, before *done) (string, error) {
 	var results []string
 	for _, call := range calls {
 		if call.Name == goodbye {
@@ -320,6 +336,13 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) (str
 			return "", err
 		}
 		wish.Heard = strings.TrimSpace(wish.Text)
+		if before.again(wish) {
+			slog.InfoContext(ctx, "the voice asked for the same thing twice", "kind", wish.Kind)
+			if err := talk.Answer(call, "This was the same call again, so nothing more was done. "+before.result, false); err != nil {
+				return "", err
+			}
+			continue
+		}
 		slog.InfoContext(ctx, "the voice used the kitchen", "kind", wish.Kind)
 		working, cancel := detach(ctx, s.stopping)
 		reply, err := s.act(working, wish)
@@ -330,6 +353,9 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call) (str
 		case err != nil:
 			slog.ErrorContext(ctx, "the voice could not use the kitchen", "err", err)
 			reply.Text = "That did not work because of an error in the app."
+		}
+		if *before = (done{}); err == nil { // what has failed can be tried again
+			*before = done{wish, reply.Text, time.Now()}
 		}
 		if err := talk.Answer(call, reply.Text, true); err != nil && ctx.Err() == nil {
 			return "", err

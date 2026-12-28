@@ -808,10 +808,14 @@ components:
       additionalProperties: false
       properties:
         ends_at:
-          description: Only of a countdown, which counts the overtime after that. A timer without it is a stopwatch
+          description: Only of a countdown that runs, which counts the overtime after that
           format: date-time
           type: string
         id:
+          format: int64
+          type: integer
+        left_seconds:
+          description: "Of a countdown that does not run, because it was paused or not started yet: what is left. A timer without this and without ends_at is a stopwatch"
           format: int64
           type: integer
         name:
@@ -824,9 +828,13 @@ components:
           format: date-time
           type: string
         stopped_at:
-          description: Of a stopwatch that was stopped, so it shows the time until then
+          description: Of a stopwatch that was paused, so it shows the time until then
           format: date-time
           type: string
+        warn_seconds:
+          description: The household hears about a countdown when this much is left, and again when it is over
+          format: int64
+          type: integer
       required:
         - id
         - name
@@ -2020,6 +2028,15 @@ components:
           maximum: 86400
           minimum: 1
           type: integer
+        waits:
+          description: Only prepare the countdown. It starts when somebody says so
+          type: boolean
+        warn_seconds:
+          description: Tell the household when this much is left, and again when it is over
+          format: int64
+          maximum: 86400
+          minimum: 0
+          type: integer
       type: object
     Step:
       additionalProperties: false
@@ -2163,6 +2180,10 @@ components:
         step_num:
           format: int64
           type: integer
+        warn_sec:
+          description: The household hears about it when this much is left, and again when it is over
+          format: int64
+          type: integer
       required:
         - id
         - step_num
@@ -2183,9 +2204,15 @@ components:
         name:
           maxLength: 24
           type: string
-        stop:
-          description: "Of a stopwatch: ends it, and keeps the time on the screen until somebody removes it"
+        running:
+          description: false pauses a timer, which keeps its time, and true starts it or lets it go on. To get rid of a timer, remove it instead
           type: boolean
+        warn_seconds:
+          description: "Of a countdown: tell the household when this much is left. 0 for not any more"
+          format: int64
+          maximum: 86400
+          minimum: 0
+          type: integer
       type: object
     TimerInputBody:
       additionalProperties: false
@@ -5362,7 +5389,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Start a countdown, also as a reminder in some minutes, or a stopwatch that counts up until somebody stops it
+      summary: Start or prepare a countdown, also as a reminder in some minutes, or start a stopwatch that counts up until somebody stops it
       tags:
         - Timers
   /api/timers/{id}:
@@ -5439,7 +5466,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Rename a timer, extend a countdown, or stop a stopwatch
+      summary: Pause or start a timer, rename it, extend a countdown, or tell the household when some of its time is left
       tags:
         - Timers
   /api/uploads:

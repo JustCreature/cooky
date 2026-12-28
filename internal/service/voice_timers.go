@@ -10,7 +10,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// startTimer starts a countdown or a stopwatch that does not belong to the recipe.
+// startTimer starts or prepares a countdown, or starts a stopwatch, that does not belong to the recipe.
 func (s *Voice) startTimer(ctx context.Context, wish voiceWish, l language) (string, error) {
 	lasts := wish.length()
 	switch {
@@ -19,30 +19,42 @@ func (s *Voice) startTimer(ctx context.Context, wish voiceWish, l language) (str
 	case lasts == 0:
 		return l.say("How long should the timer run?"), nil
 	}
-	timer, err := s.timers.Start(ctx, wish.Timer, lasts)
-	if err != nil {
+	timer, err := s.timers.Start(ctx, wish.Timer, lasts, wish.Kind == voicePrepare, 0)
+	switch {
+	case err != nil:
 		return "", err
-	}
-	if timer.EndsAt == nil {
+	case !timer.CountsDown():
 		return l.say("Started: %s. It counts until you stop it.", timer.Name), nil
+	case timer.Paused():
+		return l.say("Prepared: %s, %s. Say start when you need it.", timer.Name, l.timeLeft(timer.Seconds)), nil
+	default:
+		return l.say("Started: %s, %s.", timer.Name, l.timeLeft(timer.Seconds)), nil
 	}
-	return l.say("Started: %s, %s.", timer.Name, l.timeLeft(timer.Seconds)), nil
 }
 
 // ownTimer does what somebody wants with the timers that do not belong to the recipe. It returns false when one of its steps is meant.
 func (s *Voice) ownTimer(ctx context.Context, steps []domain.Timer, wish voiceWish, l language) (string, bool, error) {
-	if wish.Kind != voiceStop && wish.Kind != voiceLeft && wish.Kind != voiceAdjust {
+	if wish.Kind == voiceNext || wish.Kind == voiceRepeat {
 		return "", false, nil
 	}
 	timers, now, err := s.timers.List(ctx)
-	if err != nil || len(timers) == 0 {
+	if err != nil {
 		return "", false, err
 	}
 	step := cmp.Or(soonest(steps, domain.TimerRunning, now), soonest(steps, domain.TimerPaused, now))
 	said, known := saysName(wish.Timer), false
 	if meant := named(timers, wish.Timer); len(meant) > 0 {
 		timers, step, said, known = meant, nil, true, true
-	} else if meantStep(steps, wish.Timer, now) != nil {
+	} else {
+		if meantStep(steps, wish.Timer, now) != nil {
+			return "", false, nil
+		}
+		timers = slices.DeleteFunc(timers, func(t domain.KitchenTimer) bool { return !possible(wish.Kind, t, now) })
+		if wish.Kind == voiceStart {
+			step = s.waiting(steps, now)
+		}
+	}
+	if len(timers) == 0 {
 		return "", false, nil
 	}
 
@@ -62,7 +74,7 @@ func (s *Voice) ownTimer(ctx context.Context, steps []domain.Timer, wish voiceWi
 	switch {
 	case !said && (len(over) == 1 || len(over) > 1 && wish.Kind == voiceStop):
 		timers, step = over, nil
-	case !said && len(over) == 0 && step != nil && step.Remaining(now) <= 0:
+	case !said && len(over) == 0 && step != nil && wish.Kind != voiceStart && step.Remaining(now) <= 0:
 		return "", false, nil
 	case known && allOver && wish.Kind == voiceStop:
 	case len(timers) > 1, step != nil, said && !known: // never do something with another one than people have said
@@ -85,29 +97,89 @@ func (s *Voice) ownTimer(ctx context.Context, steps []domain.Timer, wish voiceWi
 	return strings.Join(replies, " "), true, nil
 }
 
-// changeTimer stops or extends one timer.
+// possible reports whether somebody can mean a timer without its name: nobody starts what is running.
+func possible(kind string, t domain.KitchenTimer, now time.Time) bool {
+	switch kind {
+	case voiceStart:
+		return t.Paused()
+	case voicePause:
+		return !t.Paused() && !t.Over(now)
+	case voiceWarn:
+		return t.CountsDown() && !t.Over(now)
+	default:
+		return true
+	}
+}
+
+// waiting returns the step whose timer somebody can mean with "start": one that was paused, or the current one.
+func (s *Voice) waiting(steps []domain.Timer, now time.Time) *domain.Timer {
+	if paused := soonest(steps, domain.TimerPaused, now); paused != nil {
+		return paused
+	}
+	if step := s.current(steps); step != nil && step.Status == domain.TimerIdle && step.EstSec > 0 {
+		return step
+	}
+	return nil
+}
+
+// changeTimer does something with one timer.
 func (s *Voice) changeTimer(ctx context.Context, t domain.KitchenTimer, wish voiceWish, now time.Time, l language) (string, error) {
+	change := domain.TimerChange{}
 	switch {
-	case wish.Kind == voiceAdjust && t.EndsAt == nil:
+	case wish.Kind == voiceStart && t.Paused():
+		change.Running = new(true)
+		_, err := s.timers.Change(ctx, t.ID, change)
+		return l.say("Started: %s, %s.", t.Name, l.counted(t, now)), err
+	case wish.Kind == voiceStart && !t.Over(now):
+		return l.say("%s is already running, %s.", t.Name, l.counted(t, now)), nil
+	case wish.Kind == voicePause && t.Paused():
+		return l.say("%s is paused, %s.", t.Name, l.counted(t, now)), nil
+	case wish.Kind == voicePause && !t.Over(now):
+		change.Running = new(false)
+		_, err := s.timers.Change(ctx, t.ID, change)
+		return l.say("Paused: %s, %s.", t.Name, l.counted(t, now)), err
+	case wish.Kind == voiceStart, wish.Kind == voicePause:
+		return l.say("%s: %s.", t.Name, l.counted(t, now)), nil
+	case !t.CountsDown() && (wish.Kind == voiceAdjust || wish.Kind == voiceWarn):
 		return l.say("%s counts up, so it has no end.", t.Name), nil
+	case wish.Kind == voiceWarn:
+		if reply := l.noWarning(t.Name, wish.length(), t.Counted(now)); reply != "" {
+			return reply, nil
+		}
+		change.Warn = new(int(wish.length() / time.Second))
+		_, err := s.timers.Change(ctx, t.ID, change)
+		return l.say("I will tell you when %s has %s.", t.Name, l.timeLeft(*change.Warn)), err
 	case wish.Kind == voiceAdjust && wish.length() == 0:
 		return l.say("By how many minutes?"), nil
 	case wish.Kind == voiceAdjust:
 		t, err := s.timers.Change(ctx, t.ID, domain.TimerChange{AddSeconds: int(wish.length() / time.Second)})
 		return l.say("%s: %s.", t.Name, l.counted(t, now)), err
-	case t.EndsAt == nil && t.StoppedAt == nil: // it stays on the screen, so that people can read the time
-		t, err := s.timers.Change(ctx, t.ID, domain.TimerChange{Stop: true})
+	case !t.CountsDown() && !t.Paused(): // it stays on the screen, so that people can read the time
+		change.Running = new(false)
+		t, err := s.timers.Change(ctx, t.ID, change)
 		return l.say("%s: %s.", t.Name, l.counted(t, now)), err
-	case t.EndsAt != nil && !t.Over(now):
+	case t.CountsDown() && !t.Over(now):
 		return l.say("Stopped: %s, %s.", t.Name, l.counted(t, now)), s.timers.Remove(ctx, t.ID)
 	default:
 		return l.say("%s is done.", t.Name), s.timers.Remove(ctx, t.ID)
 	}
 }
 
+// noWarning says why nobody can hear about a timer when this much is left. It is empty when that works.
+func (l language) noWarning(name string, before time.Duration, left int) string {
+	switch {
+	case before <= 0:
+		return l.say("How much time should be left then?")
+	case int(before/time.Second) >= left:
+		return l.say("%s has less time than that: %s.", name, l.timeLeft(left))
+	default:
+		return ""
+	}
+}
+
 // counted says what a timer shows: the time left of a countdown, or the time so far.
 func (l language) counted(t domain.KitchenTimer, now time.Time) string {
-	if t.EndsAt != nil {
+	if t.CountsDown() {
 		return l.timeLeft(t.Counted(now))
 	}
 	return l.duration(t.Counted(now))

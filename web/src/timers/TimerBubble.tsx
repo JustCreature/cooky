@@ -6,9 +6,9 @@ import { formatSeconds } from "../cooking/timers";
 import { color, radius } from "../theme";
 import { Icon } from "../ui/Icon";
 import { useBusy } from "../ui/useBusy";
-import { useAlarm } from "./alarm";
+import { useAlarm, useWarning } from "./alarm";
 import { TimerSheet } from "./TimerSheet";
-import { counted, isOver, type KitchenTimer, tintOf } from "./timers";
+import { almostOver, counted, countsDown, isOver, isPaused, type KitchenTimer, tintOf } from "./timers";
 import { removeTimer, useTimers } from "./TimersContext";
 
 /** All timers in one line above the bottom bar, on every tab. */
@@ -27,6 +27,7 @@ function Chips({ timers, onOpen }: { timers: KitchenTimer[]; onOpen: () => void 
   const now = useServerNow();
   const over = timers.filter((timer) => isOver(timer, now));
   useAlarm(over);
+  useWarning(almostOver(timers, now).map((timer) => ({ ...timer, left: timer.warn_seconds ?? 0 })));
   const others = timers.filter((timer) => !isOver(timer, now));
   return (
     <View role="group" aria-label="Running timers" style={styles.bubble}>
@@ -40,22 +41,21 @@ function Chips({ timers, onOpen }: { timers: KitchenTimer[]; onOpen: () => void 
   );
 }
 
-/** A tap opens the timers, or removes one that is over or stopped: then somebody has noticed it. */
+/** A tap opens the timers, or removes one that is over: then somebody has noticed it. */
 function Chip({ timer, now, onOpen }: { timer: KitchenTimer; now: number; onOpen: () => void }) {
   const [, run] = useBusy();
   const over = isOver(timer, now);
-  const finished = over || timer.stopped_at !== undefined;
   return (
     <Pressable
       role="button"
-      aria-label={finished ? `Dismiss ${timer.name}` : `Timer ${timer.name}`}
-      onPress={() => (finished ? run(() => removeTimer(timer.id)) : onOpen())}
+      aria-label={over ? `Dismiss ${timer.name}` : `Timer ${timer.name}${isPaused(timer) ? ", paused" : ""}`}
+      onPress={() => (over ? run(() => removeTimer(timer.id)) : onOpen())}
       style={[styles.chip, { backgroundColor: tintOf(timer, now) }]}
     >
-      <Icon name={timer.ends_at === undefined ? "stopwatch" : "hourglass"} color={color.onAccent} size={18} />
+      <Icon name={isPaused(timer) ? "pause" : countsDown(timer) ? "hourglass" : "stopwatch"} color={color.onAccent} size={18} />
       <Text numberOfLines={1} style={styles.name}>{timer.name}</Text>
       <Text style={styles.time}>{formatSeconds(counted(timer, now))}</Text>
-      {finished && <Icon name="check" color={color.onAccent} size={18} />}
+      {over && <Icon name="check" color={color.onAccent} size={18} />}
     </Pressable>
   );
 }

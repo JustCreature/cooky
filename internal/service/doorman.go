@@ -20,7 +20,7 @@ const (
 	firstWords  = 25                      // characters that show what the model talks about
 
 	someoneTalks = `A microphone in a kitchen is always on. Two people live there. A voice assistant called %q listens as well. It runs timers and the steps of a
-recipe, changes recipes, keeps the shopping list, the fridge, the calendar and a food diary, knows the weather, and answers questions about cooking. It has no hands and knows
+recipe, changes recipes, keeps the shopping list, the fridge, the calendar and a food diary, writes down feedback about its app, knows the weather, and answers questions about cooking. It has no hands and knows
 nothing else about the lives of the people. Its name can be written as it sounds.`
 )
 

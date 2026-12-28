@@ -49,11 +49,39 @@ test("runs countdowns and stopwatches next to everything else", async ({ page })
   await chip("Timer Eggs").click();
   await dialog(page).getByRole("button", { name: "Extend Eggs" }).click();
   await expect(dialog(page).getByRole("listitem", { name: "Eggs" })).toContainText("02:");
-  await dialog(page).getByRole("button", { name: "Stop Dough" }).click();
+  await dialog(page).getByRole("button", { name: "Pause Dough" }).click();
   await dialog(page).getByRole("button", { name: "Remove Eggs" }).click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await chip("Dismiss Dough").click(); // stopped, and somebody has read the time
+  await chip("Timer Dough, paused").click(); // it keeps its time, and does not disappear by accident
+  await dialog(page).getByRole("button", { name: "Remove Dough" }).click();
   await expect(bubble(page)).toBeHidden();
+});
+
+test("prepares, starts and pauses a countdown, and says when it is almost over", async ({ page }) => {
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    window.speechSynthesis.speak = (speech) => void spoken.push(speech.text);
+  });
+  const beeps = await countBeeps(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Timers" }).click();
+  await dialog(page).getByRole("textbox", { name: "Seconds" }).fill("8");
+  await dialog(page).getByRole("textbox", { name: "Warn at minute" }).fill("0.1");
+  await dialog(page).getByRole("textbox", { name: "Name" }).fill("Tea");
+  await dialog(page).getByRole("button", { name: "Prepare timer" }).click();
+  const tea = dialog(page).getByRole("listitem", { name: "Tea" });
+  await expect(tea).toContainText("00:08");
+  await page.waitForTimeout(1500);
+  await expect(tea).toContainText("00:08"); // it waits
+  await dialog(page).getByRole("button", { name: "Start Tea" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Tea: 6 seconds");
+  expect(await beeps()).toBe(2);
+  await dialog(page).getByRole("button", { name: "Pause Tea" }).click();
+  await page.waitForTimeout(6000);
+  await expect(tea).toContainText(/00:0[456]/); // it would be over by now
+  await expect(dialog(page).getByRole("button", { name: "Start Tea" })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { spoken: string[] }).spoken.filter(Boolean))).toEqual([]); // the assistant is off
 });
 
 test("many timers stay in one line, and nothing covers them", async ({ page, request }) => {

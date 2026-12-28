@@ -29,6 +29,7 @@ const (
 	ActionDone   = "done"
 	ActionReset  = "reset"
 	ActionAdjust = "adjust"
+	ActionWarn   = "warn"
 )
 
 // minIdleSec is the shortest length that -1m leaves on a timer before it is started.
@@ -224,6 +225,7 @@ type Timer struct {
 	PausedRemainingSec *int       `json:"paused_remaining_sec,omitempty" doc:"Set while paused, negative in overtime"`
 	ActualSec          *int       `json:"actual_sec,omitempty" doc:"Real duration, set when done"`
 	Status             string     `json:"status" enum:"idle,running,paused,done"`
+	WarnSec            int        `json:"warn_sec,omitempty" doc:"The household hears about it when this much is left, and again when it is over"`
 }
 
 // DueTimer is a timer that ended and needs an alert.
@@ -232,6 +234,7 @@ type DueTimer struct {
 	Label       string
 	RecipeTitle string // empty when it does not belong to a recipe
 	EndsAt      time.Time
+	Left        int // seconds, when it is not over yet, but somebody wants to know that
 }
 
 // Remaining is the time left in seconds, negative in overtime.
@@ -246,10 +249,10 @@ func (t Timer) Remaining(now time.Time) int {
 	}
 }
 
-// Apply returns the timer after an action. deltaSec is only used by ActionAdjust.
+// Apply returns the timer after an action. deltaSec is only used by ActionAdjust, and by ActionWarn for the time that is left then.
 func (t Timer) Apply(action string, deltaSec int, now time.Time) (Timer, error) {
 	switch {
-	case t.EstSec == 0 && (action == ActionStart || action == ActionAdjust):
+	case t.EstSec == 0 && (action == ActionStart || action == ActionAdjust || action == ActionWarn):
 		return t, fmt.Errorf("%w: this step has no timer", ErrInvalid)
 
 	case action == ActionStart && (t.Status == TimerIdle || t.Status == TimerPaused):
@@ -271,6 +274,13 @@ func (t Timer) Apply(action string, deltaSec int, now time.Time) (Timer, error) 
 	case action == ActionReset:
 		t.Status, t.AdjustSec = TimerIdle, 0
 		t.EndsAt, t.PausedRemainingSec, t.ActualSec = nil, nil, nil
+		return t, nil
+
+	case action == ActionWarn && t.Status != TimerDone:
+		if err := warnable(t.Label, deltaSec, t.Remaining(now)); err != nil {
+			return t, err
+		}
+		t.WarnSec = deltaSec
 		return t, nil
 
 	case action == ActionAdjust:

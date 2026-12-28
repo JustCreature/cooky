@@ -10,7 +10,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const kitchenTimerColumns = "id, name, started_at, ends_at, stopped_at"
+const kitchenTimerColumns = "id, name, started_at, ends_at, stopped_at, left_seconds, warn_seconds"
 
 // Timers stores the timers that do not belong to a recipe.
 type Timers struct{ db *sql.DB }
@@ -19,7 +19,7 @@ type Timers struct{ db *sql.DB }
 func NewTimers(db *sql.DB) *Timers { return &Timers{db: db} }
 
 func kitchenTimerFields(t *domain.KitchenTimer) []any {
-	return []any{&t.ID, &t.Name, &t.StartedAt, &t.EndsAt, &t.StoppedAt}
+	return []any{&t.ID, &t.Name, &t.StartedAt, &t.EndsAt, &t.StoppedAt, &t.Left, &t.Warn}
 }
 
 // List returns all timers, the oldest one first.
@@ -32,8 +32,8 @@ func (r *Timers) List(ctx context.Context) ([]domain.KitchenTimer, error) {
 
 // Create stores a new timer and returns it with its id.
 func (r *Timers) Create(ctx context.Context, t domain.KitchenTimer) (domain.KitchenTimer, error) {
-	err := r.db.QueryRowContext(ctx, "INSERT INTO timers (name, started_at, ends_at) VALUES (?, ?, ?) RETURNING id",
-		t.Name, t.StartedAt, t.EndsAt).Scan(&t.ID)
+	err := r.db.QueryRowContext(ctx, "INSERT INTO timers (name, started_at, ends_at, left_seconds, warn_seconds, warn_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+		t.Name, t.StartedAt, t.EndsAt, t.Left, t.Warn, domain.WarnAt(t.EndsAt, t.Warn, t.StartedAt)).Scan(&t.ID)
 	if err != nil {
 		return t, fmt.Errorf("create timer: %w", err)
 	}
@@ -60,8 +60,9 @@ func (r *Timers) Update(ctx context.Context, id int64, now time.Time, change fun
 	}
 	// A timer that runs again deserves a new alert.
 	again := t.EndsAt != nil && t.EndsAt.After(now)
-	if err := mustAffect(tx.ExecContext(ctx, `UPDATE timers SET name = ?, ends_at = ?, stopped_at = ?,
-		notified = CASE WHEN ? THEN 0 ELSE notified END WHERE id = ?`, t.Name, t.EndsAt, t.StoppedAt, again, id)); err != nil {
+	if err := mustAffect(tx.ExecContext(ctx, `UPDATE timers SET name = ?, started_at = ?, ends_at = ?, stopped_at = ?, left_seconds = ?, warn_seconds = ?, warn_at = ?,
+		notified = CASE WHEN ? THEN 0 ELSE notified END WHERE id = ?`,
+		t.Name, t.StartedAt, t.EndsAt, t.StoppedAt, t.Left, t.Warn, domain.WarnAt(t.EndsAt, t.Warn, now), again, id)); err != nil {
 		return t, err
 	}
 	return t, tx.Commit()
@@ -72,17 +73,27 @@ func (r *Timers) Delete(ctx context.Context, id int64) error {
 	return mustAffect(r.db.ExecContext(ctx, "DELETE FROM timers WHERE id = ?", id))
 }
 
-// DueTimers returns countdowns that ended without an alert.
+// DueTimers returns countdowns that ended without an alert, and those that are almost over when somebody wants to hear about it.
 func (r *Timers) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTimer, error) {
-	return collect(ctx, r.db, func(rows *sql.Rows) (domain.DueTimer, error) {
+	due := func(rows *sql.Rows) (domain.DueTimer, error) {
 		var d domain.DueTimer
-		return d, rows.Scan(&d.ID, &d.Label, &d.EndsAt)
-	}, "SELECT id, name, ends_at FROM timers WHERE notified = 0 AND ends_at <= ? ORDER BY ends_at", now.UTC())
+		return d, rows.Scan(&d.ID, &d.Label, &d.EndsAt, &d.Left)
+	}
+	over, err := collect(ctx, r.db, due, "SELECT id, name, ends_at, 0 FROM timers WHERE notified = 0 AND ends_at <= ? ORDER BY ends_at", now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	soon, err := collect(ctx, r.db, due, "SELECT id, name, ends_at, warn_seconds FROM timers WHERE warn_at <= ? AND ends_at > ? ORDER BY ends_at", now.UTC(), now.UTC())
+	return append(over, soon...), err
 }
 
 // MarkNotified records that an alert was sent, unless the timer was extended in the meantime.
 func (r *Timers) MarkNotified(ctx context.Context, d domain.DueTimer) error {
-	if _, err := r.db.ExecContext(ctx, "UPDATE timers SET notified = 1 WHERE id = ? AND ends_at = ?", d.ID, d.EndsAt.UTC()); err != nil {
+	query := "UPDATE timers SET notified = 1 WHERE id = ? AND ends_at = ?"
+	if d.Left > 0 {
+		query = "UPDATE timers SET warn_at = NULL WHERE id = ? AND ends_at = ?"
+	}
+	if _, err := r.db.ExecContext(ctx, query, d.ID, d.EndsAt.UTC()); err != nil {
 		return fmt.Errorf("mark timer as notified: %w", err)
 	}
 	return nil

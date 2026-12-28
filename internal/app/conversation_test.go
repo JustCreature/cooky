@@ -381,3 +381,24 @@ func TestWhenGeminiCannotTalk(t *testing.T) {
 		t.Errorf("another website = %d, want 403", status)
 	}
 }
+
+// Models repeat a call sometimes, and then two more minutes were four.
+func TestTheSameCallTwiceIsDoneOnce(t *testing.T) {
+	k := start(t)
+	eggs := func(id, minutes string) string {
+		return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"adjust","text":"more time for the eggs","timer":"Eggs","minutes":` + minutes + `}}]}}`
+	}
+	k.startTimer(t, "Eggs", 300)
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		for _, c := range [][3]string{{"1", "2", "Eggs: 7 minutes left."}, {"2", "2", "nothing more was done. Eggs: 7 minutes left."}, {"3", "1", "Eggs: 8 minutes left."}} {
+			gemini.send(eggs(c[0], c[1]))
+			if answer := gemini.hear("toolResponse"); !strings.Contains(answer, c[2]) {
+				t.Errorf("answer = %s, want %s", answer, c[2])
+			}
+		}
+		gemini.send(goodbye)
+	})
+	conn, _ := k.converse(t, false, k.URL)
+	happenings(t, conn)
+	k.expectTimers(t, "at the end", "Eggs 480")
+}

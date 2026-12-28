@@ -10,7 +10,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const timerColumns = `t.id, t.step_id, t.step_num, t.label, t.est_sec, t.adjust_sec, t.ends_at, t.paused_remaining_sec, t.actual_sec, t.status`
+const timerColumns = `t.id, t.step_id, t.step_num, t.label, t.est_sec, t.adjust_sec, t.ends_at, t.paused_remaining_sec, t.actual_sec, t.status, t.warn_sec`
 
 // Served is what becomes of a finished dish.
 type Served struct {
@@ -27,7 +27,7 @@ func NewCooking(db *sql.DB) *Cooking { return &Cooking{db: db} }
 
 func timerFields(t *domain.Timer) []any {
 	return []any{
-		&t.ID, &t.StepID, &t.StepNum, &t.Label, &t.EstSec, &t.AdjustSec, &t.EndsAt, &t.PausedRemainingSec, &t.ActualSec, &t.Status,
+		&t.ID, &t.StepID, &t.StepNum, &t.Label, &t.EstSec, &t.AdjustSec, &t.EndsAt, &t.PausedRemainingSec, &t.ActualSec, &t.Status, &t.WarnSec,
 	}
 }
 
@@ -177,8 +177,8 @@ func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer, now time.Time) e
 	again := t.EndsAt != nil && t.EndsAt.After(now)
 	_, err := tx.ExecContext(ctx, `UPDATE session_timers SET
 		notified_telegram = CASE WHEN ? THEN 0 ELSE notified_telegram END,
-		adjust_sec = ?, ends_at = ?, paused_remaining_sec = ?, actual_sec = ?, status = ? WHERE id = ?`,
-		again, t.AdjustSec, ends, t.PausedRemainingSec, t.ActualSec, t.Status, t.ID)
+		adjust_sec = ?, ends_at = ?, paused_remaining_sec = ?, actual_sec = ?, status = ?, warn_sec = ?, warn_at = ? WHERE id = ?`,
+		again, t.AdjustSec, ends, t.PausedRemainingSec, t.ActualSec, t.Status, t.WarnSec, domain.WarnAt(t.EndsAt, t.WarnSec, now), t.ID)
 	if err != nil {
 		return fmt.Errorf("save timer: %w", err)
 	}
@@ -291,21 +291,34 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 	return tx.Commit()
 }
 
-// DueTimers returns running timers of the active session that ended without an alert.
+// DueTimers returns running timers of the active session that ended without an alert, and those that are almost over when somebody wants to
+// hear about it.
 func (r *Cooking) DueTimers(ctx context.Context, now time.Time) ([]domain.DueTimer, error) {
-	return collect(ctx, r.db, func(rows *sql.Rows) (domain.DueTimer, error) {
+	due := func(rows *sql.Rows) (domain.DueTimer, error) {
 		var d domain.DueTimer
-		return d, rows.Scan(&d.ID, &d.Label, &d.RecipeTitle, &d.EndsAt)
-	}, `SELECT t.id, t.label, r.title, t.ends_at FROM session_timers t
+		return d, rows.Scan(&d.ID, &d.Label, &d.RecipeTitle, &d.EndsAt, &d.Left)
+	}
+	over, err := collect(ctx, r.db, due, `SELECT t.id, t.label, r.title, t.ends_at, 0 FROM session_timers t
 		JOIN cooking_sessions s ON s.id = t.session_id JOIN recipes r ON r.id = s.recipe_id
 		WHERE s.status = 'active' AND t.status = 'running' AND t.notified_telegram = 0 AND t.ends_at <= ?
 		ORDER BY t.ends_at`, now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	soon, err := collect(ctx, r.db, due, `SELECT t.id, t.label, r.title, t.ends_at, t.warn_sec FROM session_timers t
+		JOIN cooking_sessions s ON s.id = t.session_id JOIN recipes r ON r.id = s.recipe_id
+		WHERE s.status = 'active' AND t.status = 'running' AND t.warn_at <= ? AND t.ends_at > ?
+		ORDER BY t.ends_at`, now.UTC(), now.UTC())
+	return append(over, soon...), err
 }
 
 // MarkNotified records that an alert was sent, unless the timer was extended in the meantime.
 func (r *Cooking) MarkNotified(ctx context.Context, d domain.DueTimer) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE session_timers SET notified_telegram = 1 WHERE id = ? AND ends_at = ?",
-		d.ID, d.EndsAt.UTC())
+	query := "UPDATE session_timers SET notified_telegram = 1 WHERE id = ? AND ends_at = ?"
+	if d.Left > 0 {
+		query = "UPDATE session_timers SET warn_at = NULL WHERE id = ? AND ends_at = ?"
+	}
+	_, err := r.db.ExecContext(ctx, query, d.ID, d.EndsAt.UTC())
 	if err != nil {
 		return fmt.Errorf("mark timer as notified: %w", err)
 	}
