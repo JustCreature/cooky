@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useServerNow } from "../cooking/CookingContext";
@@ -6,7 +6,7 @@ import { formatSeconds } from "../cooking/timers";
 import { color, radius } from "../theme";
 import { Icon } from "../ui/Icon";
 import { useBusy } from "../ui/useBusy";
-import { ring } from "./alarm";
+import { useAlarm } from "./alarm";
 import { TimerSheet } from "./TimerSheet";
 import { counted, isOver, type KitchenTimer, tintOf } from "./timers";
 import { removeTimer, useTimers } from "./TimersContext";
@@ -38,17 +38,6 @@ function Chips({ timers, onOpen }: { timers: KitchenTimer[]; onOpen: () => void 
       </ScrollView>
     </View>
   );
-}
-
-/** Rings when another timer is over, but not for the ones that were over before the page was opened. */
-function useAlarm(over: KitchenTimer[]) {
-  const ids = over.map(({ id }) => id).join();
-  const known = useRef(ids);
-  useEffect(() => {
-    const before = known.current.split(",");
-    known.current = ids;
-    if (ids.split(",").some((id) => id !== "" && !before.includes(id))) void ring();
-  }, [ids]);
 }
 
 /** A tap opens the timers, or removes one that is over or stopped: then somebody has noticed it. */

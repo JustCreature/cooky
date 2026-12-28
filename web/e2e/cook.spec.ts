@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { addRecipe, emptyKitchen } from "./kitchen";
+import { addRecipe, countBeeps, emptyKitchen } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 
@@ -48,6 +48,31 @@ test("a timer that was not started keeps at least one minute", async ({ page, re
   await expect(broth.getByRole("timer")).toHaveText("02:00");
   await expect(remove).toBeEnabled();
   await expect(page.getByRole("button", { name: "Add one minute" })).toHaveCount(1); // not for step 1, which has no timer
+});
+
+test("the timer of a step beeps once when it is over", async ({ page, request }) => {
+  const id = await addRecipe(request, "Miso Ramen");
+  await request.post("/api/cooking/start", { data: { recipe_id: id } });
+  const { session } = (await (await request.get("/api/cooking/active")).json()) as { session: { timers: { id: number }[] } };
+  const control = (data: object) => request.post(`/api/cooking/timers/${session.timers[1]?.id}`, { data });
+  await control({ action: "start" });
+  const beeps = await countBeeps(page);
+  await page.goto("/");
+  const pill = page.getByRole("button", { name: "Open active cooking: Miso Ramen" });
+  await expect(pill).toContainText("02:");
+  await page.getByRole("tab", { name: "Home" }).click(); // browsers play nothing before the first tap
+  expect(await beeps()).toBe(0);
+
+  await control({ action: "adjust", delta_sec: -176 });
+  await expect(pill).toContainText("+00:0");
+  expect(await beeps()).toBe(6);
+  await control({ action: "pause" });
+  await expect(pill).not.toContainText("+00:0");
+  await control({ action: "start" });
+  await expect(pill).toContainText("+00:0");
+  expect(await beeps()).toBe(6);
+  await control({ action: "adjust", delta_sec: 2 }); // more time means a second alarm
+  await expect.poll(beeps).toBe(12);
 });
 
 test("switches to the full recipe and keeps favorites", async ({ page, request }) => {

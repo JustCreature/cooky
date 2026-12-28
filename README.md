@@ -165,7 +165,7 @@ curl -X PATCH localhost:8090/api/feedback/7 -H 'Content-Type: application/json' 
 The stopwatch in the top bar opens the timers that do not belong to a recipe. As many as you like run at the same time, each with a short name:
 
 - **A countdown** runs for the time you choose. When it is over, the kitchen screen beeps and Telegram writes to both of you. The timer turns red and
-  counts the overtime until somebody taps on it.
+  counts the overtime until somebody taps on it. The timers of a recipe beep as well.
 - **A stopwatch** counts up until you stop it.
 
 They are in one line above the bottom bar, on all tabs. They run on the server, so you can close the window, reload the page or use another device.
