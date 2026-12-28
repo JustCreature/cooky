@@ -104,7 +104,8 @@ that a free key can use, also the older ones, because each has its own requests:
 
 ## Recipes
 
-New recipes, their names and their ingredients are always in the language of the household, also when a video or a message is in another one.
+New recipes, their names and their ingredients are always in the language of the kitchen, also when a video or a message is in another one.
+The assistant answers in it, too, by voice and in Telegram, whatever language you speak or write.
 It is English until you choose another one with the button next to *Recipes* on the Cook tab. Buttons and menus stay in English.
 Recipes only use goods that supermarkets in `COUNTRY` (Germany by default) sell. Products that you scan keep the name on their package.
 
@@ -144,8 +145,8 @@ sqlite3 -header -column data/kitchen.db "SELECT created_at, source, sender, page
 
 ## Voice control
 
-Tap the microphone in the top bar, then *Tap and talk*, and have a conversation in any language: "next step", "stop the timer", "two more
-minutes", "we need milk", or a question about the dish. Gemini answers aloud, understands what you refer to, and you can interrupt it. What takes a
+Tap the microphone in the top bar, then *Tap and talk*, and have a conversation: "next step", "stop the timer", "two more
+minutes", "we need milk", or a question about the dish. Gemini answers aloud, understands what you refer to, and you can interrupt it. You can speak any language, and the answers are in the language of the kitchen. What takes a
 while, like logging a meal, goes on in the background while you talk. The conversation ends when you say goodbye, tap *Hang up*, or say nothing for
 15 seconds; then the microphone is off.
 

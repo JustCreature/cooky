@@ -53,7 +53,7 @@ the kind is "recipe". What somebody ate or drank is "other", also when the photo
 	onlyPhotos = `(This message has no text, only the photos. When the earlier messages do not say what they are for, the kind is "other".)`
 
 	chatRules = " You are the sous-chef during cooking. Hands are messy and time is short: " +
-		"answer in at most four short sentences of plain text without Markdown, in the language of the question."
+		"answer in at most four short sentences of plain text without Markdown. "
 )
 
 var (
@@ -177,20 +177,27 @@ func (s *Assistant) Ask(ctx context.Context, recipeID int64, messages []domain.C
 	if len(messages) == 0 || messages[len(messages)-1].Role != domain.ChatUser {
 		return "", fmt.Errorf("%w: the last message must be a question", domain.ErrInvalid)
 	}
-	situation, err := s.situation(ctx, recipeID)
+	rules, err := s.chatRules(ctx, recipeID)
 	if err != nil {
 		return "", err
 	}
-	return s.talking.Chat(ctx, s.settings.household()+chatRules+"\n\n"+situation, messages)
+	return s.talking.Chat(ctx, rules, messages)
 }
 
 // Prompt returns text to paste into the Gemini app.
 func (s *Assistant) Prompt(ctx context.Context, recipeID int64) (string, error) {
-	situation, err := s.situation(ctx, recipeID)
+	rules, err := s.chatRules(ctx, recipeID)
+	return rules + "\n\nMy question: ", err
+}
+
+// chatRules has the language of the kitchen, the recipe and how far the cooking has got.
+func (s *Assistant) chatRules(ctx context.Context, recipeID int64) (string, error) {
+	answers, err := s.settings.answerRule(ctx)
 	if err != nil {
 		return "", err
 	}
-	return s.settings.household() + chatRules + "\n\n" + situation + "\n\nMy question: ", nil
+	situation, err := s.situation(ctx, recipeID)
+	return s.settings.household() + chatRules + answers + "\n\n" + situation, err
 }
 
 // situation describes the recipe and how far the cooking has got.

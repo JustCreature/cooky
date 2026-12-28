@@ -53,10 +53,10 @@ func TestRecipesAndGoodsAreInTheLanguageOfTheHousehold(t *testing.T) {
 	expect("Update a household", "always in Italian", "Never replace what somebody has eaten, has at home, or asks to buy")
 
 	k.remote.gemini.when("Classify a message", `{"kind":"other","text":""}`)
-	k.remote.gemini.when("You are the assistant of Kitchen Hub", `{"calls":[],"final":false,"language":"Russian","read_messages":0,"reply":"Привет!"}`)
+	k.remote.gemini.when("You are the assistant of Kitchen Hub", `{"calls":[],"final":false,"read_messages":0,"reply":"Ciao!"}`)
 	k.remote.telegram.receive(partnerA, "привет")
-	k.waitForMessage(t, "to 101: Привет!") // people get answers in their own language
-	expect("You are the assistant of Kitchen Hub", "always in Italian")
+	k.waitForMessage(t, "to 101: Ciao!") // whatever language people write in
+	expect("You are the assistant of Kitchen Hub", "always in Italian", "Always answer in Italian", "Answer this message in Italian")
 }
 
 func TestIngredientsFindTheirProductInAnotherLanguage(t *testing.T) {

@@ -38,9 +38,9 @@ const (
 `
 
 	voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:
-` + voiceKinds + `- "answer": anything else, mostly questions about cooking. Answer in "text" in the language of the speaker, in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
+` + voiceKinds + `- "answer": anything else, mostly questions about cooking. Answer in "text", in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
 - "nothing": noise, or talk that is not meant for you.
-"heard" is exactly what was said, in the original language. "language" is the language of the speaker, like "en" or "de".
+"heard" is exactly what was said, in the original language.
 "minutes" is 0 and "text" is empty when they do not apply.`
 )
 
@@ -64,11 +64,10 @@ var phrases = map[language]map[string]string{
 }
 
 type voiceWish struct {
-	Heard    string `json:"heard"`
-	Kind     string `json:"kind"`
-	Text     string `json:"text"`
-	Minutes  int    `json:"minutes"`
-	Language string `json:"language"`
+	Heard   string `json:"heard"`
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	Minutes int    `json:"minutes"`
 }
 
 // Voice does what people say in the kitchen.
@@ -112,15 +111,19 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 	if err != nil {
 		return domain.VoiceReply{}, err
 	}
-	l := replyLanguage(wish.Language)
+	settings, err := s.assistant.settings.Get(ctx)
+	if err != nil {
+		return domain.VoiceReply{}, err
+	}
+	l := replyLanguage(settings.Language)
 	reply := domain.VoiceReply{Heard: wish.Heard, Language: string(l)}
 	switch wish.Kind {
 	case voiceAnswer:
-		reply.Text, reply.Language = strings.TrimSpace(wish.Text), spokenIn(wish.Language)
+		reply.Text, reply.Language = strings.TrimSpace(wish.Text), settings.Language
 	case voiceApp:
 		var answer Answer
 		answer, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Spoken: true})
-		reply.Text, reply.Language = answer.Text, spokenIn(wish.Language)
+		reply.Text, reply.Language = answer.Text, settings.Language
 	case voiceNothing:
 		reply.Text = l.say("Sorry, I did not understand that.")
 	case voiceShopping:
@@ -138,8 +141,8 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		}
 		var instructions string
 		instructions, err = s.read(ctx, session.RecipeID, step, l)
-		// The recipe is in the language of the household, which can be one without fixed replies.
-		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), spokenIn(cmp.Or(wish.Language, reply.Language))
+		// Unlike the fixed replies, the recipe exists in every language of a kitchen.
+		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), settings.Language
 	}
 	if _, known := phrase(wish.Heard); err == nil && !known && wish.Kind != voiceNothing {
 		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)
@@ -154,9 +157,9 @@ func isWAV(data []byte) bool {
 // phrase finds out what a sentence means without Gemini.
 func phrase(sentence string) (voiceWish, bool) {
 	words := plainWords(sentence)
-	for l, known := range phrases {
+	for _, known := range phrases {
 		if kind := known[words]; kind != "" {
-			return voiceWish{Heard: strings.TrimSpace(sentence), Kind: kind, Language: string(l)}, true
+			return voiceWish{Heard: strings.TrimSpace(sentence), Kind: kind}, true
 		}
 	}
 	return voiceWish{}, false
@@ -201,11 +204,15 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 		question, sound = "They said what is on the recording.", []gemini.Attachment{{MIME: "audio/wav", Data: recording}}
 	}
 	schema := object(map[string]any{
-		"heard": text(), "text": text(), "language": text(), "minutes": map[string]any{"type": "integer"},
+		"heard": text(), "text": text(), "minutes": map[string]any{"type": "integer"},
 		"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceShopping, voiceTask, voiceApp, voiceAnswer, voiceNothing),
-	}, "heard", "kind", "text", "minutes", "language")
+	}, "heard", "kind", "text", "minutes")
+	answers, err := s.assistant.settings.answerRule(ctx)
+	if err != nil {
+		return voiceWish{}, err
+	}
 	var wish voiceWish
-	err = s.assistant.quick.JSON(ctx, voiceRules+"\n\n"+situation, question, schema, &wish, sound...)
+	err = s.assistant.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation, question, schema, &wish, sound...)
 	return wish, err
 }
 

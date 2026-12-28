@@ -62,9 +62,14 @@ func TestVoiceControlsTheTimersWithoutGemini(t *testing.T) {
 	}
 }
 
-func TestVoiceAnswersInGerman(t *testing.T) {
+// The language of the kitchen decides, and not the one that somebody speaks.
+func TestVoiceAnswersInTheLanguageOfTheKitchen(t *testing.T) {
 	k := start(t)
-	k.conversation(t, "de", []voiceLine{{"Weiter!", "Gerade wird nichts gekocht.", 0}})
+	k.conversation(t, "en", []voiceLine{{"Weiter!", "Nothing is cooking right now.", 0}})
+	k.speak(t, "ru")
+	k.conversation(t, "en", []voiceLine{{"Weiter!", "Nothing is cooking right now.", 0}}) // there are no Russian ones, and no voice should read English as Russian
+	k.speak(t, "de")
+	k.conversation(t, "de", []voiceLine{{"Next!", "Gerade wird nichts gekocht.", 0}})
 	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
 	k.conversation(t, "de", []voiceLine{
 		{"Timer starten", "Prep aromatics braucht keinen Timer.", 0},
@@ -77,7 +82,7 @@ func TestVoiceAnswersInGerman(t *testing.T) {
 		{"fertig", "Das war der letzte Schritt. Guten Appetit!", 0},
 		{"nochmal", "Alle Schritte sind fertig. Guten Appetit!", 0},
 	})
-	k.remote.gemini.when("They said", `{"heard":"Die Milch ist alle","kind":"shopping","text":"","minutes":0,"language":"de-AT"}`)
+	k.remote.gemini.when("They said", `{"heard":"Die Milch ist alle","kind":"shopping","text":"","minutes":0}`)
 	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[],"stock":[{"id":1,"level":"out"}]}`)
 	k.addProduct(t, product("Milch", "have"))
 	k.conversation(t, "de", []voiceLine{{"Die Milch ist alle", "Kühlschrank: Milch: leer.", 0}})
@@ -132,15 +137,15 @@ func TestVoiceUnderstandsEverythingElseWithGemini(t *testing.T) {
 	k.say(t, "next")
 	k.say(t, "start")
 
-	k.remote.gemini.set(`{"heard":"gib mir zwei Minuten mehr","kind":"adjust","text":"","minutes":2,"language":"de"}`, nil)
-	if got := k.say(t, "gib mir zwei Minuten mehr"); got != "Simmer broth: noch 14 Minuten." {
+	k.remote.gemini.set(`{"heard":"gib mir zwei Minuten mehr","kind":"adjust","text":"","minutes":2}`, nil)
+	if got := k.say(t, "gib mir zwei Minuten mehr"); got != "Simmer broth: 14 minutes left." {
 		t.Errorf("two more minutes = %q", got)
 	}
 
-	k.remote.gemini.set(`{"heard":"Zu salzig!","kind":"answer","text":"Gib etwas Wasser dazu.","minutes":0,"language":"de"}`, nil)
+	k.remote.gemini.set(`{"heard":"Zu salzig!","kind":"answer","text":"Add some water.","minutes":0}`, nil)
 	sound := []byte("RIFF....WAVE")
 	reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"audio": sound})
-	if reply != (domain.VoiceReply{Heard: "Zu salzig!", Text: "Gib etwas Wasser dazu.", Language: "de"}) {
+	if reply != (domain.VoiceReply{Heard: "Zu salzig!", Text: "Add some water.", Language: "en"}) {
 		t.Errorf("answer = %+v", reply)
 	}
 	asked := k.remote.gemini.asked
@@ -156,9 +161,11 @@ func TestVoiceUnderstandsEverythingElseWithGemini(t *testing.T) {
 	if got := k.say(t, "remind me"); !strings.HasPrefix(got, "What should I remember?") {
 		t.Errorf("task without a text = %q", got)
 	}
-	k.remote.gemini.set(`{"heard":"poi?","kind":"next","text":"","minutes":0,"language":"it"}`, nil)
+	k.remote.gemini.set(`{"heard":"poi?","kind":"next","text":"","minutes":0}`, nil)
 	k.clock.Advance(time.Hour)
-	k.conversation(t, "it", []voiceLine{{"poi?", "Step 3: Cook noodles. Boil until al dente.", 0}}) // recipes are read with the voice of the speaker
+	k.speak(t, "it")
+	k.conversation(t, "it", []voiceLine{{"poi?", "Step 3: Cook noodles. Boil until al dente.", 0}}) // recipes are read with the voice of their language
+	k.speak(t, "en")
 	k.remote.gemini.when("They said", `{"heard":"we need milk","kind":"shopping","text":"","minutes":0,"language":"en"}`)
 	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"stock":[],"add":[{"name":"Milk","quantity":"","category":"dairy"}]}`)
 	if got := k.say(t, "we need milk"); got != "On the shopping list: Milk." {

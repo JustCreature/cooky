@@ -1564,7 +1564,7 @@ components:
       additionalProperties: false
       properties:
         language:
-          description: Language of recipes and goods
+          description: "Of the kitchen: recipes and goods are in this language, and the assistant answers in it, whatever language people use"
           enum:
             - en
             - de
@@ -4219,7 +4219,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: The language of recipes and goods
+      summary: The language of the kitchen
       tags:
         - Settings
     put:
@@ -4239,7 +4239,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Change the language of new recipes and goods
+      summary: Change the language of the assistant and of new recipes and goods
       tags:
         - Settings
   /api/shopping:

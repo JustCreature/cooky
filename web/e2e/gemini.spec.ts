@@ -39,9 +39,9 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
   await expect(page.getByText("No recipes yet")).toBeVisible();
 });
 
-test("chooses the language of new recipes", async ({ page }) => {
+test("chooses the language of the kitchen", async ({ page }) => {
   await page.goto("/#cook");
-  const button = page.getByRole("button", { name: "Language of recipes" });
+  const button = page.getByRole("button", { name: "Language of the kitchen" });
   await expect(button).toHaveText("English");
   await button.click();
   await page.getByRole("radio", { name: "Deutsch" }).click();
@@ -55,7 +55,7 @@ test("chooses the language of new recipes", async ({ page }) => {
 test("says why the language is missing", async ({ page }) => {
   await page.route("**/api/settings", (route) => route.fulfill({ status: 503, json: { detail: "The kitchen is closed" } }));
   await page.goto("/#cook");
-  await page.getByRole("button", { name: "Language of recipes" }).click();
+  await page.getByRole("button", { name: "Language of the kitchen" }).click();
   await expect(page.getByText("Could not load the language: The kitchen is closed")).toBeVisible();
 });
 
