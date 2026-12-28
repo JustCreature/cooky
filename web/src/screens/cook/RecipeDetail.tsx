@@ -14,6 +14,7 @@ import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { AskDrawer } from "./AskDrawer";
 import { FinishSheet } from "./FinishSheet";
+import { RecipeEditor } from "./RecipeEditor";
 import { StepCard } from "./StepCard";
 import { UsedCard } from "./UsedCard";
 
@@ -28,6 +29,7 @@ export function RecipeDetail({ id }: { id: number }) {
   const active = useCooking().session;
   const session = active?.recipe_id === id ? active : undefined;
   const [reading, setReading] = useState(false);
+  const [editing, setEditing] = useState(false);
   const roomy = useWindowDimensions().width >= 1000;
 
   if (!recipe) {
@@ -38,9 +40,16 @@ export function RecipeDetail({ id }: { id: number }) {
       </Card>
     );
   }
+  if (editing) {
+    return (
+      <View style={styles.page}>
+        <RecipeEditor recipe={recipe} onClose={() => setEditing(false)} />
+      </View>
+    );
+  }
   return (
     <View style={styles.page}>
-      <Header recipe={recipe} session={session} reading={reading} onToggle={() => setReading(!reading)} />
+      <Header recipe={recipe} session={session} reading={reading} onToggle={() => setReading(!reading)} onEdit={() => setEditing(true)} />
       {reading ? (
         <FullRecipe recipe={recipe} />
       ) : (
@@ -67,9 +76,10 @@ interface HeaderProps {
   session?: Session;
   reading: boolean;
   onToggle: () => void;
+  onEdit: () => void;
 }
 
-function Header({ recipe, session, reading, onToggle }: HeaderProps) {
+function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
   const [asking, setAsking] = useState(false);
   const [finishing, setFinishing] = useState<Session>();
   const params = { path: { id: recipe.id } };
@@ -91,6 +101,11 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
     const planned = recipe.from_fridge ? "Planned. Everything is at home." : "Planned. What is missing is on the shopping list.";
     showToast(recipe.is_planned ? "Off the plan and off the shopping list." : planned);
   };
+  const lock = () => change("recipes", api.PUT("/api/recipes/{id}/lock", { params, body: { locked: !recipe.is_locked } }));
+  const undo = async () => {
+    await change("recipes fridge cooking", api.POST("/api/recipes/{id}/undo", { params }));
+    showToast("The last change is undone.");
+  };
   const abandon = () => {
     if (window.confirm("Stop cooking without finishing?")) abandonCooking();
   };
@@ -104,6 +119,13 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
           <Text role="heading" style={styles.title}>{recipe.title}</Text>
         </View>
         {session && <Elapsed session={session} />}
+        <Button
+          icon={recipe.is_locked ? "lock" : "unlock"}
+          label={recipe.is_locked ? "Locked" : ""}
+          name={recipe.is_locked ? "Unlock recipe" : "Lock recipe"}
+          disabled={busy}
+          onPress={() => run(lock)}
+        />
       </View>
       <View style={styles.actions}>
         {session ? (
@@ -112,6 +134,8 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
           <Button label="Start cooking" kind="primary" disabled={busy} onPress={() => run(() => startCooking(recipe.id))} />
         )}
         {!session && <Button label={recipe.is_planned ? "Take off the plan" : "Plan"} icon="cart" disabled={busy} onPress={() => run(plan)} />}
+        {!recipe.is_locked && <Button label="Edit" name="Edit recipe" icon="edit" onPress={onEdit} />}
+        {!recipe.is_locked && recipe.can_undo && <Button label="Undo" name="Undo the last change" icon="undo" disabled={busy} onPress={() => run(undo)} />}
         <Button label="Ask Gemini" icon="sparkles" onPress={() => setAsking(true)} />
         <Button
           label="Copy prompt"
@@ -129,9 +153,8 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
             change("recipes", api.PATCH("/api/recipes/{id}", { params, body: { is_favorite: !recipe.is_favorite } })).catch(showError);
           }}
         />
-        {session ? (
-          <Button label="Stop" name="Stop cooking" kind="danger" onPress={abandon} />
-        ) : (
+        {session && <Button label="Stop" name="Stop cooking" kind="danger" onPress={abandon} />}
+        {!session && !recipe.is_locked && (
           <Button
             label="Delete"
             name="Delete recipe"
@@ -143,7 +166,7 @@ function Header({ recipe, session, reading, onToggle }: HeaderProps) {
         )}
       </View>
       <AskDrawer recipe={recipe} visible={asking} onClose={() => setAsking(false)} />
-      {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} onClose={() => setFinishing(undefined)} />}
+      {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} locked={recipe.is_locked} onClose={() => setFinishing(undefined)} />}
     </Card>
   );
 }

@@ -6,7 +6,7 @@ import { useData } from "../../api/useData";
 import { useServerNow } from "../../cooking/CookingContext";
 import { elapsed, formatSeconds, type Session } from "../../cooking/timers";
 import { color } from "../../theme";
-import { Button } from "../../ui/controls";
+import { Button, Field } from "../../ui/controls";
 import { blend, describeOrigin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
@@ -21,11 +21,13 @@ import { totalKcal } from "./UsedCard";
 interface FinishSheetProps {
   session: Session;
   estimate: number;
+  /** The recipe stays as it is, but people can keep what they cooked as another one. */
+  locked: boolean;
   onClose: () => void;
 }
 
 /** Ends the session, logs the meal for both people, and then asks what ran out. */
-export function FinishSheet({ session, estimate, onClose }: FinishSheetProps) {
+export function FinishSheet({ session, estimate, locked, onClose }: FinishSheetProps) {
   const { data: products } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
   const [usedIds, setUsedIds] = useState<number[]>(); // kept from the moment of finishing, because then the session is gone
   const onFinished = () => {
@@ -34,14 +36,15 @@ export function FinishSheet({ session, estimate, onClose }: FinishSheetProps) {
     if (products?.some(({ id }) => ids.includes(id))) setUsedIds(ids);
     else onClose();
   };
-  if (!usedIds) return <LogMeal session={session} estimate={estimate} onClose={onClose} onFinished={onFinished} />;
+  if (!usedIds) return <LogMeal session={session} estimate={estimate} locked={locked} onClose={onClose} onFinished={onFinished} />;
   return <RanOut products={products?.filter(({ id }) => usedIds.includes(id)) ?? []} onClose={onClose} />;
 }
 
-function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
+function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
   const { data: people } = useData("macros", () => unwrap(api.GET("/api/household")));
   const [chosen, setChosen] = useState<Meal>();
   const [percent, setPercent] = useState(50); // of the first person
+  const [saveAs, setSaveAs] = useState("");
   const [busy, setBusy] = useState(false);
   const now = useServerNow();
   const took = elapsed(session, now);
@@ -55,8 +58,8 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
 
   const finish = (log: boolean) => () => {
     setBusy(true);
-    const body = { outcome: "completed" as const, meal: log ? { date, meal, person1_percent: percent } : undefined };
-    change("cooking", api.POST("/api/cooking/finish", { body }))
+    const body = { outcome: "completed" as const, meal: log ? { date, meal, person1_percent: percent } : undefined, save_as: saveAs.trim() || undefined };
+    change("cooking recipes", api.POST("/api/cooking/finish", { body }))
       .then(onFinished)
       .catch((error: unknown) => {
         showError(error);
@@ -90,6 +93,12 @@ function LogMeal({ session, estimate, onClose, onFinished }: FinishSheetProps & 
         </>
       ) : (
         <Text style={styles.text}>To log this meal, first add the products you used.</Text>
+      )}
+      {locked && (
+        <>
+          <Text style={styles.muted}>The recipe is locked and stays as it is. Did you cook it in another way? With a name, that becomes a new recipe.</Text>
+          <Field aria-label="Name of the new recipe" placeholder="Name of the new recipe" value={saveAs} onChangeText={setSaveAs} />
+        </>
       )}
       <View style={styles.actions}>
         <Button label="Only finish" name="Finish without logging" disabled={busy} onPress={finish(false)} />

@@ -41,7 +41,7 @@ const (
   below, or empty when they name none.
 - "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping; "text" is the task.
 - "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
-  "the tofu has 150 kcal", recipes, planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, or a yes or no to your last question.
+  "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, or a yes or no to your last question.
 `
 
 	voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:

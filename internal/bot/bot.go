@@ -26,6 +26,7 @@ const (
 	help = `Hi! Tell me what you want to cook and I will put the recipe on the kitchen screen:
 "I want to cook ramen"
 Then say "plan it" to put what is missing on the shopping list, or "take the ramen off the plan".
+You can change a recipe at any time: "use tofu instead of the eggs in the ramen", "undo that".
 
 I can also add kitchen tasks:
 "Remind me to take out the compost"

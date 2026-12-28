@@ -1,6 +1,9 @@
 package domain
 
-import "strconv"
+import (
+	"math"
+	"strconv"
+)
 
 // RecipeSummary is what the recipe list shows.
 type RecipeSummary struct {
@@ -9,6 +12,7 @@ type RecipeSummary struct {
 	IsPlanned     bool   `json:"is_planned" doc:"Somebody wants to cook it, so what is missing is on the shopping list"`
 	IsCooked      bool   `json:"is_cooked" doc:"It was cooked at least once"`
 	IsFavorite    bool   `json:"is_favorite"`
+	IsLocked      bool   `json:"is_locked" doc:"Nobody can change or delete it before a person has opened the lock on the screen"`
 	Servings      int    `json:"servings"`
 	EstTotalSec   int    `json:"est_total_sec"`
 	LastActualSec *int   `json:"last_actual_sec,omitempty" doc:"How long it took last time"`
@@ -24,10 +28,12 @@ type Recipe struct {
 	Steps       []Step       `json:"steps" nullable:"false"`
 	Ingredients []Ingredient `json:"ingredients" nullable:"false"`
 	Nutrition   Nutrition    `json:"nutrition" doc:"Of the whole dish, calculated from the fridge products"`
+	CanUndo     bool         `json:"can_undo" doc:"Somebody has changed it, and that can be taken back"`
 }
 
 // Step is one cooking step.
 type Step struct {
+	ID          int64  `json:"id,omitempty" readOnly:"true"`
 	StepNum     int    `json:"step_num" readOnly:"true"`
 	Title       string `json:"title" minLength:"1" maxLength:"120"`
 	Text        string `json:"text" maxLength:"2000"`
@@ -36,6 +42,7 @@ type Step struct {
 
 // Ingredient is one line of the ingredient list.
 type Ingredient struct {
+	ID            int64   `json:"id,omitempty" readOnly:"true"`
 	ProductID     *int64  `json:"product_id,omitempty" doc:"The same thing in the fridge. Without it, the product with the same name"`
 	Name          string  `json:"name" minLength:"1" maxLength:"120"`
 	Amount        float64 `json:"amount" minimum:"0"`
@@ -50,6 +57,14 @@ func (i Ingredient) Quantity() string {
 	}
 	return strconv.FormatFloat(i.Amount, 'f', -1, 64) + " " + i.Unit
 }
+
+// IsOf reports whether this ingredient is a product of the fridge.
+func (i Ingredient) IsOf(productID int64) bool {
+	return i.ProductID != nil && *i.ProductID == productID
+}
+
+// Tenths rounds an amount as people write it into a recipe.
+func Tenths(amount float64) float64 { return math.Round(amount*10) / 10 }
 
 // RecipeDraft is the content of a new recipe.
 type RecipeDraft struct {

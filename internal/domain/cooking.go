@@ -2,6 +2,8 @@ package domain
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"time"
 )
 
@@ -54,6 +56,95 @@ func (s Session) Total() (Macros, Origin) {
 	return total, blend.Origin()
 }
 
+// Follow makes the dish do what its recipe does after a change: its steps, and the products that go into it.
+func (s *Session) Follow(before, after Recipe, products []Product) {
+	timers := make([]Timer, 0, len(after.Steps))
+	for _, step := range after.Steps {
+		t := Timer{StepID: step.ID, Status: TimerIdle}
+		if at := slices.IndexFunc(s.Timers, func(t Timer) bool { return t.StepID == step.ID }); at >= 0 {
+			t = s.Timers[at]
+		}
+		t.StepNum, t.Label = step.StepNum, step.Title
+		if t.Status == TimerIdle && t.EstSec != step.EstTimerSec { // people have set all others themselves
+			t.EstSec, t.AdjustSec = step.EstTimerSec, 0
+		}
+		timers = append(timers, t)
+	}
+	s.Timers = timers
+	was, is := before.grams(products), after.grams(products)
+	for _, p := range products {
+		if was[p.ID] == is[p.ID] {
+			continue
+		}
+		at := slices.IndexFunc(s.Used, func(u Used) bool { return u.ProductID != nil && *u.ProductID == p.ID })
+		if at < 0 {
+			if is[p.ID] > was[p.ID] {
+				s.Used = append(s.Used, p.Used(is[p.ID]))
+			}
+			continue
+		}
+		// Somebody may have corrected the amount already, so only the difference counts.
+		grams := s.Used[at].Grams + is[p.ID] - was[p.ID]
+		if grams < crumb {
+			grams = is[p.ID]
+		}
+		used := p.Used(grams)
+		used.ID = s.Used[at].ID
+		if s.Used[at] = used; used.Grams < crumb {
+			s.Used = slices.Delete(s.Used, at, at+1)
+		}
+	}
+}
+
+// grams is how much the recipe needs of each product.
+func (r Recipe) grams(products []Product) map[int64]float64 {
+	all := map[int64]float64{}
+	for _, i := range r.Ingredients {
+		for _, p := range products {
+			if i.IsOf(p.ID) {
+				grams, _ := p.Grams(i.Amount, i.Unit)
+				all[p.ID] += grams
+			}
+		}
+	}
+	return all
+}
+
+// AsCooked is the recipe with what really went into the dish.
+func (r Recipe) AsCooked(s Session, products []Product) RecipeDraft {
+	draft := RecipeDraft{Title: r.Title, Servings: r.Servings, EstTotalSec: r.EstTotalSec, Steps: slices.Clone(r.Steps), SourceURL: r.SourceURL, SourceType: r.SourceType}
+	needs, used := r.grams(products), map[int64]float64{}
+	for _, u := range s.Used {
+		if u.ProductID != nil {
+			used[*u.ProductID] += u.Grams
+		}
+	}
+	for _, i := range r.Ingredients {
+		if i.ProductID != nil && needs[*i.ProductID] > 0 {
+			i.Amount = Tenths(i.Amount * used[*i.ProductID] / needs[*i.ProductID])
+			if i.Amount == 0 {
+				continue
+			}
+		}
+		draft.Ingredients = append(draft.Ingredients, i)
+	}
+	for _, p := range products {
+		if used[p.ID] > 0 && needs[p.ID] == 0 {
+			unit := "g"
+			if p.DefaultUnit == "ml" {
+				unit = "ml"
+			}
+			draft.Ingredients = append(draft.Ingredients, Ingredient{ProductID: &p.ID, Name: p.Name, Amount: math.Round(used[p.ID]), Unit: unit, StoreCategory: p.Category})
+		}
+	}
+	return draft
+}
+
+// Used is this product when some grams of it go into a dish.
+func (p Product) Used(grams float64) Used {
+	return Used{ProductID: &p.ID, Name: p.Name, Grams: grams, Macros: p.In(grams), Origin: p.Origin}
+}
+
 // Used is an amount of a product that went into the dish.
 type Used struct {
 	ID        int64   `json:"id"`
@@ -75,6 +166,7 @@ type MealLog struct {
 // so the overtime counts towards the real duration.
 type Timer struct {
 	ID                 int64      `json:"id"`
+	StepID             int64      `json:"-"` // stays the same when other steps move
 	StepNum            int        `json:"step_num"`
 	Label              string     `json:"label"`
 	EstSec             int        `json:"est_sec" doc:"Estimate from the recipe, 0 when the step needs no timer"`

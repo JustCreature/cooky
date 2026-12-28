@@ -98,7 +98,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record a product that goes into the dish */
+        /** Record a product that goes into the dish. The recipe changes as well, unless it is locked */
         post: operations["use-product"];
         delete?: never;
         options?: never;
@@ -116,11 +116,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a product that was not used */
+        /** Remove a product that does not go into the dish. The recipe changes as well, unless it is locked */
         delete: operations["remove-used-product"];
         options?: never;
         head?: never;
-        /** Correct how much of a product was used */
+        /** Correct how much of a product goes into the dish. The recipe changes as well, unless it is locked */
         patch: operations["correct-used-product"];
         trace?: never;
     };
@@ -910,11 +910,11 @@ export interface paths {
         get: operations["get-recipe"];
         put?: never;
         post?: never;
-        /** Delete a recipe with its cooking history and its open shopping items */
+        /** Delete a recipe with its cooking history and its open shopping items. Never delete one to change it */
         delete: operations["delete-recipe"];
         options?: never;
         head?: never;
-        /** Mark a favorite, or plan to cook a recipe, which also puts its missing ingredients on the shopping list */
+        /** Change a recipe: its title, servings, ingredients and steps, only with what changes. When it is being cooked, the dish and its timers follow. Also marks a favorite, or plans to cook it, which puts its missing ingredients on the shopping list */
         patch: operations["update-recipe"];
         trace?: never;
     };
@@ -935,6 +935,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipes/{id}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Lock a recipe, so that nobody can change or delete it, or open the lock. The assistant has no access to this */
+        put: operations["lock-recipe"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes/{id}/prompt": {
         parameters: {
             query?: never;
@@ -946,6 +963,23 @@ export interface paths {
         get: operations["get-recipe-prompt"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recipes/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take the last change of a recipe back */
+        post: operations["undo-recipe-change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1336,6 +1370,8 @@ export interface components {
         CorrectUsedInputBody: {
             /** Format: double */
             grams: number;
+            /** @description The recipe stays as it is */
+            only_this_time?: boolean;
         };
         CreateItemInputBody: {
             /**
@@ -1490,6 +1526,8 @@ export interface components {
             meal?: components["schemas"]["MealLog"];
             /** @enum {string} */
             outcome: "completed" | "abandoned";
+            /** @description Keeps the dish as a new recipe with this title and the amounts that were used. For a locked recipe that was cooked in another way */
+            save_as?: string;
         };
         GenerateInputBody: {
             /** @example I want to cook ramen */
@@ -1556,6 +1594,8 @@ export interface components {
         Ingredient: {
             /** Format: double */
             amount: number;
+            /** Format: int64 */
+            readonly id?: number;
             name: string;
             /**
              * Format: int64
@@ -1566,6 +1606,29 @@ export interface components {
             store_category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @enum {string} */
             unit: "g" | "ml" | "pcs" | "tbsp" | "tsp";
+        };
+        IngredientChange: {
+            /**
+             * Format: double
+             * @description All of it and not the difference. 0 means to taste
+             */
+            amount?: number;
+            /**
+             * Format: int64
+             * @description Of the ingredient that changes. Without it, this is a new one
+             */
+            id?: number;
+            name?: string;
+            /**
+             * Format: int64
+             * @description The same thing in the fridge. Without it, the product with the same name
+             */
+            product_id?: number;
+            remove?: boolean;
+            /** @enum {string} */
+            store_category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @enum {string} */
+            unit?: "g" | "ml" | "pcs" | "tbsp" | "tsp";
         };
         KitchenTimer: {
             /**
@@ -1588,6 +1651,9 @@ export interface components {
              * @description Of a stopwatch that was stopped, so it shows the time until then
              */
             stopped_at?: string;
+        };
+        LockInputBody: {
+            locked: boolean;
         };
         MacroEntry: {
             /** @example 150 g */
@@ -1948,6 +2014,8 @@ export interface components {
             person: "person1" | "person2";
         };
         Recipe: {
+            /** @description Somebody has changed it, and that can be taken back */
+            can_undo: boolean;
             /** Format: int64 */
             est_total_sec: number;
             /** @description Every ingredient is at home */
@@ -1960,6 +2028,8 @@ export interface components {
             /** @description It was cooked at least once */
             is_cooked: boolean;
             is_favorite: boolean;
+            /** @description Nobody can change or delete it before a person has opened the lock on the screen */
+            is_locked: boolean;
             /** @description Somebody wants to cook it, so what is missing is on the shopping list */
             is_planned: boolean;
             /**
@@ -2000,6 +2070,8 @@ export interface components {
             /** @description It was cooked at least once */
             is_cooked: boolean;
             is_favorite: boolean;
+            /** @description Nobody can change or delete it before a person has opened the lock on the screen */
+            is_locked: boolean;
             /** @description Somebody wants to cook it, so what is missing is on the shopping list */
             is_planned: boolean;
             /**
@@ -2111,9 +2183,31 @@ export interface components {
              */
             est_timer_sec: number;
             /** Format: int64 */
+            readonly id?: number;
+            /** Format: int64 */
             readonly step_num: number;
             text: string;
             title: string;
+        };
+        StepChange: {
+            /**
+             * Format: int64
+             * @description 0 when the step needs no timer
+             */
+            est_timer_sec?: number;
+            /**
+             * Format: int64
+             * @description Of the step that changes. Without it, this is a new one
+             */
+            id?: number;
+            /**
+             * Format: int64
+             * @description 1 to be the first step. Without it, a new step is the last one, and any other stays where it is
+             */
+            place?: number;
+            remove?: boolean;
+            text?: string;
+            title?: string;
         };
         StockInputBody: {
             /**
@@ -2256,9 +2350,21 @@ export interface components {
             stock_status: "have" | "low" | "out";
         };
         UpdateRecipeInputBody: {
+            /** Format: int64 */
+            est_total_sec?: number;
+            /** @description Only the ingredients that change. All others stay */
+            ingredients?: components["schemas"]["IngredientChange"][] | null;
             is_favorite?: boolean;
             /** @description True puts the ingredients that are not at home on the shopping list, false takes them off again */
             is_planned?: boolean;
+            /**
+             * Format: int64
+             * @description Only this number, the amounts stay as they are
+             */
+            servings?: number;
+            /** @description Only the steps that change. All others stay */
+            steps?: components["schemas"]["StepChange"][] | null;
+            title?: string;
         };
         UpdateShoppingInputBody: {
             is_bought: boolean;
@@ -2273,6 +2379,8 @@ export interface components {
         UseInputBody: {
             /** Format: double */
             amount: number;
+            /** @description The recipe stays as it is */
+            only_this_time?: boolean;
             /** Format: int64 */
             product_id: number;
             /**
@@ -2625,7 +2733,10 @@ export interface operations {
     };
     "remove-used-product": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The recipe stays as it is */
+                only_this_time?: boolean;
+            };
             header?: never;
             path: {
                 id: number;
@@ -5069,15 +5180,26 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5167,6 +5289,57 @@ export interface operations {
             };
         };
     };
+    "lock-recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-recipe-prompt": {
         parameters: {
             query?: never;
@@ -5189,6 +5362,64 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "undo-recipe-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

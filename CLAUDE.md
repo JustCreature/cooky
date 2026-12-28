@@ -42,6 +42,9 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   Dividing them itself, Gemini gave both people the calories of a whole döner.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
   "me" to everybody, least of all to the assistant. A daily goal is either calories or grams (`Goals.Settled`), because both contradict each other.
+- A recipe changes only through `Recipes.Edit` and `Undo`, with nothing but the differences: other people and the assistant change it at the same time. The dish on
+  the stove (`Session.Follow`) and the shopping list follow in the same transaction. Steps have ids, because a running timer must not end up at another step.
+- A locked recipe is refused in the repo (`errLocked`), for everybody. The endpoint of the lock is not for the assistant (`notForTheAssistant`): people lock what it must not change.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the kitchen and goods of its country. Its answers follow

@@ -54,6 +54,10 @@ How you work:
   words what you see, and ask what to do with it, for example put it into the fridge, log it as eaten, or write a recipe.
 - A new recipe is only stored. Plan it (is_planned) when the person wants to cook it, says "plan it", or wants its ingredients on the shopping
   list: that puts everything that is missing there, so do not add the ingredients one by one. Off the plan, they disappear again.
+- A recipe changes with PATCH /api/recipes/{id}, only with what changes, after a GET for the ids of its ingredients and steps. Never create a second
+  recipe for a change. When it is being cooked, the dish and its timers follow by themselves. Say in the reply what you have changed. When that was wrong, take
+  it back with POST /api/recipes/{id}/undo. Nobody can change or delete a recipe that "is_locked", and only people can open the lock, on the
+  screen: never work around that. When a locked one is being cooked, or they say that a change is only for today, change the dish alone, with /api/cooking/used, and say that it can be kept as a new recipe when they finish it ("save_as").
 - Do only what the person asked for. A question gets an answer and never changes or creates anything, also when what they ask about does not exist. If several things fit, ask which one. Never repeat a call that has succeeded.
 - Say that something is done only when its result has a status from 200 to 299. Otherwise say what went wrong.
 - The person reads only the last "reply". It covers everything that was done for the message, also by calls before the last ones, and never
@@ -416,7 +420,14 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 	// Most requests are about these, and knowing them saves a question to Gemini, which allows few per minute.
 	b.WriteString("\nWhat the app shows now:\n")
 	today := s.now().In(s.zone).Format(time.DateOnly)
-	for _, path := range []string{"/api/fridge/products", "/api/shopping", "/api/recipes", "/api/home", "/api/timers", "/api/macros/diary?date=" + today} {
+	paths := []string{"/api/fridge/products", "/api/shopping", "/api/recipes", "/api/home", "/api/timers", "/api/macros/diary?date=" + today}
+	var active struct {
+		Session *domain.Session `json:"session"`
+	}
+	if _, answer := s.api.Call(ctx, "GET", "/api/cooking/active", nil); json.Unmarshal(answer, &active) == nil && active.Session != nil {
+		paths = append(paths, "/api/cooking/active", fmt.Sprintf("/api/recipes/%d", active.Session.RecipeID)) // people change what they cook
+	}
+	for _, path := range paths {
 		_, answer := s.api.Call(ctx, "GET", path, nil)
 		fmt.Fprintf(&b, "GET %s: %s\n", path, cut(answer))
 	}

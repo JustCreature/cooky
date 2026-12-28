@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -16,14 +19,14 @@ const TopicCooking = "cooking"
 // Cooking runs the active cooking session. There is at most one.
 type Cooking struct {
 	repo    *repo.Cooking
-	recipes *repo.Recipes
+	recipes *Recipes
 	fridge  *Fridge
 	hub     *events.Hub
 	now     func() time.Time
 }
 
 // NewCooking returns a Cooking service.
-func NewCooking(r *repo.Cooking, recipes *repo.Recipes, fridge *Fridge, hub *events.Hub, now func() time.Time) *Cooking {
+func NewCooking(r *repo.Cooking, recipes *Recipes, fridge *Fridge, hub *events.Hub, now func() time.Time) *Cooking {
 	return &Cooking{repo: r, recipes: recipes, fridge: fridge, hub: hub, now: now}
 }
 
@@ -59,15 +62,29 @@ func likelyUsed(recipe domain.Recipe, products []domain.Product) []domain.Used {
 				continue
 			}
 			if grams, ok := p.Grams(i.Amount, i.Unit); ok && grams > 0 {
-				used = append(used, domain.Used{ProductID: &p.ID, Name: p.Name, Grams: grams, Macros: p.In(grams), Origin: p.Origin})
+				used = append(used, p.Used(grams))
 			}
 		}
 	}
 	return used
 }
 
-// Use records that a product goes into the dish.
-func (s *Cooking) Use(ctx context.Context, productID int64, amount float64, unit string) error {
+// improve makes the recipe do what people do with the dish, because they find out while they cook how it should be. The dish follows its recipe.
+// It returns false when the recipe is locked or has nothing to do with it, so that only the dish can change.
+func (s *Cooking) improve(ctx context.Context, session *domain.Session, change func(domain.Recipe) []domain.IngredientChange) (bool, error) {
+	recipe, err := s.recipes.Get(ctx, session.RecipeID)
+	if err != nil || recipe.IsLocked {
+		return false, err
+	}
+	changes := change(recipe)
+	if len(changes) == 0 {
+		return false, nil
+	}
+	return true, s.recipes.Edit(ctx, recipe.ID, domain.RecipeChange{Ingredients: changes})
+}
+
+// Use records that a product goes into the dish, and into its recipe, unless it is only for now.
+func (s *Cooking) Use(ctx context.Context, productID int64, amount float64, unit string, onlyNow bool) error {
 	session, err := s.session(ctx)
 	if err != nil {
 		return err
@@ -80,13 +97,25 @@ func (s *Cooking) Use(ctx context.Context, productID int64, amount float64, unit
 	if !ok {
 		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
-	return s.changed(s.repo.AddUsed(ctx, session.ID, domain.Used{
-		ProductID: &product.ID, Name: product.Name, Grams: grams, Macros: product.In(grams), Origin: product.Origin,
-	}))
+	if !onlyNow {
+		done, err := s.improve(ctx, session, func(r domain.Recipe) []domain.IngredientChange {
+			for _, i := range r.Ingredients {
+				if per, ok := product.Grams(1, i.Unit); ok && i.IsOf(productID) { // it needs more than the recipe says
+					more := domain.Tenths(i.Amount + grams/per)
+					return []domain.IngredientChange{{ID: i.ID, Amount: &more}}
+				}
+			}
+			return []domain.IngredientChange{{ProductID: &productID, Name: product.Name, Amount: &amount, Unit: unit, StoreCategory: product.Category}}
+		})
+		if done || err != nil {
+			return err
+		}
+	}
+	return s.changed(s.repo.AddUsed(ctx, session.ID, product.Used(grams)))
 }
 
-// CorrectUsed changes how much of a product went into the dish.
-func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64) error {
+// CorrectUsed changes how much of a product goes into the dish, and into its recipe, unless it is only for now.
+func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64, onlyNow bool) error {
 	session, err := s.session(ctx)
 	if err != nil {
 		return err
@@ -101,6 +130,19 @@ func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64) erro
 				return err
 			}
 			u.Macros, u.Origin = product.In(grams), product.Origin
+			if !onlyNow {
+				if _, err := s.improve(ctx, session, func(r domain.Recipe) []domain.IngredientChange {
+					for _, i := range r.Ingredients {
+						if per, ok := product.Grams(1, i.Unit); ok && i.IsOf(product.ID) {
+							amount := domain.Tenths(grams / per)
+							return []domain.IngredientChange{{ID: i.ID, Amount: &amount}}
+						}
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+			}
 		} else if u.Grams > 0 {
 			u.Macros = u.Times(grams / u.Grams)
 		}
@@ -110,9 +152,33 @@ func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64) erro
 	return domain.ErrNotFound
 }
 
-// RemoveUsed says that a product did not go into the dish.
-func (s *Cooking) RemoveUsed(ctx context.Context, id int64) error {
-	return s.changed(s.repo.RemoveUsed(ctx, id))
+// RemoveUsed says that a product does not go into the dish, and not into its recipe either, unless it is only for now.
+func (s *Cooking) RemoveUsed(ctx context.Context, id int64, onlyNow bool) error {
+	session, err := s.session(ctx)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(session.Used, func(u domain.Used) bool { return u.ID == id })
+	if at < 0 {
+		return domain.ErrNotFound
+	}
+	if product := session.Used[at].ProductID; !onlyNow && product != nil {
+		if _, err := s.improve(ctx, session, func(r domain.Recipe) (gone []domain.IngredientChange) {
+			for _, i := range r.Ingredients {
+				if i.IsOf(*product) {
+					gone = append(gone, domain.IngredientChange{ID: i.ID, Remove: true})
+				}
+			}
+			return gone
+		}); err != nil {
+			return err
+		}
+	}
+	// The dish has followed already, unless its amount was another one.
+	if err := s.repo.RemoveUsed(ctx, id); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	return s.changed(nil)
 }
 
 func (s *Cooking) session(ctx context.Context) (*domain.Session, error) {
@@ -147,10 +213,14 @@ func (s *Cooking) ControlTimer(ctx context.Context, timerID int64, action string
 }
 
 // Finish ends the active session. Timers that were started but not stopped end now.
-// With a meal, the dish goes into the food diary of the people who ate it.
-func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealLog) error {
+// With a meal, the dish goes into the food diary of the people who ate it. With a name to keep it as, it becomes a new recipe.
+func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealLog, keepAs string) error {
 	now := s.now()
-	err := s.repo.Finish(ctx, now, func(session *domain.Session) ([]domain.MacroEntry, error) {
+	keep, err := s.asCooked(ctx, strings.TrimSpace(keepAs))
+	if err != nil {
+		return err
+	}
+	err = s.repo.Finish(ctx, now, func(session *domain.Session) ([]domain.MacroEntry, *domain.RecipeDraft, error) {
 		session.Status = domain.SessionAbandoned
 		if completed {
 			session.Status = domain.SessionCompleted
@@ -161,14 +231,15 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 			}
 			done, err := t.Apply(domain.ActionDone, 0, now)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			session.Timers[i] = done
 		}
-		if completed && meal != nil {
-			return split(*session, *meal)
+		if !completed || meal == nil {
+			return nil, keep(*session), nil
 		}
-		return nil, nil
+		eaten, err := split(*session, *meal)
+		return eaten, keep(*session), err
 	})
 	if err != nil {
 		return err
@@ -180,6 +251,27 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 		s.hub.Publish(TopicMacros)
 	}
 	return nil
+}
+
+// asCooked returns a function that makes a new recipe of the dish, or nothing when nobody has given it a name.
+func (s *Cooking) asCooked(ctx context.Context, title string) (func(domain.Session) *domain.RecipeDraft, error) {
+	if title == "" {
+		return func(domain.Session) *domain.RecipeDraft { return nil }, nil
+	}
+	session, err := s.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	recipe, err := s.recipes.Get(ctx, session.RecipeID)
+	if err != nil {
+		return nil, err
+	}
+	products, err := s.fridge.Products(ctx)
+	return func(session domain.Session) *domain.RecipeDraft {
+		draft := recipe.AsCooked(session, products)
+		draft.Title = title
+		return &draft
+	}, err
 }
 
 // split divides the dish between both people.

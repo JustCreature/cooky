@@ -19,7 +19,7 @@ const atHome = `(CASE WHEN p.quantity IS NOT NULL AND (p.grams_per_piece IS NOT 
 		/ CASE p.default_unit WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END END, 2)
 	ELSE p.stock_status = 'have' END)`
 
-const summaryColumns = `id, title, is_planned, is_cooked, is_favorite, servings, est_total_sec, last_actual_sec,
+const summaryColumns = `id, title, is_planned, is_cooked, is_favorite, is_locked, servings, est_total_sec, last_actual_sec,
 	EXISTS (SELECT 1 FROM recipe_ingredients i JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND p.source <> 'shopping' AND p.kcal_100g > 0
 		AND (i.unit <> 'pcs' OR p.grams_per_piece IS NOT NULL)),
@@ -35,7 +35,7 @@ func NewRecipes(db *sql.DB) *Recipes { return &Recipes{db: db} }
 
 func summaryFields(r *domain.RecipeSummary) []any {
 	return []any{
-		&r.ID, &r.Title, &r.IsPlanned, &r.IsCooked, &r.IsFavorite, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition, &r.FromFridge,
+		&r.ID, &r.Title, &r.IsPlanned, &r.IsCooked, &r.IsFavorite, &r.IsLocked, &r.Servings, &r.EstTotalSec, &r.LastActualSec, &r.HasNutrition, &r.FromFridge,
 	}
 }
 
@@ -49,13 +49,19 @@ func (r *Recipes) List(ctx context.Context) ([]domain.RecipeSummary, error) {
 
 // Get returns one recipe with its steps and ingredients.
 func (r *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
+	return getRecipe(ctx, r.db, id)
+}
+
+// getRecipe is Get for use inside a transaction.
+func getRecipe(ctx context.Context, q querier, id int64) (domain.Recipe, error) {
 	var (
 		recipe domain.Recipe
 		steps  string
 	)
-	err := r.db.QueryRowContext(ctx, "SELECT "+summaryColumns+
-		", coalesce(source_url, ''), coalesce(source_type, ''), steps_json FROM recipes WHERE id = ?", id).
-		Scan(append(summaryFields(&recipe.RecipeSummary), &recipe.SourceURL, &recipe.SourceType, &steps)...)
+	err := q.QueryRowContext(ctx, "SELECT "+summaryColumns+
+		`, coalesce(source_url, ''), coalesce(source_type, ''), steps_json, EXISTS (SELECT 1 FROM recipe_versions v WHERE v.recipe_id = recipes.id)
+		FROM recipes WHERE id = ?`, id).
+		Scan(append(summaryFields(&recipe.RecipeSummary), &recipe.SourceURL, &recipe.SourceType, &steps, &recipe.CanUndo)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return recipe, domain.ErrNotFound
 	}
@@ -65,25 +71,40 @@ func (r *Recipes) Get(ctx context.Context, id int64) (domain.Recipe, error) {
 	if err := json.Unmarshal([]byte(steps), &recipe.Steps); err != nil {
 		return recipe, fmt.Errorf("read steps of recipe %d: %w", id, err)
 	}
-	recipe.Ingredients, err = collect(ctx, r.db, func(rows *sql.Rows) (domain.Ingredient, error) {
+	for i := range recipe.Steps {
+		if s := &recipe.Steps[i]; s.ID == 0 { // from the time before steps had one
+			s.ID = int64(s.StepNum)
+		}
+	}
+	recipe.Ingredients, err = collect(ctx, q, func(rows *sql.Rows) (domain.Ingredient, error) {
 		var i domain.Ingredient
-		return i, rows.Scan(&i.ProductID, &i.Name, &i.Amount, &i.Unit, &i.StoreCategory)
-	}, "SELECT product_id, name, amount, unit, store_category FROM recipe_ingredients WHERE recipe_id = ? ORDER BY id", id)
+		return i, rows.Scan(&i.ID, &i.ProductID, &i.Name, &i.Amount, &i.Unit, &i.StoreCategory)
+	}, "SELECT id, product_id, name, amount, unit, store_category FROM recipe_ingredients WHERE recipe_id = ? ORDER BY id", id)
 	return recipe, err
 }
 
 // Create stores a recipe with its ingredients and returns the new id.
 func (r *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (int64, error) {
-	steps, err := json.Marshal(d.Steps)
-	if err != nil {
-		return 0, fmt.Errorf("encode steps: %w", err)
-	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	id, err := insertRecipe(ctx, tx, d)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
 
+func insertRecipe(ctx context.Context, tx *sql.Tx, d domain.RecipeDraft) (int64, error) {
+	for i := range d.Steps {
+		d.Steps[i].StepNum, d.Steps[i].ID = i+1, int64(i+1)
+	}
+	steps, err := json.Marshal(d.Steps)
+	if err != nil {
+		return 0, fmt.Errorf("encode steps: %w", err)
+	}
 	var id int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO recipes (title, source_url, source_type, servings, est_total_sec, steps_json)
 		VALUES (?, nullif(?, ''), ?, ?, ?, ?) RETURNING id`,
@@ -92,12 +113,25 @@ func (r *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (int64, erro
 		return 0, fmt.Errorf("create recipe: %w", err)
 	}
 	for _, i := range d.Ingredients {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO recipe_ingredients (recipe_id, product_id, name, amount, unit, store_category)
-			VALUES (?, ?, ?, ?, ?, ?)`, id, i.ProductID, i.Name, i.Amount, i.Unit, i.StoreCategory); err != nil {
-			return 0, fmt.Errorf("create ingredient: %w", err)
+		i.ID = 0
+		if err := saveIngredient(ctx, tx, id, i); err != nil {
+			return 0, err
 		}
 	}
-	return id, tx.Commit()
+	return id, nil
+}
+
+// saveIngredient adds an ingredient without an id, and changes or brings back one with an id.
+func saveIngredient(ctx context.Context, tx *sql.Tx, recipeID int64, i domain.Ingredient) error {
+	// A product can have been deleted since a version of the recipe was stored.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO recipe_ingredients (id, recipe_id, product_id, name, amount, unit, store_category)
+		VALUES (nullif(?, 0), ?, (SELECT id FROM fridge_products WHERE id = ?), ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET product_id = excluded.product_id, name = excluded.name, amount = excluded.amount,
+			unit = excluded.unit, store_category = excluded.store_category`,
+		i.ID, recipeID, i.ProductID, i.Name, i.Amount, i.Unit, i.StoreCategory); err != nil {
+		return fmt.Errorf("save ingredient: %w", err)
+	}
+	return nil
 }
 
 // Plan marks a recipe as planned and puts what it needs on the shopping list, unless it was already planned.
@@ -155,7 +189,12 @@ func (r *Recipes) SetFavorite(ctx context.Context, id int64, favorite bool) erro
 	return mustAffect(r.db.ExecContext(ctx, "UPDATE recipes SET is_favorite = ? WHERE id = ?", favorite, id))
 }
 
-// Delete removes a recipe, its ingredients, its open shopping items and its cooking history, unless it is being cooked right now.
+// SetLocked closes or opens the lock of a recipe.
+func (r *Recipes) SetLocked(ctx context.Context, id int64, locked bool) error {
+	return mustAffect(r.db.ExecContext(ctx, "UPDATE recipes SET is_locked = ? WHERE id = ?", locked, id))
+}
+
+// Delete removes a recipe, its ingredients, its open shopping items and its cooking history, unless it is locked or being cooked right now.
 func (r *Recipes) Delete(ctx context.Context, id int64) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -168,6 +207,13 @@ func (r *Recipes) Delete(ctx context.Context, id int64) error {
 	}
 	if active != nil && active.RecipeID == id {
 		return fmt.Errorf("%w: finish cooking this recipe first", domain.ErrConflict)
+	}
+	recipe, err := getRecipe(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if recipe.IsLocked {
+		return errLocked(recipe)
 	}
 	if err := unplan(ctx, tx, id); err != nil {
 		return err
