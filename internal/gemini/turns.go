@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ const (
 	longestWait = 25 * time.Second // how long it is better to wait for a model than to give up
 	shortRest   = 10 * time.Minute // how long a slow model is asked last. It doubles every time, because overload can last for hours
 	longestRest = 2 * time.Hour
+	forever     = time.Duration(math.MaxInt64) // how long nobody would like to wait for a model that is overloaded
 )
 
 // turn is a model that will be asked when it is ready.
@@ -26,10 +28,12 @@ type turn struct {
 	ready time.Time
 }
 
-// rest is how long a slow model is asked last.
+// rest is how long a slow model is asked last. All kinds of questions know about it: every request counts for the quota, also one that is
+// refused or that nobody waits for any longer.
 type rest struct {
-	until time.Time
-	takes time.Duration
+	until  time.Time
+	takes  time.Duration
+	waited time.Duration // without an answer. Whoever has more patience than that can still ask it first
 }
 
 // first asks the models in their order and returns the first answer. A model that needs longer than the patience is not given
@@ -53,6 +57,7 @@ func first[T any](ctx context.Context, c *Client, ask func(context.Context, stri
 	}
 	answers := make(chan answer, 2*len(turns)) // nobody reads the late ones
 	asked, running := map[string]int{}, []string{}
+	since := map[string]time.Time{} // when a model was asked
 	patience, next := c.task.Patience, true
 	for {
 		at := slices.IndexFunc(turns, func(t turn) bool { return !t.ready.After(time.Now()) })
@@ -61,6 +66,7 @@ func first[T any](ctx context.Context, c *Client, ask func(context.Context, stri
 			turns, next = slices.Delete(turns, at, at+1), false
 			running = append(running, model)
 			asked[model]++
+			since[model] = time.Now()
 			go func() {
 				ctx, cancel := context.WithTimeout(ctx, c.task.Timeout)
 				defer cancel()
@@ -80,7 +86,8 @@ func first[T any](ctx context.Context, c *Client, ask func(context.Context, stri
 			return none, ctx.Err()
 		case <-time.After(wait):
 			if len(running) > 0 {
-				c.tooSlow(running[len(running)-1])
+				newest := running[len(running)-1]
+				c.shared.tooSlow(newest, time.Since(since[newest]))
 				patience, next = c.task.Patience/2, true // somebody has waited for a while already
 			}
 		case a := <-answers:
@@ -89,14 +96,19 @@ func first[T any](ctx context.Context, c *Client, ask func(context.Context, stri
 			}
 			running, next = slices.DeleteFunc(running, func(model string) bool { return model == a.model }), true
 			if a.err == nil {
-				c.fastEnough(a.model)
+				for _, model := range running { // in vain, and now we know for how long
+					if waited := time.Since(since[model]); waited >= c.task.Patience {
+						c.shared.tooSlow(model, waited)
+					}
+				}
+				c.shared.fastEnough(a.model)
 				return a.value, nil
 			}
 			if hopeless(a.err) {
 				return none, a.err
 			}
 			if errors.Is(a.err, context.DeadlineExceeded) {
-				c.tooSlow(a.model)
+				c.shared.tooSlow(a.model, c.task.Timeout)
 			}
 			delay := c.shared.failed(a.model, a.err)
 			slog.WarnContext(ctx, "gemini model failed", "model", a.model, "err", brief(a.err), "again_in", delay)
@@ -112,14 +124,12 @@ func (c *Client) turns() []turn {
 	now := time.Now()
 	c.shared.mu.Lock()
 	defer c.shared.mu.Unlock()
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	var awake, slow []turn
 	for _, model := range c.task.Models {
-		t := turn{model, c.shared.closed[model]}
+		t, rest := turn{model, c.shared.closed[model]}, c.shared.slow[model]
 		switch {
 		case t.ready.After(now.Add(longestWait)):
-		case c.slow[model].until.After(now):
+		case rest.until.After(now) && rest.waited >= c.task.Patience:
 			slow = append(slow, t)
 		default:
 			awake = append(awake, t)
@@ -128,17 +138,27 @@ func (c *Client) turns() []turn {
 	return append(awake, slow...)
 }
 
-func (c *Client) tooSlow(model string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	takes := min(max(2*c.slow[model].takes, shortRest), longestRest)
-	c.slow[model] = rest{time.Now().Add(takes), takes}
+// tooSlow makes a model rest that has not answered for some time.
+func (g *Gemini) tooSlow(model string, waited time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now, r := time.Now(), g.slow[model]
+	if now.After(r.until) { // otherwise another question has noticed it at the same time
+		takes := shortRest
+		if now.Sub(r.until) < longestRest {
+			takes = min(2*r.takes, longestRest)
+		}
+		r = rest{until: now.Add(takes), takes: takes}
+		slog.Info("gemini model is asked last for a while", "model", model, "for", takes)
+	}
+	r.waited = max(r.waited, waited)
+	g.slow[model] = r
 }
 
-func (c *Client) fastEnough(model string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.slow, model)
+func (g *Gemini) fastEnough(model string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.slow, model)
 }
 
 // failed remembers when the model has quota again, and says how long to wait for a second try, or 0.
@@ -149,7 +169,10 @@ func (g *Gemini) failed(model string, err error) time.Duration {
 	}
 	var delay time.Duration
 	switch api.Code {
-	case 503: // a sudden high demand is often over after a moment
+	case 504:
+		g.tooSlow(model, forever)
+	case 503: // a sudden high demand can be over after a moment, but not for the next questions
+		g.tooSlow(model, forever)
 		return time.Second
 	case 404: // retired, or not for this key
 		delay = 24 * time.Hour

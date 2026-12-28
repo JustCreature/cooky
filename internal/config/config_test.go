@@ -1,23 +1,24 @@
 package config
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
 
 func TestListsMayContainSpaces(t *testing.T) {
-	t.Setenv("GEMINI_MODELS", " first, second ,,")
+	t.Setenv("GEMINI_STRONG_MODELS", " first, second ,,")
 	t.Setenv("GEMINI_FAST_MODELS", "fast, faster")
 	t.Setenv("ALLOWED_TELEGRAM_USER_IDS", "1, 2,")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cfg.GeminiModels, []string{"first", "second"}) {
-		t.Errorf("models = %q", cfg.GeminiModels)
+	if !slices.Equal(cfg.Gemini.Strong, []string{"first", "second"}) {
+		t.Errorf("models = %q", cfg.Gemini.Strong)
 	}
-	if !slices.Equal(cfg.GeminiFastModels, []string{"fast", "faster"}) {
-		t.Errorf("fast models = %q", cfg.GeminiFastModels)
+	if !slices.Equal(cfg.Gemini.Fast, []string{"fast", "faster"}) {
+		t.Errorf("fast models = %q", cfg.Gemini.Fast)
 	}
 	if !slices.Equal(cfg.TelegramUserIDs, []int64{1, 2}) {
 		t.Errorf("user ids = %d", cfg.TelegramUserIDs)
@@ -30,5 +31,49 @@ func TestBlankSettingsAreLikeMissingOnes(t *testing.T) {
 		if cfg, err := Load(); err != nil || cfg.Country != want {
 			t.Errorf("%q became %q, want %q (%v)", value, cfg.Country, want, err)
 		}
+	}
+}
+
+func TestBothPlansNameModelsForEverything(t *testing.T) {
+	for plan, spoken := range map[string]string{"": "gemini-3-flash-preview", "free": "gemini-3-flash-preview", "paid": "gemini-helium"} {
+		t.Setenv("GEMINI_PLAN", plan)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Gemini; got.Strong[0] != "gemini-helium" || got.Spoken[0] != spoken {
+			t.Errorf("%q asks %s first, and %s by voice", plan, got.Strong[0], got.Spoken[0])
+		}
+		lists := reflect.ValueOf(cfg.Gemini)
+		for i := range lists.NumField() {
+			list, ok := lists.Field(i).Interface().([]string)
+			if !ok {
+				continue // the name of the plan
+			}
+			if unique := slices.Compact(slices.Sorted(slices.Values(list))); len(list) == 0 || len(unique) != len(list) {
+				t.Errorf("%q has %q for %s", plan, list, lists.Type().Field(i).Name)
+			}
+		}
+	}
+	t.Setenv("GEMINI_PLAN", "gold")
+	if _, err := Load(); err == nil {
+		t.Error("an unknown plan was accepted")
+	}
+}
+
+func TestOwnModelsGoBeforeThePlan(t *testing.T) {
+	t.Setenv("GEMINI_PLAN", "paid")
+	t.Setenv("GEMINI_SPOKEN_MODELS", "mine")
+	t.Setenv("GEMINI_MODELS", "old")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Gemini; got.Spoken[0] != "mine" || got.Strong[0] != "old" || got.Fast[0] != "gemini-3.5-flash-lite" {
+		t.Errorf("models = %+v", got)
+	}
+	t.Setenv("GEMINI_STRONG_MODELS", "new")
+	if cfg, err = Load(); err != nil || cfg.Gemini.Strong[0] != "new" {
+		t.Errorf("models = %+v (%v), want the new name before the old one", cfg.Gemini, err)
 	}
 }

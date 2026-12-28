@@ -284,3 +284,66 @@ func TestADecisionThatWasNotOfferedIsNoAnswer(t *testing.T) {
 		}
 	})
 }
+
+func hurried(models ...string) gemini.Task {
+	return gemini.Task{Models: models, Thinking: gemini.Minimal, Patience: 3 * time.Second, Timeout: time.Minute}
+}
+
+// Every kind of question used to find out for itself that a model is overloaded, and each time that cost one of its 20 requests.
+func TestAllQuestionsKnowWhichModelIsOverloaded(t *testing.T) {
+	for name, overloaded := range map[string]http.HandlerFunc{
+		"refuses":   fails(503, "high demand", ""),
+		"gives up":  fails(504, "deadline expired", ""),
+		"is silent": takes(40*time.Second, says("best")),
+	} {
+		with(t, map[string]http.HandlerFunc{"best": overloaded}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+			expect(t, g.For(task("best", "good")), "good")
+			expect(t, g.For(task("best", "good")), "good")
+			expect(t, g.For(hurried("best", "good")), "good")
+			if got := fake.models(); got != "best good good good" {
+				t.Errorf("%s: asked %s", name, got)
+			}
+			fake.behave = nil
+			time.Sleep(11 * time.Minute)
+			expect(t, g.For(hurried("best", "good")), "best")
+			expect(t, g.For(task("best", "good")), "best")
+		})
+	}
+}
+
+func TestOnlyPatientQuestionsAskAModelThatIsABitSlow(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"best": takes(5*time.Second, says("best"))}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		expect(t, g.For(hurried("best", "good")), "good")
+		expect(t, g.For(hurried("best", "good")), "good")
+		expect(t, g.For(task("best", "good")), "best") // which waits for 8 seconds
+		if got := fake.models(); got != "best good good best" {
+			t.Errorf("asked %s", got)
+		}
+	})
+}
+
+func TestARestGetsLongerOnlyWhenTheOverloadGoesOn(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"best": fails(503, "high demand", "")}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		rests := func(d time.Duration) {
+			t.Helper()
+			fake.models()
+			expect(t, g.For(task("best", "good")), "good")
+			time.Sleep(d - time.Minute)
+			expect(t, g.For(task("best", "good")), "good")
+			if got := fake.models(); got != "best good good" {
+				t.Errorf("asked %s within %s", got, d)
+			}
+			time.Sleep(2 * time.Minute)
+		}
+		var together sync.WaitGroup
+		for range 3 { // that is still the same overload
+			together.Go(func() { _, _ = ask(t, g.For(task("best", "good"))) })
+		}
+		together.Wait()
+		time.Sleep(11 * time.Minute)
+		rests(20 * time.Minute)
+		rests(40 * time.Minute)
+		time.Sleep(8 * time.Hour) // the next morning
+		rests(10 * time.Minute)
+	})
+}
