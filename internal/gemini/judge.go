@@ -18,8 +18,8 @@ import (
 	"google.golang.org/genai/interactions/retry"
 )
 
-// Judge answers questions that have a fixed set of answers. Decision models do that faster and better than the others, and say
-// how sure they are. When they do not answer, the small models get the same questions.
+// Judge answers questions that have a fixed set of answers. Decision models do that faster and better than the others, and measure
+// how sure they are. When they do not answer, the small models get the same questions and say in words how sure they are.
 type Judge struct{ decide, write *Client }
 
 // NewJudge returns a Judge. The models of the first client must be decision models.
@@ -90,6 +90,15 @@ func likeOthers(err error) error {
 	return body.Error
 }
 
+const askRules = `Answer every question with the ID of the option that fits best, and say how sure you are:
+- "certain": nothing speaks for another option.
+- "likely": this one fits best, but another one is possible.
+- "guess": you cannot tell.`
+
+// sureness is what the words of a model that writes text are worth. Only "certain" is enough to ignore what somebody has said, or to take two
+// products for the same one.
+var sureness = map[string]float64{"certain": 0.9, "likely": 0.5, "guess": 0.2}
+
 // ask lets models that write text choose the answers.
 func (j *Judge) ask(ctx context.Context, situation string, questions map[string]Choice) (map[string]Pick, error) {
 	var text strings.Builder
@@ -102,17 +111,20 @@ func (j *Judge) ask(ctx context.Context, situation string, questions map[string]
 		for _, option := range options {
 			fmt.Fprintf(&text, "- %s: %s\n", option, q.Options[option])
 		}
-		properties[id] = map[string]any{"type": "string", "enum": options}
+		properties[id] = map[string]any{"type": "object", "required": []string{"option", "sure"}, "properties": map[string]any{
+			"option": map[string]any{"type": "string", "enum": options},
+			"sure":   map[string]any{"type": "string", "enum": slices.Sorted(maps.Keys(sureness))},
+		}}
 	}
-	var chosen map[string]string
+	var chosen map[string]struct{ Option, Sure string }
 	schema := map[string]any{"type": "object", "properties": properties, "required": ids}
-	if err := j.write.JSON(ctx, "Answer every question with the ID of the option that fits best.", text.String(), schema, &chosen); err != nil {
+	if err := j.write.JSON(ctx, askRules, text.String(), schema, &chosen); err != nil {
 		return nil, err
 	}
 	picks := map[string]Pick{}
-	for id, option := range chosen {
-		if _, known := questions[id].Options[option]; known {
-			picks[id] = Pick{option, 1}
+	for id, c := range chosen {
+		if _, known := questions[id].Options[c.Option]; known {
+			picks[id] = Pick{c.Option, sureness[c.Sure]}
 		}
 	}
 	return picks, nil

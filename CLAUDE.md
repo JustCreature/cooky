@@ -33,6 +33,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its list of models, how much they think, and
   how long somebody waits before the next one is asked as well. The lists (strong, fast, live) are in `config/gemini-free.env` and `gemini-paid.env`,
   and `GEMINI_PLAN` chooses between them. What is known about overloaded models is shared by all tasks (`Gemini.tooSlow`). Questions with a fixed set of answers go to the `Judge`.
+  When its decision model does not answer, others do and say "certain", "likely" or "guess" (`sureness`): a limit for the confidence has to work with both.
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
   The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
 - With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
