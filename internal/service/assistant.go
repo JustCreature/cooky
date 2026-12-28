@@ -30,7 +30,8 @@ The products of the household:
 %s`
 
 	intentRules = `Classify a message that someone sent to their kitchen assistant.
-- "recipe": they want to cook or eat something. "text" is the wish, with every detail they mentioned.
+- "recipe": they want to cook or eat something new. "text" is the wish, with every detail they mentioned. Changing a recipe that they have, for example "more cream
+  in the ramen", "we fry the chicken instead" or "undo that", is "other".
 - "task": they want to remember or do a chore. "text" is the chore as a short instruction, such as "Take out the compost".
 - "shopping": they report what they bought, ask to put things on the shopping list, or say that food is running out. "text" repeats the message.
 - "list": they ask what is on the whole shopping list. "text" is empty.

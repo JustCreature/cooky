@@ -45,7 +45,7 @@ function Line({ used }: { used: Used }) {
     const grams = readAmount(text ?? "", used.name);
     if (grams === 0) throw new Error(`Tap ✕ if ${used.name} was not used`);
     if (grams === undefined || grams === used.grams) return;
-    await change("cooking", api.PATCH("/api/cooking/used/{id}", { params, body: { grams } }));
+    await change("cooking", api.PATCH("/api/cooking/used/{id}", { params, body: { grams, only_this_time: true } }));
   };
   const onSave = () => {
     save().catch(showError);
@@ -71,7 +71,7 @@ function Line({ used }: { used: Used }) {
         label="✕"
         name={`Remove ${used.name}`}
         onPress={() => {
-          change("cooking", api.DELETE("/api/cooking/used/{id}", { params })).catch(showError);
+          change("cooking", api.DELETE("/api/cooking/used/{id}", { params: { ...params, query: { only_this_time: true } } })).catch(showError);
         }}
       />
     </View>
@@ -86,7 +86,7 @@ function AddUsed({ onClose }: { onClose: () => void }) {
   const value = parseAmount(amount);
   const add = () => {
     if (!product || !value) return;
-    change("cooking", api.POST("/api/cooking/used", { body: { product_id: product.id, amount: value, unit: product.default_unit } }))
+    change("cooking", api.POST("/api/cooking/used", { body: { product_id: product.id, amount: value, unit: product.default_unit, only_this_time: true } }))
       .then(onClose)
       .catch(showError);
   };

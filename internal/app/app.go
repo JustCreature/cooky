@@ -61,7 +61,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	)
 
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
-	recipes := service.NewRecipes(recipeRepo, productRepo, hub)
+	recipes := service.NewRecipes(recipeRepo, productRepo, hub, now)
 	uploads := service.NewUploads(cfg.UploadDir(), systemRepo, now)
 	g, err := gemini.Connect(ctx, cfg.GeminiKey, cfg.GeminiURL, nil)
 	if err != nil {
@@ -82,7 +82,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.Gemini.Decision, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
 	matcher := service.NewMatcher(judge)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
-	cooking := service.NewCooking(cookingRepo, recipeRepo, fridge, hub, now)
+	cooking := service.NewCooking(cookingRepo, recipes, fridge, hub, now)
 	timersRepo := repo.NewTimers(db)
 	timers := service.NewTimers(timersRepo, hub, now)
 	media := service.NewMedia(repo.NewMedia(db),

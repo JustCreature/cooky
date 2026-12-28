@@ -7,6 +7,8 @@ export async function emptyKitchen(request: APIRequestContext) {
   await request.post("/api/cooking/finish", { data: { outcome: "abandoned" } });
   const { timers } = (await (await request.get("/api/timers")).json()) as { timers: { id: number }[] };
   await Promise.all(timers.map(({ id }) => request.delete(`/api/timers/${id}`)));
+  const recipes = (await (await request.get("/api/recipes")).json()) as { id: number; is_locked: boolean }[];
+  await Promise.all(recipes.filter(({ is_locked }) => is_locked).map(({ id }) => request.put(`/api/recipes/${id}/lock`, { data: { locked: false } })));
   for (const path of ["/api/recipes", "/api/fridge/products", "/api/shopping", "/api/media", "/api/memories", "/api/stores"]) {
     const items = (await (await request.get(path)).json()) as { id: number }[];
     await Promise.all(items.map(({ id }) => request.delete(`${path}/${id}`)));

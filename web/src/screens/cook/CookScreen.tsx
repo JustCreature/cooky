@@ -8,6 +8,7 @@ import { formatSeconds } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color, compactWidth, radius } from "../../theme";
 import { Card, Note } from "../../ui/controls";
+import { Icon } from "../../ui/Icon";
 import { plain, Pills } from "../../ui/Pills";
 import { LanguageButton, LanguageSheet } from "./LanguageSheet";
 import { RecipeDetail } from "./RecipeDetail";
@@ -86,6 +87,7 @@ function RecipeTile({ recipe, selected, wide }: { recipe: Summary; selected: boo
     >
       <View style={styles.tileRow}>
         <Text style={styles.tileTitle}>{recipe.title}</Text>
+        {recipe.is_locked && <Icon name="lock" color={color.muted} size={16} />}
         {recipe.is_favorite && <Text style={styles.star}>★</Text>}
       </View>
       <Text style={styles.meta}>

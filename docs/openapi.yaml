@@ -217,6 +217,9 @@ components:
           format: double
           maximum: 10000
           type: number
+        only_this_time:
+          description: The recipe stays as it is
+          type: boolean
       required:
         - grams
       type: object
@@ -490,6 +493,10 @@ components:
             - completed
             - abandoned
           type: string
+        save_as:
+          description: Keeps the dish as a new recipe with this title and the amounts that were used. For a locked recipe that was cooked in another way
+          maxLength: 200
+          type: string
       required:
         - outcome
       type: object
@@ -610,6 +617,10 @@ components:
           format: double
           minimum: 0
           type: number
+        id:
+          format: int64
+          readOnly: true
+          type: integer
         name:
           maxLength: 120
           minLength: 1
@@ -642,6 +653,46 @@ components:
         - unit
         - store_category
       type: object
+    IngredientChange:
+      additionalProperties: false
+      properties:
+        amount:
+          description: All of it and not the difference. 0 means to taste
+          format: double
+          minimum: 0
+          type: number
+        id:
+          description: Of the ingredient that changes. Without it, this is a new one
+          format: int64
+          type: integer
+        name:
+          maxLength: 120
+          type: string
+        product_id:
+          description: The same thing in the fridge. Without it, the product with the same name
+          format: int64
+          type: integer
+        remove:
+          type: boolean
+        store_category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        unit:
+          enum:
+            - g
+            - ml
+            - pcs
+            - tbsp
+            - tsp
+          type: string
+      type: object
     KitchenTimer:
       additionalProperties: false
       properties:
@@ -670,6 +721,14 @@ components:
         - name
         - started_at
         - seconds
+      type: object
+    LockInputBody:
+      additionalProperties: false
+      properties:
+        locked:
+          type: boolean
+      required:
+        - locked
       type: object
     MacroEntry:
       additionalProperties: false
@@ -1438,6 +1497,9 @@ components:
     Recipe:
       additionalProperties: false
       properties:
+        can_undo:
+          description: Somebody has changed it, and that can be taken back
+          type: boolean
         est_total_sec:
           format: int64
           type: integer
@@ -1458,6 +1520,9 @@ components:
           description: It was cooked at least once
           type: boolean
         is_favorite:
+          type: boolean
+        is_locked:
+          description: Nobody can change or delete it before a person has opened the lock on the screen
           type: boolean
         is_planned:
           description: Somebody wants to cook it, so what is missing is on the shopping list
@@ -1486,11 +1551,13 @@ components:
         - steps
         - ingredients
         - nutrition
+        - can_undo
         - id
         - title
         - is_planned
         - is_cooked
         - is_favorite
+        - is_locked
         - servings
         - est_total_sec
         - has_nutrition
@@ -1560,6 +1627,9 @@ components:
           type: boolean
         is_favorite:
           type: boolean
+        is_locked:
+          description: Nobody can change or delete it before a person has opened the lock on the screen
+          type: boolean
         is_planned:
           description: Somebody wants to cook it, so what is missing is on the shopping list
           type: boolean
@@ -1578,6 +1648,7 @@ components:
         - is_planned
         - is_cooked
         - is_favorite
+        - is_locked
         - servings
         - est_total_sec
         - has_nutrition
@@ -1807,6 +1878,10 @@ components:
           maximum: 86400
           minimum: 0
           type: integer
+        id:
+          format: int64
+          readOnly: true
+          type: integer
         step_num:
           format: int64
           readOnly: true
@@ -1823,6 +1898,34 @@ components:
         - title
         - text
         - est_timer_sec
+      type: object
+    StepChange:
+      additionalProperties: false
+      properties:
+        est_timer_sec:
+          description: 0 when the step needs no timer
+          format: int64
+          maximum: 86400
+          minimum: 0
+          type: integer
+        id:
+          description: Of the step that changes. Without it, this is a new one
+          format: int64
+          type: integer
+        place:
+          description: 1 to be the first step. Without it, a new step is the last one, and any other stays where it is
+          format: int64
+          maximum: 50
+          minimum: 1
+          type: integer
+        remove:
+          type: boolean
+        text:
+          maxLength: 2000
+          type: string
+        title:
+          maxLength: 120
+          type: string
       type: object
     StockInputBody:
       additionalProperties: false
@@ -2100,11 +2203,40 @@ components:
     UpdateRecipeInputBody:
       additionalProperties: false
       properties:
+        est_total_sec:
+          format: int64
+          minimum: 0
+          type: integer
+        ingredients:
+          description: Only the ingredients that change. All others stay
+          items:
+            $ref: "#/components/schemas/IngredientChange"
+          maxItems: 100
+          type:
+            - array
+            - "null"
         is_favorite:
           type: boolean
         is_planned:
           description: True puts the ingredients that are not at home on the shopping list, false takes them off again
           type: boolean
+        servings:
+          description: Only this number, the amounts stay as they are
+          format: int64
+          maximum: 50
+          minimum: 1
+          type: integer
+        steps:
+          description: Only the steps that change. All others stay
+          items:
+            $ref: "#/components/schemas/StepChange"
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        title:
+          maxLength: 200
+          type: string
       type: object
     UpdateShoppingInputBody:
       additionalProperties: false
@@ -2148,6 +2280,9 @@ components:
           format: double
           maximum: 10000
           type: number
+        only_this_time:
+          description: The recipe stays as it is
+          type: boolean
         product_id:
           format: int64
           type: integer
@@ -2495,7 +2630,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Record a product that goes into the dish
+      summary: Record a product that goes into the dish. The recipe changes as well, unless it is locked
       tags:
         - Cooking
   /api/cooking/used/{id}:
@@ -2508,6 +2643,13 @@ paths:
           schema:
             format: int64
             type: integer
+        - description: The recipe stays as it is
+          explode: false
+          in: query
+          name: only_this_time
+          schema:
+            description: The recipe stays as it is
+            type: boolean
       responses:
         "204":
           description: No Content
@@ -2529,7 +2671,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Remove a product that was not used
+      summary: Remove a product that does not go into the dish. The recipe changes as well, unless it is locked
       tags:
         - Cooking
     patch:
@@ -2568,7 +2710,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Correct how much of a product was used
+      summary: Correct how much of a product goes into the dish. The recipe changes as well, unless it is locked
       tags:
         - Cooking
   /api/events:
@@ -4267,7 +4409,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Delete a recipe with its cooking history and its open shopping items
+      summary: Delete a recipe with its cooking history and its open shopping items. Never delete one to change it
       tags:
         - Recipes
     get:
@@ -4323,14 +4465,24 @@ paths:
               $ref: "#/components/schemas/UpdateRecipeInputBody"
         required: true
       responses:
-        "204":
-          description: No Content
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+          description: OK
         "404":
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
         "422":
           content:
             application/problem+json:
@@ -4343,7 +4495,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Mark a favorite, or plan to cook a recipe, which also puts its missing ingredients on the shopping list
+      summary: "Change a recipe: its title, servings, ingredients and steps, only with what changes. When it is being cooked, the dish and its timers follow. Also marks a favorite, or plans to cook it, which puts its missing ingredients on the shopping list"
       tags:
         - Recipes
   /api/recipes/{id}/ask:
@@ -4396,6 +4548,46 @@ paths:
       summary: Ask Gemini about a recipe; it knows the current step and timers
       tags:
         - Assistant
+  /api/recipes/{id}/lock:
+    put:
+      operationId: lock-recipe
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LockInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Lock a recipe, so that nobody can change or delete it, or open the lock. The assistant has no access to this
+      tags:
+        - Recipes
   /api/recipes/{id}/prompt:
     get:
       operationId: get-recipe-prompt
@@ -4434,6 +4626,50 @@ paths:
       summary: Prompt to paste into the Gemini app
       tags:
         - Assistant
+  /api/recipes/{id}/undo:
+    post:
+      operationId: undo-recipe-change
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Take the last change of a recipe back
+      tags:
+        - Recipes
   /api/settings:
     get:
       operationId: get-settings

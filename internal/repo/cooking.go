@@ -10,7 +10,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const timerColumns = `t.id, t.step_num, t.label, t.est_sec, t.adjust_sec, t.ends_at, t.paused_remaining_sec, t.actual_sec, t.status`
+const timerColumns = `t.id, t.step_id, t.step_num, t.label, t.est_sec, t.adjust_sec, t.ends_at, t.paused_remaining_sec, t.actual_sec, t.status`
 
 // Cooking stores cooking sessions and their timers.
 type Cooking struct{ db *sql.DB }
@@ -20,7 +20,7 @@ func NewCooking(db *sql.DB) *Cooking { return &Cooking{db: db} }
 
 func timerFields(t *domain.Timer) []any {
 	return []any{
-		&t.ID, &t.StepNum, &t.Label, &t.EstSec, &t.AdjustSec, &t.EndsAt, &t.PausedRemainingSec, &t.ActualSec, &t.Status,
+		&t.ID, &t.StepID, &t.StepNum, &t.Label, &t.EstSec, &t.AdjustSec, &t.EndsAt, &t.PausedRemainingSec, &t.ActualSec, &t.Status,
 	}
 }
 
@@ -83,9 +83,8 @@ func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, used []domain
 		return fmt.Errorf("create session: %w", err)
 	}
 	for _, step := range recipe.Steps {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO session_timers (session_id, step_num, label, est_sec) VALUES (?, ?, ?, ?)",
-			id, step.StepNum, step.Title, step.EstTimerSec); err != nil {
-			return fmt.Errorf("create timer: %w", err)
+		if err := insertTimer(ctx, tx, id, domain.Timer{StepID: step.ID, StepNum: step.StepNum, Label: step.Title, EstSec: step.EstTimerSec}); err != nil {
+			return err
 		}
 	}
 	for _, u := range used {
@@ -94,6 +93,14 @@ func (r *Cooking) Start(ctx context.Context, recipe domain.Recipe, used []domain
 		}
 	}
 	return tx.Commit()
+}
+
+func insertTimer(ctx context.Context, tx *sql.Tx, sessionID int64, t domain.Timer) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO session_timers (session_id, step_id, step_num, label, est_sec) VALUES (?, ?, ?, ?, ?)",
+		sessionID, t.StepID, t.StepNum, t.Label, t.EstSec); err != nil {
+		return fmt.Errorf("create timer: %w", err)
+	}
+	return nil
 }
 
 func insertUsed(ctx context.Context, tx execer, sessionID int64, u domain.Used) error {
@@ -112,7 +119,11 @@ func (r *Cooking) AddUsed(ctx context.Context, sessionID int64, u domain.Used) e
 
 // UpdateUsed corrects an amount in the active session.
 func (r *Cooking) UpdateUsed(ctx context.Context, u domain.Used) error {
-	return mustAffect(r.db.ExecContext(ctx, `UPDATE session_ingredients SET grams_used = ?, kcal = ?, protein = ?, fat = ?, carbs = ?,
+	return updateUsed(ctx, r.db, u)
+}
+
+func updateUsed(ctx context.Context, tx execer, u domain.Used) error {
+	return mustAffect(tx.ExecContext(ctx, `UPDATE session_ingredients SET grams_used = ?, kcal = ?, protein = ?, fat = ?, carbs = ?,
 		source = ?, confidence = ?
 		WHERE id = ? AND session_id IN (SELECT id FROM cooking_sessions WHERE status = 'active')`,
 		u.Grams, u.Kcal, u.Protein, u.Fat, u.Carbs, u.Source, u.Confidence, u.ID))
@@ -167,10 +178,49 @@ func saveTimer(ctx context.Context, tx *sql.Tx, t domain.Timer, now time.Time) e
 	return nil
 }
 
+// follow stores the steps and the products of a dish whose recipe has changed.
+func follow(ctx context.Context, tx *sql.Tx, s *domain.Session) error {
+	steps, products := []int64{}, []int64{}
+	for _, t := range s.Timers {
+		steps = append(steps, t.ID)
+	}
+	for _, u := range s.Used {
+		products = append(products, u.ID)
+	}
+	if err := deleteOthers(ctx, tx, "DELETE FROM session_timers WHERE session_id = ? AND id NOT IN (SELECT value FROM json_each(?))", s.ID, steps); err != nil {
+		return err
+	}
+	if err := deleteOthers(ctx, tx, "DELETE FROM session_ingredients WHERE session_id = ? AND id NOT IN (SELECT value FROM json_each(?))", s.ID, products); err != nil {
+		return err
+	}
+	for _, t := range s.Timers {
+		if t.ID == 0 {
+			if err := insertTimer(ctx, tx, s.ID, t); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := mustAffect(tx.ExecContext(ctx, "UPDATE session_timers SET step_num = ?, label = ?, est_sec = ?, adjust_sec = ? WHERE id = ?",
+			t.StepNum, t.Label, t.EstSec, t.AdjustSec, t.ID)); err != nil {
+			return err
+		}
+	}
+	for _, u := range s.Used {
+		save := func() error { return updateUsed(ctx, tx, u) }
+		if u.ID == 0 {
+			save = func() error { return insertUsed(ctx, tx, s.ID, u) }
+		}
+		if err := save(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Finish closes the active session. The callback sets its final status and timers and returns who ate what.
 // Reading and writing happen in one transaction, so a timer or product changed on another screen is not lost.
-// A completed session also marks its recipe as cooked, and takes what was used out of the fridge.
-func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) ([]domain.MacroEntry, error)) error {
+// A completed session also marks its recipe as cooked, and takes what was used out of the fridge. The callback can also return a new recipe to keep.
+func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*domain.Session) ([]domain.MacroEntry, *domain.RecipeDraft, error)) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -183,9 +233,14 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 	if s == nil {
 		return fmt.Errorf("%w: nothing is being cooked", domain.ErrNotFound)
 	}
-	eaten, err := closeSession(s)
+	eaten, keep, err := closeSession(s)
 	if err != nil {
 		return err
+	}
+	if keep != nil {
+		if _, err := insertRecipe(ctx, tx, *keep); err != nil {
+			return err
+		}
 	}
 	total := int(now.Sub(s.StartedAt) / time.Second)
 	if err := mustAffect(tx.ExecContext(ctx, "UPDATE cooking_sessions SET status = ?, finished_at = ?, actual_total_sec = ? WHERE id = ?",

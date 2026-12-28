@@ -127,6 +127,13 @@ A new recipe is only stored. Press **Plan** on the recipe, or tell the bot "plan
 **Take off the plan** removes it again, and so do cooking or deleting the recipe. The recipe itself stays.
 The shopping list says what each item is for, joins the same item for several recipes, and shows only what you need for the recipes you pick.
 
+**Changing a recipe:** press *Edit*, or tell the assistant or the bot: "50 g more cream", "we fry the chicken instead", "add a step to rest the dough". That works
+while you cook, too: the dish on the stove, its timers and the shopping list follow. *Undo*, or "undo that", takes the last change back, up to 20 times.
+What you have eaten stays in the diary as it was.
+
+**Locking a recipe:** the lock next to its name keeps a recipe that you are sure about as it is. Nobody can change or delete it then, neither you nor the assistant, and
+only a tap on the lock opens it again. When you cook a locked recipe in another way, only this dish changes, and *Finish* can keep it as a new recipe.
+
 ## One entry per product
 
 Buying, scanning or typing something again restocks the product that is already in the fridge and sets it to *Have*; it never becomes a second
