@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 
-import { addDays, addMonths, type DayTotal, monthPeriod, monthWeeks, ratio, status, trend, trendPeriod } from "./stats";
+import { addDays, addMonths, type DayTotal, fiberOf, monthPeriod, monthWeeks, ratio, status, trend, trendPeriod } from "./stats";
 
-const day = (date: string, kcal: number, person: "person1" | "person2" = "person1"): DayTotal => ({ date, person, kcal, protein: 100, fat: 0, carbs: 0, source: "manual", confidence: 100 });
+const day = (date: string, kcal: number, person: "person1" | "person2" = "person1"): DayTotal => ({ date, person, kcal, protein: 100, fat: 0, carbs: 0, fiber: 0, source: "manual", confidence: 100 });
 
 test("dates move over month ends and daylight saving", () => {
   expect(addDays("2026-03-28", 2)).toBe("2026-03-30");
@@ -36,8 +36,8 @@ test.each([
 });
 
 test("the ratio counts calories, not grams", () => {
-  expect(ratio({ kcal: 0, carbs: 90, fat: 40, protein: 90 })).toEqual({ carbs: 33, fat: 33, protein: 34 });
-  expect(ratio({ kcal: 0, carbs: 0, fat: 0, protein: 0 })).toEqual({ carbs: 0, fat: 0, protein: 0 });
+  expect(ratio({ carbs: 90, fat: 40, protein: 90 })).toEqual({ carbs: 33, fat: 33, protein: 34 });
+  expect(ratio({ carbs: 0, fat: 0, protein: 0 })).toEqual({ carbs: 0, fat: 0, protein: 0 });
 });
 
 test.each([
@@ -46,7 +46,7 @@ test.each([
   ["only fat", { carbs: 0, fat: 14, protein: 0 }, { carbs: 0, fat: 100, protein: 0 }],
   ["only protein", { carbs: 0, fat: 0, protein: 30 }, { carbs: 0, fat: 0, protein: 100 }],
 ])("the ratio adds up to 100: %s", (_name, eaten, expected) => {
-  expect(ratio({ kcal: 0, ...eaten })).toEqual(expected);
+  expect(ratio({ ...eaten })).toEqual(expected);
 });
 
 test("the trend averages logged days only and keeps the people apart", () => {
@@ -69,4 +69,15 @@ test.each([
 test("the streak is longer than the days in the chart", () => {
   const totals = Array.from({ length: 45 }, (_, index) => day(addDays("2026-12-25", -index), 2000));
   expect(trend(totals, "person1", 2000, "2026-12-25", 7).streak).toBe(45);
+});
+
+test.each<[string, Partial<Parameters<typeof fiberOf>[0]>, ReturnType<typeof fiberOf>]>([
+  ["everything is known", { fiber: 18.4 }, { amount: "18 g", note: "" }],
+  ["there is none", { fiber: 0 }, { amount: "0 g", note: "" }],
+  ["some food has no value", { fiber: 18.4, fiber_unknown_kcal: 320 }, { amount: "at least 18 g", note: "unknown for 320 of 2000 kcal" }],
+  ["a part is estimated", { fiber: 18.4, fiber_estimated: 6.2 }, { amount: "18 g", note: "6 g estimated" }],
+  ["all of it is estimated", { fiber: 6.2, fiber_estimated: 6.2 }, { amount: "6 g", note: "estimated" }],
+  ["nobody knows any of it", { fiber: 0, fiber_unknown_kcal: 2000 }, undefined],
+])("fiber when %s", (_name, food, want) => {
+  expect(fiberOf({ kcal: 2000, carbs: 0, fat: 0, protein: 0, fiber: 0, ...food })).toEqual(want);
 });

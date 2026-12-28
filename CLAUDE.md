@@ -47,6 +47,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - A recipe changes only through `Recipes.Edit` and `Undo`, with nothing but the differences: other people and the assistant change it at the same time. The dish on
   the stove (`Session.Follow`) and the shopping list follow in the same transaction. Steps have ids, because a running timer must not end up at another step.
 - A locked recipe is refused in the repo (`errLocked`), for everybody. The endpoint of the lock is not for the assistant (`notForTheAssistant`): people lock what it must not change.
+- Fiber that nobody knows is `NULL` for a product, and never 0. `Macros` carry it through all sums: `fiber`, how much of that is estimated, and the calories without a value (`fiber_unknown_kcal`), so a
+  day can say "at least". A database goes before a label, and a label before an estimate (`ProductDraft.LearnFiber`). What comes from outside is `GivenMacros`, where the fiber can be missing.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the kitchen and goods of its country. Its answers follow
@@ -101,7 +103,8 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - Work that takes longer than a few seconds belongs into a queue in the database, with its state in the API. A button that only the page
   knows to be busy is free again after a reload, and a failure in the background is seen by nobody.
 - `repo.Open` migrates. A command that runs next to the app, like `cooky backup`, needs `repo.OpenExisting`, or it changes the live database.
-- Try a flag before trusting it: without a network, `rclone` gives up after a second, whatever `--retries` says.
+- Try things before trusting them. Without a network, `rclone` gives up after a second, whatever `--retries` says. And a fake Gemini accepts any prompt: the real one answered −1 for the
+  fiber of everything, because one rule said "never guess", and it made up an id for a new ingredient, which then got lost.
 - `git rebase --onto <new base> <old base> <branch>`: with the branch's own tip as old base, its commits vanish without an error.
   Count the commits after every step.
 - Malformed input must never silently become 0. Read form numbers with `readAmount` or `parseWhole`, which report the field.

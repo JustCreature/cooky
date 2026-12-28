@@ -22,9 +22,9 @@ func insertDish(ctx context.Context, tx *sql.Tx, recipeID int64, on string, part
 }
 
 func insertPart(ctx context.Context, tx *sql.Tx, dishID int64, p domain.DishPart) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO dish_parts (dish_id, product_id, name, grams, taken_grams, kcal, protein, fat, carbs, source, confidence)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		dishID, p.ProductID, p.Name, p.InDish, p.Taken, p.Whole.Kcal, p.Whole.Protein, p.Whole.Fat, p.Whole.Carbs, p.Source, p.Confidence); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO dish_parts (dish_id, product_id, name, grams, taken_grams, `+macroColumns+`, source, confidence)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		all(dishID, p.ProductID, p.Name, p.InDish, p.Taken, macroValues(p.Whole), p.Source, p.Confidence)...); err != nil {
 		return fmt.Errorf("store part of a dish: %w", err)
 	}
 	return nil
@@ -34,9 +34,8 @@ func insertPart(ctx context.Context, tx *sql.Tx, dishID int64, p domain.DishPart
 func dishParts(ctx context.Context, q querier, dishID, logID int64) ([]domain.DishPart, error) {
 	return collect(ctx, q, func(rows *sql.Rows) (domain.DishPart, error) {
 		var p domain.DishPart
-		return p, rows.Scan(&p.ID, &p.ProductID, &p.Name, &p.InDish, &p.Taken, &p.Whole.Kcal, &p.Whole.Protein, &p.Whole.Fat, &p.Whole.Carbs,
-			&p.Source, &p.Confidence, &p.Own, &p.Grams)
-	}, `SELECT p.id, p.product_id, p.name, p.grams, p.taken_grams, p.kcal, p.protein, p.fat, p.carbs, p.source, p.confidence,
+		return p, rows.Scan(all(&p.ID, &p.ProductID, &p.Name, &p.InDish, &p.Taken, macroFields(&p.Whole), &p.Source, &p.Confidence, &p.Own, &p.Grams)...)
+	}, `SELECT p.id, p.product_id, p.name, p.grams, p.taken_grams, `+macroColumns+`, p.source, p.confidence,
 		e.grams IS NOT NULL, coalesce(e.grams, 0)
 		FROM dish_parts p LEFT JOIN eaten_parts e ON e.part_id = p.id AND e.log_id = ? WHERE p.dish_id = ? ORDER BY p.id`, logID, dishID)
 }
@@ -140,8 +139,9 @@ func correctPart(ctx context.Context, tx *sql.Tx, p domain.DishPart, grams float
 }
 
 func savePart(ctx context.Context, tx *sql.Tx, p domain.DishPart) error {
-	return mustAffect(tx.ExecContext(ctx, "UPDATE dish_parts SET grams = ?, taken_grams = ?, kcal = ?, protein = ?, fat = ?, carbs = ? WHERE id = ?",
-		p.InDish, p.Taken, p.Whole.Kcal, p.Whole.Protein, p.Whole.Fat, p.Whole.Carbs, p.ID))
+	return mustAffect(tx.ExecContext(ctx, `UPDATE dish_parts SET grams = ?, taken_grams = ?,
+		kcal = ?, protein = ?, fat = ?, carbs = ?, fiber = ?, fiber_estimated = ?, fiber_unknown_kcal = ? WHERE id = ?`,
+		all(p.InDish, p.Taken, macroValues(p.Whole), p.ID)...))
 }
 
 // addPart puts something into a dish that was forgotten, and takes it out of the fridge.

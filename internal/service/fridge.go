@@ -195,6 +195,7 @@ func informed(product domain.Product, d domain.ProductDraft, o domain.Origin) (d
 	if draft.Image == "" {
 		draft.Image = d.Image
 	}
+	draft.LearnFiber(d)
 	if better(d, o, product) {
 		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = d.Kcal, d.Protein, d.Fat, d.Carbs
 		draft.DefaultUnit, draft.GramsPerPiece = d.DefaultUnit, d.GramsPerPiece
@@ -262,6 +263,9 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 		return err
 	}
 	d.Settle(before.Quantity)
+	if d.Fiber == nil { // somebody has left it out, and that is no reason to forget it
+		d.Fiber, d.FiberSource = before.Fiber, before.FiberSource
+	}
 	if err := s.changed(s.products.Update(ctx, id, d, rated(d, o))); err != nil {
 		return err
 	}
@@ -290,6 +294,7 @@ func (s *Fridge) SaveScan(ctx context.Context, id int64, d domain.ProductDraft, 
 // checked cleans up a draft and makes sure that it makes sense. The id is 0 for a new product.
 func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (domain.ProductDraft, error) {
 	d.Name = strings.TrimSpace(d.Name)
+	d.SettleFiber()
 	if d.Name == "" {
 		return d, fmt.Errorf("%w: a product needs a name", domain.ErrInvalid)
 	}

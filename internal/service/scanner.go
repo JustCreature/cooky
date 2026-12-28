@@ -42,7 +42,9 @@ const (
 - "basis" is "estimate", and "package_quantity" is 0.
 ` + confidenceRule
 
-	confidenceRule = `- "confidence" is how sure you are of the four nutrition values, from 0 to 100. A sharp, complete table deserves 95 or more; every value
+	confidenceRule = `- "fiber_100g" is the fiber ("Ballaststoffe"), which "carbs_100g" does not include. "fiber_basis" is "label" when the nutrition table shows it. Many tables do
+  not: then it is what this food typically has, and "fiber_basis" is "estimate".
+- "confidence" is how sure you are of the four nutrition values, from 0 to 100. A sharp, complete table deserves 95 or more; every value
   that is blurred, cut off or converted lowers it. Typical values of plain food such as milk or carrots deserve 75 to 90, values of a
   product whose recipe varies, such as a sauce or a ready meal, 40 to 70, and a guess about something that you hardly recognise less than 40.`
 
@@ -154,6 +156,7 @@ func withFacts(seen, facts domain.ScanResult) domain.ScanResult {
 		seen.Draft.DefaultUnit, seen.Draft.Package = read.DefaultUnit, read.Package
 	}
 	seen.Draft.Image = cmp.Or(seen.Draft.Image, read.Image)
+	seen.Draft.LearnFiber(read) // volunteers often leave it out
 	if facts.Source == domain.SourceFacts && facts.Draft.Protein+facts.Draft.Fat+facts.Draft.Carbs <= mostPer100 {
 		seen.Origin = facts.Origin
 		return seen
@@ -334,11 +337,12 @@ func (s *Scanner) byBarcode(ctx context.Context, barcode string) (domain.ScanRes
 type seenProduct struct {
 	domain.ProductDraft
 	Basis      string  `json:"basis"`
+	FiberBasis string  `json:"fiber_basis"`
 	Confidence float64 `json:"confidence"`
 }
 
 func (p seenProduct) result() domain.ScanResult {
-	p.StockStatus = domain.StockHave
+	p.StockStatus, p.FiberSource = domain.StockHave, seenBy(p.FiberBasis, 0).Source
 	return domain.ScanResult{Draft: plausible(p.ProductDraft), Origin: seenBy(p.Basis, p.Confidence)}
 }
 
@@ -346,12 +350,12 @@ func productSchema() (properties map[string]any, required []string) {
 	number := map[string]any{"type": "number"}
 	properties = map[string]any{
 		"name": text(), "barcode": text(), "category": choice(categories...), "default_unit": choice("g", "ml", "pcs"),
-		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "grams_per_piece": number, "package_quantity": number,
-		"basis": choice(domain.SourceLabel, domain.SourceEstimate), "confidence": number,
+		"kcal_100g": number, "protein_100g": number, "fat_100g": number, "carbs_100g": number, "fiber_100g": number, "grams_per_piece": number, "package_quantity": number,
+		"basis": choice(domain.SourceLabel, domain.SourceEstimate), "fiber_basis": choice(domain.SourceLabel, domain.SourceEstimate), "confidence": number,
 	}
 	return properties, []string{
 		"name", "barcode", "category", "default_unit",
-		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "grams_per_piece", "package_quantity", "basis", "confidence",
+		"kcal_100g", "protein_100g", "fat_100g", "carbs_100g", "fiber_100g", "grams_per_piece", "package_quantity", "basis", "fiber_basis", "confidence",
 	}
 }
 
@@ -394,6 +398,11 @@ func plausible(d domain.ProductDraft) domain.ProductDraft {
 		d.DefaultUnit = "g"
 	}
 	d.Kcal, d.Protein, d.Fat, d.Carbs = within(d.Kcal, 950), within(d.Protein, 100), within(d.Fat, 100), within(d.Carbs, 100)
+	if d.Fiber != nil {
+		fiber := within(*d.Fiber, 100)
+		d.Fiber = &fiber
+	}
+	d.SettleFiber()
 	if d.GramsPerPiece != nil && (*d.GramsPerPiece < 0.1 || *d.GramsPerPiece > 10000) {
 		d.GramsPerPiece = nil
 	}

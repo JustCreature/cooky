@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -43,6 +44,7 @@ type product struct {
 		Protein float64  `json:"proteins_100g"`
 		Fat     float64  `json:"fat_100g"`
 		Carbs   float64  `json:"carbohydrates_100g"`
+		Fiber   any      `json:"fiber_100g"` // often missing
 	} `json:"nutriments"`
 }
 
@@ -82,6 +84,9 @@ func (p product) draft() domain.ProductDraft {
 	}
 	if d.Name == "" {
 		d.Name = strings.TrimSpace(p.Name)
+	}
+	if fiber, err := strconv.ParseFloat(fmt.Sprint(p.Nutriments.Fiber), 64); err == nil && fiber >= 0 {
+		d.Fiber, d.FiberSource = &fiber, domain.SourceFacts
 	}
 	brand, _, _ := strings.Cut(p.Brands, ",")
 	if brand = strings.TrimSpace(brand); brand != "" && d.Name != "" && !strings.Contains(strings.ToLower(d.Name), strings.ToLower(brand)) {

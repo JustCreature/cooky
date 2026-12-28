@@ -155,9 +155,9 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 		case n.Per100 != nil:
 			err = fromTable(&entry, n)
 		case n.Percent != nil:
-			entry.Macros, entry.Amount = n.Macros.Times(*n.Percent/100), number(*n.Percent)+"%"
+			entry.Macros, entry.Amount = n.Macros.Macros(n.Source).Times(*n.Percent/100), number(*n.Percent)+"%"
 		default:
-			entry.Macros = *n.Macros
+			entry.Macros = n.Macros.Macros(n.Source)
 		}
 	}
 	if err == nil {
@@ -232,6 +232,7 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		}
 		seen.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
 		seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = n.Per100.Kcal, n.Per100.Protein, n.Per100.Fat, n.Per100.Carbs
+		seen.Draft.Fiber, seen.Draft.FiberSource = n.Per100.Fiber, n.Source
 	}
 	product, err := s.scanner.Package(ctx, known, seen, grams, func(d domain.ProductDraft) error {
 		_, _, err := portionOf(d, n)
@@ -264,7 +265,7 @@ func fromTable(entry *domain.MacroEntry, n domain.NewEntry) error {
 	if !ok {
 		return fmt.Errorf("%w: with values per 100 g, the amount must be in g or ml", domain.ErrInvalid)
 	}
-	entry.Macros, entry.Amount = n.Per100.Times(grams/100), number(amount)+" "+n.Unit
+	entry.Macros, entry.Amount = n.Per100.Macros(n.Source).Times(grams/100), number(amount)+" "+n.Unit
 	return nil
 }
 
@@ -367,8 +368,8 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 		if c.Amount != nil && !dish {
 			entry.Amount = strings.TrimSpace(*c.Amount)
 		}
-		if c.Macros != nil && *c.Macros != entry.Macros {
-			entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
+		if c.Macros != nil && entry.Corrected(*c.Macros) != entry.Macros {
+			entry.Macros, entry.Origin = entry.Corrected(*c.Macros), domain.From(domain.SourceManual, 100)
 			entry.DishID, entry.Portion, entry.Parts = nil, 0, nil // its parts do not add up to that
 		}
 		if entry.Kcal > before { // less than before is always an improvement

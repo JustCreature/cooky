@@ -293,7 +293,7 @@ func (s *Groceries) add(ctx context.Context, g grocery) (domain.Product, error) 
 	draft := g.Draft
 	product, err := s.fridge.AddProduct(ctx, draft, g.Origin)
 	if errors.Is(err, domain.ErrInvalid) { // impossible values: keep the product, and somebody can enter the nutrition
-		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = 0, 0, 0, 0
+		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs, draft.Fiber = 0, 0, 0, 0, nil
 		draft.DefaultUnit, draft.GramsPerPiece, draft.Quantity, draft.Package = "g", nil, nil, nil
 		return s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping})
 	}

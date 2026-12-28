@@ -53,11 +53,19 @@ export function Field(props: TextInputProps & { "aria-label": string }) {
 }
 
 /** A field for a number, with its name above it. */
-export function NumberField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+interface NumberFieldProps {
+  label: string;
+  value: string;
+  /** What an empty field means. */
+  placeholder?: string;
+  onChange: (value: string) => void;
+}
+
+export function NumberField({ label, value, placeholder = "0", onChange }: NumberFieldProps) {
   return (
     <View style={styles.number}>
       <Text style={styles.numberLabel}>{label}</Text>
-      <Field aria-label={label} placeholder="0" inputMode="decimal" value={value} onChangeText={onChange} />
+      <Field aria-label={label} placeholder={placeholder} inputMode="decimal" value={value} onChangeText={onChange} />
     </View>
   );
 }

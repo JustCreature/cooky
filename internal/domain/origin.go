@@ -40,6 +40,9 @@ func (o Origin) Settled() Origin {
 // because the nutrients then do not add up to the energy.
 func FactsOrigin(d ProductDraft) Origin {
 	expected := 4*d.Protein + 4*d.Carbs + 9*d.Fat
+	if d.Fiber != nil {
+		expected += 2 * *d.Fiber
+	}
 	if math.Abs(d.Kcal-expected) > max(15, d.Kcal*0.2) { // fibre and alcohol explain small differences
 		return From(SourceFacts, 60)
 	}

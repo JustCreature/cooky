@@ -25,7 +25,7 @@ export function ProductCard({ product, onEdit }: { product: Product; onEdit: () 
           <Text style={styles.macros}>
             {lacksNutrition(product)
               ? "Add nutrition"
-              : `${Math.round(product.kcal_100g)} kcal · P ${round(product.protein_100g)} F ${round(product.fat_100g)} C ${round(product.carbs_100g)}`}
+              : `${Math.round(product.kcal_100g)} kcal · P ${round(product.protein_100g)} F ${round(product.fat_100g)} C ${round(product.carbs_100g)}${fiberOf(product)}`}
           </Text>
           {!lacksNutrition(product) && <Text style={styles.origin}>{describeOrigin(product)}</Text>}
         </View>
@@ -39,6 +39,10 @@ export function ProductCard({ product, onEdit }: { product: Product; onEdit: () 
     </View>
   );
 }
+
+/** An estimate starts with "~". Without a value, nobody knows it. */
+const fiberOf = ({ fiber_100g, fiber_source }: Product) =>
+  fiber_100g === undefined ? "" : ` · fiber ${fiber_source === "estimate" ? "~" : ""}${round(fiber_100g)}`;
 
 const round = (grams: number) => Math.round(grams * 10) / 10;
 

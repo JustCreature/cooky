@@ -54,9 +54,9 @@ func (r *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, err
 func entries(ctx context.Context, db querier, where string, arg any) ([]domain.MacroEntry, error) {
 	found, err := collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
-		return e, rows.Scan(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Source, &e.Confidence,
-			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.Portion, &e.RecipeID)
-	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), kcal, protein, fat, carbs, source, confidence,
+		return e, rows.Scan(all(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, macroFields(&e.Macros), &e.Source, &e.Confidence,
+			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.Portion, &e.RecipeID)...)
+	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), `+macroColumns+`, source, confidence,
 		product_id, eaten_grams, taken_grams, dish_id, portion,
 		(SELECT coalesce(i.written_id, d.recipe_id) FROM dishes d LEFT JOIN improvisations i ON i.recipe_id = d.recipe_id WHERE d.id = macro_logs.dish_id)
 		FROM macro_logs WHERE `+where, arg)
@@ -86,8 +86,8 @@ func (r *Macros) Correct(ctx context.Context, id int64, change func(*domain.Macr
 
 func updateEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) error {
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?, grams_or_portion = ?,
-		kcal = ?, protein = ?, fat = ?, carbs = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ?, dish_id = ?, portion = ? WHERE id = ?`,
-		e.Date, e.Person, e.Meal, e.Name, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence, e.Eaten, e.Taken, e.DishID, e.Portion, e.ID)); err != nil {
+		kcal = ?, protein = ?, fat = ?, carbs = ?, fiber = ?, fiber_estimated = ?, fiber_unknown_kcal = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ?, dish_id = ?, portion = ? WHERE id = ?`,
+		all(e.Date, e.Person, e.Meal, e.Name, e.Amount, macroValues(e.Macros), e.Source, e.Confidence, e.Eaten, e.Taken, e.DishID, e.Portion, e.ID)...)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM eaten_parts WHERE log_id = ?", e.ID); err != nil {
@@ -156,8 +156,8 @@ func (r *Macros) Habits(ctx context.Context, since string, most int) ([]domain.H
 func (r *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal, error) {
 	entries, err := collect(ctx, r.db, func(rows *sql.Rows) (domain.DayTotal, error) {
 		var d domain.DayTotal
-		return d, rows.Scan(&d.Date, &d.Person, &d.Kcal, &d.Protein, &d.Fat, &d.Carbs, &d.Source, &d.Confidence)
-	}, `SELECT log_date, person, kcal, protein, fat, carbs, source, confidence FROM macro_logs
+		return d, rows.Scan(all(&d.Date, &d.Person, macroFields(&d.Macros), &d.Source, &d.Confidence)...)
+	}, `SELECT log_date, person, `+macroColumns+`, source, confidence FROM macro_logs
 		WHERE log_date BETWEEN ? AND ? ORDER BY log_date, person`, from, to)
 	if err != nil {
 		return nil, err
@@ -194,11 +194,11 @@ func (r *Macros) Add(ctx context.Context, e domain.MacroEntry) (int64, error) {
 
 func insertEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) (id int64, err error) {
 	if err := tx.QueryRowContext(ctx, `INSERT INTO macro_logs
-		(log_date, person, meal_type, entry_name, dish_id, portion, product_id, grams_or_portion, kcal, protein, fat, carbs, source, confidence,
+		(log_date, person, meal_type, entry_name, dish_id, portion, product_id, grams_or_portion, `+macroColumns+`, source, confidence,
 		eaten_grams, taken_grams)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-		e.Date, e.Person, e.Meal, e.Name, e.DishID, e.Portion, e.ProductID, e.Amount, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Source, e.Confidence,
-		e.Eaten, e.Taken).Scan(&id); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		all(e.Date, e.Person, e.Meal, e.Name, e.DishID, e.Portion, e.ProductID, e.Amount, macroValues(e.Macros), e.Source, e.Confidence,
+			e.Eaten, e.Taken)...).Scan(&id); err != nil {
 		return 0, fmt.Errorf("log food: %w", err)
 	}
 	return id, nil

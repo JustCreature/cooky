@@ -235,3 +235,14 @@ func TestOldDishesGetTheirParts(t *testing.T) {
 		}
 	}
 }
+
+// Nobody knows the fiber of what was eaten before migration 025.
+func TestOldFoodHasUnknownFiber(t *testing.T) {
+	conn := open(t, oldDatabase(t, 24, `
+		INSERT INTO fridge_products (id, name, kcal_100g) VALUES (7, 'Noodles', 350);
+		INSERT INTO macro_logs (log_date, person, entry_name, kcal, protein, fat, carbs) VALUES ('2026-12-25', 'person1', 'Ramen', 572, 1, 2, 3);`))
+	var got string
+	if err := conn.QueryRowContext(t.Context(), `SELECT concat_ws(' ', fiber, fiber_unknown_kcal, (SELECT coalesce(fiber_100g, 'unknown') FROM fridge_products)) FROM macro_logs`).Scan(&got); err != nil || got != "0.0 572.0 unknown" {
+		t.Errorf("old food = %q, %v", got, err)
+	}
+}
