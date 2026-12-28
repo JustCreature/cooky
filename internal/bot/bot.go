@@ -30,6 +30,9 @@ Then say "plan it" to put what is missing on the shopping list, or "take the ram
 I can also add kitchen tasks:
 "Remind me to take out the compost"
 
+Or run timers on the kitchen screen, and write to you when they are over:
+"10 minutes for the eggs", "How long do the eggs need?", "Start a stopwatch for the dough"
+
 And I keep the shopping list and the fridge up to date:
 "Bought everything except lemon", "We are out of milk", "What do we need?"
 

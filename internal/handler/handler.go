@@ -22,6 +22,7 @@ type Deps struct {
 	Ambient      *service.Ambient
 	Recipes      *service.Recipes
 	Cooking      *service.Cooking
+	Timers       *service.Timers
 	Assistant    *service.Assistant
 	Fridge       *service.Fridge
 	Scanner      *service.Scanner
@@ -70,6 +71,7 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	registerHome(api, d.Home, d.Ambient)
 	registerRecipes(api, d.Recipes)
 	registerCooking(api, d.Cooking)
+	registerTimers(api, d.Timers)
 	registerAssistant(api, d.Assistant)
 	registerFridge(api, d.Fridge)
 	registerScanner(api, d.Scanner, d.Uploads)

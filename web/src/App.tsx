@@ -16,6 +16,8 @@ import { type TabId, useRoute } from "./shell/tabs";
 import { TopBar } from "./shell/TopBar";
 import { usePicture } from "./shell/usePicture";
 import { color } from "./theme";
+import { TimerBubble } from "./timers/TimerBubble";
+import { TimersProvider } from "./timers/TimersContext";
 import { Toast } from "./ui/toast";
 import { css, fading } from "./ui/web";
 
@@ -24,7 +26,9 @@ export function App() {
   useEffect(reportFailedSignIn, []);
   return (
     <CookingProvider>
-      <Shell />
+      <TimersProvider>
+        <Shell />
+      </TimersProvider>
     </CookingProvider>
   );
 }
@@ -49,6 +53,7 @@ function Shell() {
         </ScrollView>
         {picture.shown && <PictureView onLeave={picture.hide} />}
       </View>
+      <TimerBubble />
       <BottomNav active={tab} onOpen={picture.hide} />
       <Toast />
     </View>

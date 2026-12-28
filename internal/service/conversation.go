@@ -42,7 +42,7 @@ came of it, also when they talk about something else by now: they wait for it.`
 
 	kitchenTool = `Asks the app, or lets it do something. "kind" is one of:
 ` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. For "task" it is only the task.
-"minutes" belongs to "adjust".`
+"timer", "minutes" and "seconds" belong to the timers.`
 )
 
 // Screen is where a conversation takes place.
@@ -285,8 +285,8 @@ const goodbye = "goodbye"
 func kitchenTools() []gemini.Tool {
 	return []gemini.Tool{
 		{Name: "kitchen", Description: kitchenTool, Input: object(map[string]any{
-			"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceShopping, voiceTask, voiceApp),
-			"text": text(), "minutes": map[string]any{"type": "integer"},
+			"kind": choice(voiceStart, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voiceWatch, voiceShopping, voiceTask, voiceApp),
+			"text": text(), "timer": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
 		}, "kind", "text")},
 		{Name: goodbye, Description: "Ends the conversation.", Input: object(map[string]any{})},
 	}

@@ -20,7 +20,7 @@ var notForTheAssistant = []string{
 }
 
 // easyToUndo lists what the assistant may delete without asking.
-var easyToUndo = []string{"/api/shopping/{id}", "/api/cooking/used/{id}"}
+var easyToUndo = []string{"/api/shopping/{id}", "/api/cooking/used/{id}", "/api/timers/{id}"}
 
 // confirm says when the assistant has to ask first.
 func confirm(method, path string) string {

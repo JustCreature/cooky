@@ -32,6 +32,12 @@ var inGerman = map[string]string{
 	"low":                                             "fast leer",
 	"out":                                             "leer",
 
+	"Started: %s. It counts until you stop it.": "Gestartet: %s. Die Uhr läuft, bis du sie stoppst.",
+	"Stopped: %s, %s.":                          "Gestoppt: %s, %s.",
+	"Which one: %s?":                            "Welcher: %s?",
+	"How long should the timer run?":            "Wie lange soll der Timer laufen?",
+	"%s counts up, so it has no end.":           "%s zählt hoch und hat kein Ende.",
+
 	"Nothing is cooking right now.":            "Gerade wird nichts gekocht.",
 	"All steps are done. Enjoy your meal!":     "Alle Schritte sind fertig. Guten Appetit!",
 	"That was the last step. Enjoy your meal!": "Das war der letzte Schritt. Guten Appetit!",
@@ -63,11 +69,16 @@ func (l language) say(format string, args ...any) string {
 	return fmt.Sprintf(format, args...)
 }
 
-// timeLeft says how long a timer still runs, without the seconds when there are many minutes.
+// timeLeft says how long a timer still runs.
 func (l language) timeLeft(seconds int) string {
 	if seconds <= 0 {
 		return l.say("time is up")
 	}
+	return l.say("%s left", l.duration(seconds))
+}
+
+// duration leaves out the seconds when there are many minutes.
+func (l language) duration(seconds int) string {
 	minutes, rest := seconds/60, seconds%60
 	var parts []string
 	switch {
@@ -79,8 +90,8 @@ func (l language) timeLeft(seconds int) string {
 	switch {
 	case rest == 1 && minutes < 10:
 		parts = append(parts, l.say("1 second"))
-	case rest > 1 && minutes < 10:
+	case rest > 1 && minutes < 10, seconds == 0:
 		parts = append(parts, l.say("%d seconds", rest))
 	}
-	return l.say("%s left", strings.Join(parts, " "))
+	return strings.Join(parts, " ")
 }

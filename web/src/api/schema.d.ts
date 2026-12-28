@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start, pause, finish, reset or adjust a step timer */
+        /** Start, pause, finish, reset or adjust the timer of a step of the recipe */
         post: operations["control-timer"];
         delete?: never;
         options?: never;
@@ -1130,6 +1130,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/timers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Countdowns and stopwatches that do not belong to the recipe on the stove */
+        get: operations["list-timers"];
+        put?: never;
+        /** Start a countdown, also as a reminder in some minutes, or a stopwatch that counts up until somebody stops it */
+        post: operations["start-timer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/timers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a timer: somebody has noticed that it is over, or cancels it */
+        delete: operations["remove-timer"];
+        options?: never;
+        head?: never;
+        /** Rename a timer, extend a countdown, or stop a stopwatch */
+        patch: operations["change-timer"];
+        trace?: never;
+    };
     "/api/uploads": {
         parameters: {
             query?: never;
@@ -1530,6 +1566,28 @@ export interface components {
             store_category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @enum {string} */
             unit: "g" | "ml" | "pcs" | "tbsp" | "tsp";
+        };
+        KitchenTimer: {
+            /**
+             * Format: date-time
+             * @description Only of a countdown, which counts the overtime after that. A timer without it is a stopwatch
+             */
+            ends_at?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description When this was sent: what is left of a countdown, negative in overtime, or what a stopwatch has counted
+             */
+            seconds: number;
+            /** Format: date-time */
+            started_at: string;
+            /**
+             * Format: date-time
+             * @description Of a stopwatch that was stopped, so it shows the time until then
+             */
+            stopped_at?: string;
         };
         MacroEntry: {
             /** @example 150 g */
@@ -2037,6 +2095,15 @@ export interface components {
             /** Format: int64 */
             recipe_id: number;
         };
+        StartTimerInputBody: {
+            /** @description Short, such as Eggs */
+            name?: string;
+            /**
+             * Format: int64
+             * @description How long a countdown runs. Without it, the timer is a stopwatch
+             */
+            seconds?: number;
+        };
         Step: {
             /**
              * Format: int64
@@ -2101,6 +2168,16 @@ export interface components {
             /** Format: int64 */
             step_num: number;
         };
+        TimerChange: {
+            /**
+             * Format: int64
+             * @description Of a countdown: how much longer it runs, or shorter when it is negative. When it is over already, the time counts from now
+             */
+            add_seconds?: number;
+            name?: string;
+            /** @description Of a stopwatch: ends it, and keeps the time on the screen until somebody removes it */
+            stop?: boolean;
+        };
         TimerInputBody: {
             /** @enum {string} */
             action: "start" | "pause" | "done" | "reset" | "adjust";
@@ -2109,6 +2186,14 @@ export interface components {
              * @description Only for adjust
              */
             delta_sec?: number;
+        };
+        TimersOutputBody: {
+            /**
+             * Format: date-time
+             * @description Time of the server, because the clock of a screen can be wrong
+             */
+            now: string;
+            timers: components["schemas"]["KitchenTimer"][];
         };
         TodaysMemoryOutputBody: {
             /** @description Missing when there are no memories yet */
@@ -5710,6 +5795,186 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Route"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-timers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "start-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartTimerInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KitchenTimer"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "change-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimerChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KitchenTimer"];
                 };
             };
             /** @description Not Found */
