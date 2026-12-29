@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { addRecipe, choose, emptyKitchen } from "./kitchen";
+import { addRecipe, choose, closeMenu, emptyKitchen } from "./kitchen";
 
 test.beforeEach(({ request }) => emptyKitchen(request));
 test.afterEach(({ request }) => emptyKitchen(request));
@@ -58,6 +58,7 @@ test("the buttons stay in one row, and the rest is behind three dots", async ({ 
     await page.setViewportSize({ width, height });
     for (const [id, main] of [[recipe, "Start cooking"], [dish, "Finish"]] as const) {
       await page.goto(`/#cook/${id}`);
+      await page.reload(); // at its new size
       const more = button(page, "More");
       await expect(button(page, main)).toHaveText(main); // only the arrows are without words
       expect(await top(more)).toBe(await top(button(page, main)));
@@ -65,13 +66,14 @@ test("the buttons stay in one row, and the rest is behind three dots", async ({ 
       expect((box?.x ?? width) + (box?.width ?? 0)).toBeLessThan(width - 12); // and does not push anything out of the page
       await more.click();
       await expect(page.getByRole("menuitem", { name: id === dish ? "Split or merge" : "Edit recipe" })).toBeVisible();
-      await page.getByLabel("Close menu").click({ position: { x: 5, y: height - 5 } });
-      await expect(page.getByRole("menu")).toBeHidden();
+      await closeMenu(page);
     }
   }
   await page.goto(`/#cook/${recipe}`); // on a phone, the arrows are in the menu
   await choose(page, "Undo the last change");
   await expect(page.getByRole("heading", { name: "Miso Ramen" })).toBeVisible();
+  await choose(page, "Lock recipe");
+  await expect(page.getByRole("img", { name: "Locked" })).toBeVisible();
   await choose(page, "All recipes");
   await expect(page.getByRole("link", { name: "Miso Ramen" })).toBeVisible();
 });
@@ -98,4 +100,80 @@ test("timers lie on top of the page and of dialogs, and nothing stays hidden und
   await expect(page.getByRole("dialog", { name: "Finish Miso Ramen" })).toBeVisible();
   expect(await free(button(page, "Finish without logging"))).toBe(true);
   expect(await free(bubble.getByRole("button", { name: "Timer Oven" }))).toBe(true);
+});
+
+test("products and the shopping list scroll on their own", async ({ page, request }) => {
+  const product = { category: "dairy", stock_status: "have", default_unit: "g", quantity: 100, kcal_100g: 100, protein_100g: 1, fat_100g: 1, carbs_100g: 1 };
+  for (let at = 10; at < 24; at++) {
+    await request.post("/api/fridge/products", { data: { ...product, name: `Cheese ${at}` } });
+    await request.post("/api/shopping", { data: { name: `Thing ${at}` } });
+  }
+  await page.goto("/#fridge");
+  const search = page.getByRole("textbox", { name: "Search products" });
+  const add = page.getByRole("textbox", { name: "New shopping item" });
+  const lastThing = page.getByRole("checkbox", { name: "Thing 23" });
+  const lastCheese = page.getByText("Cheese 23");
+  const firstCheese = page.getByText("Cheese 10");
+  await expect(lastThing).not.toBeInViewport();
+  await lastThing.scrollIntoViewIfNeeded();
+  await expect(firstCheese).toBeInViewport();
+  await expect(lastCheese).not.toBeInViewport();
+  await lastCheese.scrollIntoViewIfNeeded();
+  await expect(firstCheese).not.toBeInViewport();
+  const quantity = page.getByRole("group", { name: "Filter by quantity" });
+  for (const what of [lastThing, search, add, quantity]) await expect(what).toBeInViewport({ ratio: 1 });
+});
+
+test("the filters of the fridge are in one line, and several can be chosen", async ({ page, request }) => {
+  const types = ["produce", "pantry", "dairy", "protein", "bakery", "frozen", "other"];
+  for (const [at, category] of types.entries()) {
+    const stock_status = at % 2 === 0 ? "have" : "low";
+    await request.post("/api/fridge/products", { data: { category, stock_status, name: `Some ${category}`, default_unit: "g", kcal_100g: 100, protein_100g: 1, fat_100g: 1, carbs_100g: 1 } });
+  }
+  await page.setViewportSize({ width: 1024, height: 748 });
+  await page.goto("/#fridge");
+  const quantity = page.getByRole("group", { name: "Filter by quantity" });
+  const type = page.getByRole("group", { name: "Filter by type" });
+  const products = page.getByRole("group", { name: /^Some / });
+  await expect(type.getByRole("checkbox")).toHaveCount(7);
+  for (const one of await type.getByRole("checkbox").all()) {
+    await expect(one).toBeInViewport({ ratio: 1 });
+    expect(await top(one)).toBe(await top(quantity.getByRole("checkbox", { name: "Out" })));
+  }
+  await type.getByRole("checkbox", { name: "Dairy" }).click();
+  await expect(products).toHaveCount(1);
+  await type.getByRole("checkbox", { name: "Protein" }).click();
+  await type.getByRole("checkbox", { name: "Bakery" }).click();
+  await expect(products).toHaveCount(3);
+  await quantity.getByRole("checkbox", { name: "Low" }).click(); // both groups count
+  await expect(products).toHaveAccessibleName("Some protein");
+
+  await page.setViewportSize({ width: 390, height: 780 }); // there, the types slide sideways
+  await page.reload(); // otherwise the page is being built anew while the test looks at it
+  const other = type.getByRole("checkbox", { name: "Other" });
+  await other.scrollIntoViewIfNeeded();
+  await expect(other).toBeInViewport({ ratio: 0.95 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("the video stays when the list of videos scrolls, and a phone remembers the chosen platform", async ({ page }) => {
+  const drops = Array.from({ length: 14 }, (_, at) => ({
+    id: at + 1, platform: at === 13 ? "instagram" : "youtube", url: "https://youtu.be/x", video_id: "x", title: `Video ${at + 1}`, caption: "",
+    has_video: false, download: "none", recipe: "none", sender: "Alex", created_at: "2026-12-25T17:42:00Z",
+  }));
+  await page.route("**/api/media", (route) => route.fulfill({ json: drops }));
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.fulfill({ contentType: "text/html", body: "player" }));
+  await page.goto("/#media/1");
+  const last = page.getByRole("link", { name: "Video 13" });
+  await expect(last).not.toBeInViewport();
+  await last.scrollIntoViewIfNeeded();
+  await expect(page.getByRole("heading", { name: "Video 1", exact: true })).toBeInViewport();
+  await last.click();
+  await expect(page.getByRole("heading", { name: "Video 13" })).toBeVisible();
+  await expect(last).toBeInViewport(); // the list has kept its place
+
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.reload();
+  await page.getByRole("radio", { name: "Instagram Reels" }).click();
+  await expect(page.getByRole("heading", { name: "Video 14" })).toBeVisible();
 });

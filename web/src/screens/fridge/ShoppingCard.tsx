@@ -6,6 +6,7 @@ import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { Pills, Toggles } from "../../ui/Pills";
+import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { type Item, join, type Need, neededFor, recipesOf } from "./shopping";
@@ -14,6 +15,7 @@ import { StoresSheet } from "./StoresSheet";
 const storeKey = "store"; // every screen remembers its own store
 
 export function ShoppingCard() {
+  const panes = usePanes();
   const { data: all, error } = useData("fridge", () => unwrap(api.GET("/api/shopping")));
   const { data: stores } = useData("stores", () => unwrap(api.GET("/api/stores")));
   const [picked, setPicked] = useState(() => localStorage.getItem(storeKey) ?? "");
@@ -39,7 +41,7 @@ export function ShoppingCard() {
     add().catch(showError);
   };
   return (
-    <Card>
+    <Card style={panes ? styles.pane : undefined}>
       <CardHeader icon="cart" title="Shopping list">
         <Button label="Stores" name="Supermarkets" onPress={() => setEditing(true)} />
       </CardHeader>
@@ -54,27 +56,29 @@ export function ShoppingCard() {
         />
         <Button label="Add" name="Add shopping item" onPress={submit} />
       </View>
-      {error && !all && <Note>Could not load the list: {error}</Note>}
-      {all?.length === 0 && <Note>Nothing to buy. Plan a recipe to put its ingredients here.</Note>}
-      {recipes.length > 0 && <Toggles label="Only for" options={recipes} chosen={chosen} onChange={setPicks} />}
-      {mapped.length > 0 && (
-        <Pills
-          label="Order"
-          options={[{ value: "", label: "By type" }, ...mapped.map(({ id, name }) => ({ value: String(id), label: name }))]}
-          value={store ? picked : ""}
-          onChange={pick}
-        />
-      )}
-      {store && items && <Route key={store.id} store={store.id} open={items.filter((item) => !item.is_bought)} />}
-      {items && join(items.filter((item) => !store || item.is_bought)).map((need) => <Row key={need.key} need={need} />)}
-      {all?.some((item) => item.is_bought) && (
-        <Button
-          label="Clear bought items"
-          onPress={() => {
-            change("fridge", api.POST("/api/shopping/clear-bought")).catch(showError);
-          }}
-        />
-      )}
+      <Scroller style={styles.list}>
+        {error && !all && <Note>Could not load the list: {error}</Note>}
+        {all?.length === 0 && <Note>Nothing to buy. Plan a recipe to put its ingredients here.</Note>}
+        {recipes.length > 0 && <Toggles label="Only for" options={recipes} chosen={chosen} onChange={setPicks} />}
+        {mapped.length > 0 && (
+          <Pills
+            label="Order"
+            options={[{ value: "", label: "By type" }, ...mapped.map(({ id, name }) => ({ value: String(id), label: name }))]}
+            value={store ? picked : ""}
+            onChange={pick}
+          />
+        )}
+        {store && items && <Route key={store.id} store={store.id} open={items.filter((item) => !item.is_bought)} />}
+        {items && join(items.filter((item) => !store || item.is_bought)).map((need) => <Row key={need.key} need={need} />)}
+        {all?.some((item) => item.is_bought) && (
+          <Button
+            label="Clear bought items"
+            onPress={() => {
+              change("fridge", api.POST("/api/shopping/clear-bought")).catch(showError);
+            }}
+          />
+        )}
+      </Scroller>
       {editing && <StoresSheet onClose={() => setEditing(false)} />}
     </Card>
   );
@@ -141,6 +145,8 @@ function Row({ need }: { need: Need }) {
 }
 
 const styles = StyleSheet.create({
+  pane: { flex: 1, paddingTop: 6 },
+  list: { gap: 8 },
   stop: { gap: 8 },
   aisle: { color: color.accent, fontSize: 14, fontWeight: "700", paddingTop: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },

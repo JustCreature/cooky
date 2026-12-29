@@ -9,7 +9,7 @@ test("shows the clock and weather", async ({ page }) => {
 test("a task added on one screen appears on another and can be checked and deleted", async ({ page, context }) => {
   const phone = await context.newPage();
   await Promise.all([page.goto("/"), phone.goto("/")]);
-  await expect(phone.getByRole("status")).toHaveText("Live");
+  await expect(phone.getByRole("status", { name: "Live" })).toBeVisible();
 
   await page.getByLabel("New task").fill("Pre-soak ramen eggs");
   await page.getByLabel("New task").press("Enter");

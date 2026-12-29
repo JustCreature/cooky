@@ -1,6 +1,6 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 
-import { addRecipe, choose, emptyKitchen } from "./kitchen";
+import { addRecipe, choose, closeMenu, emptyKitchen } from "./kitchen";
 
 const product = { category: "protein", stock_status: "have", default_unit: "g", quantity: 500, protein_100g: 10, fat_100g: 5, carbs_100g: 2 };
 
@@ -70,7 +70,7 @@ test("pauses a dish, goes on with it, and writes its recipe in the end", async (
   await tile.click();
   await page.getByRole("button", { name: "More", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Write it again" })).toBeEnabled();
-  await page.keyboard.press("Escape");
+  await closeMenu(page);
   await press(page, "Continue");
   await expect(page.getByText("IMPROVISATION · COOKING NOW")).toBeVisible();
   await page.goto("/#macros");
@@ -136,7 +136,7 @@ test("cooks two dishes at the same time, splits one and puts them together", asy
   await press(page, "Start cooking");
   await expect(list).toHaveText([/Dinner.*Paused/]);
   await page.getByRole("link", { name: "Dinner" }).click();
-  await choose(page, "Delete improvisation");
+  await press(page, "Delete improvisation");
   await expect(page.getByRole("link", { name: "Ramen" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Dinner" })).toBeHidden();
 });

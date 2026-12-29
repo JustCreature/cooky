@@ -6,7 +6,9 @@ import { useData } from "../../api/useData";
 import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { Button, Card, Field, Note } from "../../ui/controls";
+import { useKept } from "../../ui/kept";
 import { Pills } from "../../ui/Pills";
+import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { DropList } from "./DropList";
@@ -18,19 +20,19 @@ const platforms = [
   { value: "youtube", label: "YouTube" },
   { value: "instagram", label: "Instagram Reels" },
 ] as const;
-type Platform = Drop["platform"];
 
 /** The chosen video lives in the address (#media/12), so it survives a reload of the page. */
 export function MediaScreen({ id }: { id?: number }) {
   const roomy = useWindowDimensions().width >= 900;
+  const panes = usePanes(); // on a narrow screen, one is below the other
   const { data, error } = useData("media", () => unwrap(api.GET("/api/media")));
-  const [picked, setPicked] = useState<Platform>("youtube");
+  const [reels, toggleReels] = useKept("media.reels"); // on a phone, the page starts anew when the address changes
   const chosen = data?.find((drop) => drop.id === id);
-  const platform = chosen?.platform ?? picked;
+  const platform = chosen?.platform ?? (reels ? "instagram" : "youtube");
   const drops = data?.filter((drop) => drop.platform === platform);
   const current = chosen ?? drops?.[0];
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, panes && styles.fill]}>
       <View style={styles.header}>
         <Text role="heading" style={styles.title}>Media & Drops</Text>
         <Pills
@@ -38,7 +40,7 @@ export function MediaScreen({ id }: { id?: number }) {
           options={platforms}
           value={platform}
           onChange={(value) => {
-            setPicked(value);
+            if (reels !== (value === "instagram")) toggleReels();
             open("media");
           }}
         />
@@ -51,11 +53,13 @@ export function MediaScreen({ id }: { id?: number }) {
         </Card>
       )}
       {current && drops && (
-        <View style={[styles.columns, roomy && styles.row]}>
-          <View style={roomy ? styles.fill : undefined}>
-            <Player key={current.id} drop={current} />
+        <View style={[styles.columns, roomy && styles.row, panes && styles.fill]}>
+          <View style={roomy ? styles.fill : panes ? styles.above : undefined}>
+            <Scroller key={current.id}>
+              <Player drop={current} />
+            </Scroller>
           </View>
-          <View style={roomy ? styles.side : undefined}>
+          <View style={roomy ? styles.side : panes ? styles.fill : undefined}>
             <DropList drops={drops} current={current.id} />
           </View>
         </View>
@@ -166,7 +170,8 @@ const styles = StyleSheet.create({
   title: { color: color.text, fontSize: 28, fontWeight: "700" },
   add: { flexGrow: 1, flexBasis: 240, flexDirection: "row", gap: 8 },
   columns: { gap: 12 },
-  row: { flexDirection: "row", alignItems: "flex-start" },
+  row: { flexDirection: "row" },
+  above: { flexShrink: 1, maxHeight: "68%" },
   fill: { flex: 1, minWidth: 0 },
   side: { width: 340 },
   video: { color: color.text, fontSize: 18, fontWeight: "700" },

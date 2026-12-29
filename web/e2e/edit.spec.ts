@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { addRecipe, choose, emptyKitchen } from "./kitchen";
+import { addRecipe, choose, closeMenu, emptyKitchen } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 
@@ -51,16 +51,19 @@ test("changes a recipe while it is being cooked, and takes it back", async ({ pa
 test("a locked recipe cannot be changed, but the dish can become a new one", async ({ page, request }) => {
   const id = await addRecipe(request, "Miso Ramen");
   await page.goto(`/#cook/${id}`);
-  await choose(page, "Lock recipe");
-  const locked = page.getByRole("img", { name: "Locked" });
-  await expect(locked).toBeVisible();
+  const lock = page.getByRole("button", { name: "Lock recipe" });
+  const unlock = page.getByRole("button", { name: "Unlock recipe" });
+  const remove = page.getByRole("button", { name: "Delete recipe" });
+  await expect(remove).toBeVisible();
+  await lock.click();
+  await expect(unlock).toBeVisible();
   await page.reload();
-  await expect(locked).toBeVisible();
+  await expect(unlock).toBeVisible();
+  await expect(remove).toBeHidden();
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Unlock recipe" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Full recipe" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Edit recipe" })).toBeHidden();
-  await expect(page.getByRole("menuitem", { name: "Delete recipe" })).toBeHidden();
-  await page.keyboard.press("Escape");
+  await closeMenu(page);
 
   await page.getByRole("button", { name: "Start cooking" }).click();
   await page.getByRole("button", { name: "Finish" }).click();
@@ -70,8 +73,8 @@ test("a locked recipe cannot be changed, but the dish can become a new one", asy
   await expect(page.getByRole("link", { name: "Miso Ramen for guests" })).toBeVisible();
 
   await page.getByRole("link", { name: "Miso Ramen", exact: true }).click();
-  await choose(page, "Unlock recipe");
-  await expect(locked).toBeHidden();
+  await unlock.click();
+  await expect(lock).toBeVisible();
   await choose(page, "Edit recipe");
   await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Miso Ramen");
 });

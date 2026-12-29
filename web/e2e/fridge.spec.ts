@@ -26,15 +26,18 @@ test("adds a product, filters it and runs out of it", async ({ page }) => {
   const eggs = page.getByRole("group", { name: "Free-range eggs" });
   await expect(eggs).toContainText("155 kcal · P 12.6 F 0 C 0");
   await eggs.getByRole("radio", { name: "Out" }).click();
-  await page.getByRole("radiogroup", { name: "Filter by stock" }).getByRole("radio", { name: "Have" }).click();
+  const quantity = page.getByRole("group", { name: "Filter by quantity" });
+  await quantity.getByRole("checkbox", { name: "Have" }).click();
   await expect(eggs).toBeHidden();
-  await page.getByRole("radiogroup", { name: "Filter by stock" }).getByRole("radio", { name: "Out" }).click();
+  await quantity.getByRole("checkbox", { name: "Out" }).click(); // as well
+  await expect(eggs).toBeVisible();
+  await quantity.getByRole("checkbox", { name: "Have" }).click();
 
   // Buying it again restocks the fridge.
   await eggs.getByRole("button", { name: "Put Free-range eggs on the shopping list" }).click();
   await page.getByRole("checkbox", { name: "Free-range eggs" }).click();
   await expect(eggs).toBeHidden(); // no longer "Out"
-  await page.getByRole("radio", { name: "All" }).first().click();
+  await quantity.getByRole("checkbox", { name: "Out" }).click(); // without a choice, everything is there
   await expect(eggs.getByRole("radio", { name: "Have" })).toBeChecked();
 
   await page.getByRole("button", { name: "Clear bought items" }).click();
