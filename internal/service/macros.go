@@ -170,20 +170,15 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 	if err != nil {
 		return err
 	}
-	amount, err := eaten(n)
-	if err != nil {
-		return err
-	}
 	if !product.HasNutrition() {
 		return fmt.Errorf("%w: add the nutrition of %s in the fridge first", domain.ErrInvalid, product.Name)
 	}
 	n.Unit = cmp.Or(n.Unit, product.DefaultUnit) // two eggs, not 2 g of egg
-	grams, ok := product.Grams(amount, n.Unit)
-	if !ok {
-		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
+	if entry.Amount, entry.Eaten, err = portionOf(product.ProductDraft, n); err != nil {
+		return err
 	}
-	entry.Name, entry.ProductID, entry.Eaten = product.Name, &product.ID, grams
-	entry.Amount, entry.Macros, entry.Origin = number(amount)+" "+n.Unit, product.In(grams), product.Origin
+	entry.Name, entry.ProductID = product.Name, &product.ID
+	entry.Macros, entry.Origin = product.In(entry.Eaten), product.Origin
 	return nil
 }
 
@@ -214,19 +209,31 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		seen.Draft.DefaultUnit = n.Unit
 	}
 	if n.Per100 != nil {
-		if own, err := eaten(n); err == nil && n.Unit != "pcs" {
-			if err := edible(n.Per100.Kcal*own/100, number(own)+" "+n.Unit, n.Name); err != nil {
-				return 0, err
-			}
-		}
 		if fresh && n.Source != domain.SourceManual && n.Confidence == nil {
 			return 0, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", domain.ErrInvalid)
 		}
 		seen.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
 		seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = n.Per100.Kcal, n.Per100.Protein, n.Per100.Fat, n.Per100.Carbs
 	}
-	product, err := s.scanner.Package(ctx, known, seen, grams)
+	product, err := s.scanner.Package(ctx, known, seen, grams, func(d domain.ProductDraft) error {
+		_, _, err := portionOf(d, n)
+		return err
+	})
 	return product.ID, err
+}
+
+// portionOf returns how much one person ate of a product, as it was entered and in grams, unless nobody can eat that.
+func portionOf(d domain.ProductDraft, n domain.NewEntry) (amount string, grams float64, err error) {
+	own, err := eaten(n)
+	if err != nil {
+		return "", 0, err
+	}
+	grams, ok := d.Grams(own, n.Unit)
+	if !ok {
+		return "", 0, fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, d.Name)
+	}
+	amount = number(own) + " " + n.Unit
+	return amount, grams, edible(d.In(grams).Kcal, amount, d.Name)
 }
 
 // fromTable calculates food that is not in the fridge from its values per 100 g.

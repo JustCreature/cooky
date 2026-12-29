@@ -309,6 +309,29 @@ func TestTheRestOfAPackageFromTheShoppingListStaysInTheFridge(t *testing.T) {
 	k.expectLevels(t, "the rest", "Milk have, 670 ml; Miso have, 200 g; Rice have")
 }
 
+// The values of a barcode are only known when Open Food Facts has answered.
+func TestAnImpossiblePortionOfAPackageLeavesNothing(t *testing.T) {
+	k := start(t)
+	k.need(t, "Paste")
+	k.buy(t, "Paste")
+	for name, more := range map[string]map[string]any{
+		"a new package":              {},
+		"one from the shopping list": {"product_id": k.known(t, "Paste").ID},
+	} {
+		more["amount"] = 9000 // of miso with 198 kcal per 100 g
+		if code, answer := k.eatPackage(t, "Miso", misoCode, false, more); code != 422 || !strings.Contains(answer, "Check the amount") {
+			t.Errorf("%s = %d %s, want 422", name, code, answer)
+		}
+		if files := k.files(); files != 0 {
+			t.Errorf("%s: %d pictures are left", name, files)
+		}
+		k.expectLevels(t, name, "Paste have")
+		if k.known(t, "Paste").HasNutrition() {
+			t.Errorf("%s: a refused request has changed the product", name)
+		}
+	}
+}
+
 func TestARefusedPackageLeavesNoPicture(t *testing.T) {
 	k := start(t)
 	picture := k.upload(t)
