@@ -69,6 +69,11 @@ func (b *Bot) open(chatID int64) []*chatFile {
 	return open
 }
 
+// onlyPhotos leaves out the videos, because groceries are read only from photos.
+func onlyPhotos(files []*chatFile) []*chatFile {
+	return slices.DeleteFunc(slices.Clone(files), func(f *chatFile) bool { return f.Video != nil })
+}
+
 // settle remembers that files have done what the person wanted.
 func (b *Bot) settle(files []*chatFile) {
 	b.mu.Lock()
@@ -139,14 +144,16 @@ func (b *Bot) ask(ctx context.Context, m telegram.Message, text string, files []
 	if err != nil {
 		return "", err
 	}
+	seen := files
 	answer, err := b.operator.Reply(ctx, service.Request{
 		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Manual: help, Files: attached,
 		Earlier: func(ctx context.Context) ([]domain.ChatFile, error) {
+			seen = known
 			return b.download(ctx, earlier[max(0, len(earlier)+len(attached)-mostFiles):])
 		},
 	})
 	if answer.UsedFiles {
-		b.settle(known)
+		b.settle(seen)
 	}
 	return answer.Text, err
 }

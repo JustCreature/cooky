@@ -112,7 +112,16 @@ func (s *Groceries) recognise(ctx context.Context, photos [][]byte) ([]grocery, 
 	}
 	seen, err := s.look(ctx, open, found)
 	seen = slices.DeleteFunc(seen, func(g grocery) bool { // the label of a package whose barcode is on another photo
-		return slices.ContainsFunc(found, func(f grocery) bool { return sameWords(f.Draft.Name, g.Draft.Name) })
+		at := slices.IndexFunc(found, func(f grocery) bool {
+			return sameWords(f.Draft.Name, g.Draft.Name) && (g.Draft.Barcode == "" || g.Draft.Barcode == f.Draft.Barcode)
+		})
+		if at < 0 {
+			return false
+		}
+		if known := &found[at].Draft; known.Package == nil { // the label can say what the database does not know
+			known.Package = inUnitOf(*known, g.Draft, g.Draft.Package)
+		}
+		return true
 	})
 	return append(found, seen...), err
 }

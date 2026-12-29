@@ -27,9 +27,10 @@ import (
 )
 
 const (
-	misoCode    = "4012345678901" // Open Food Facts knows everything about it
-	mysteryCode = "4012345678918" // Open Food Facts only knows its name
-	unknownCode = "4012345678925"
+	misoCode     = "4012345678901" // Open Food Facts knows everything about it
+	mysteryCode  = "4012345678918" // Open Food Facts only knows its name
+	unknownCode  = "4012345678925"
+	sizelessCode = "4012345678932" // Open Food Facts knows the nutrition, but not how much is in the package
 )
 
 // foodFacts answers like Open Food Facts.
@@ -43,6 +44,9 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 	case misoCode:
 		_, _ = fmt.Fprintf(w, `{"status":1,"product":{"product_name":"Miso paste","product_name_de":"Misopaste","brands":"Arche, Other",`+size+`
 			"categories_tags":["en:condiments"],"image_front_url":%q,"nutriments":{"energy-kcal_100g":198,"proteins_100g":12.04,"fat_100g":6,"carbohydrates_100g":26}}}`, picture)
+	case sizelessCode:
+		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Frische Vollmilch","brands":"Weihenstephan","categories_tags":["en:dairies"],
+			"nutriments":{"energy-kcal_100g":64,"proteins_100g":3.4,"fat_100g":3.5,"carbohydrates_100g":4.7}}}`)
 	case mysteryCode:
 		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Oat drink","categories_tags":["en:dairies"],"nutriments":{}}}`)
 	default:

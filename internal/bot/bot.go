@@ -196,20 +196,25 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	m := t.message
 	command, text := splitCommand(m.Text)
 	open := b.open(m.Chat.ID)
+	photos := onlyPhotos(open)
 	switch {
 	case t.feedback:
 		return b.storeFeedback(ctx, m)
 	case m.Video != nil || len(m.Photo) > 0:
 		return b.store(ctx, m)
-	case command == "/fridge" && len(open) > 0:
-		return b.putAway(ctx, m.Chat.ID, open)
+	case command == "/fridge" && len(photos) > 0:
+		return b.putAway(ctx, m.Chat.ID, photos)
 	case command == "/fridge":
 		b.shopped(m.Chat.ID)
 		return "Send me photos of what you bought, and I put it into the fridge.", nil
 	case command == "/media":
 		return onlyLinks, nil
-	case command == "/cook" && text != "":
-		return b.cook(ctx, t, text, nil)
+	case command == "/cook" && (text != "" || len(open) > 0):
+		about, err := b.meant(ctx, m.Chat.ID, text, open)
+		if err != nil {
+			return "", err
+		}
+		return b.cook(ctx, t, text, about)
 	case command == "/task" && text != "":
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
@@ -242,17 +247,37 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	case domain.IntentRecipe:
 		return b.cook(ctx, t, intent.Text, about)
 	case domain.IntentShopping:
-		return b.updateShopping(ctx, m.Chat.ID, cmp.Or(intent.Text, m.Text), about)
+		return b.updateShopping(ctx, m.Chat.ID, cmp.Or(intent.Text, m.Text), onlyPhotos(about))
 	case domain.IntentList:
 		return b.shoppingList(ctx)
 	case domain.IntentIdeas:
 		return b.ideas(ctx, intent)
 	case domain.IntentGroceries:
-		if len(open) > 0 {
-			return b.putAway(ctx, m.Chat.ID, open)
+		if len(photos) > 0 {
+			return b.putAway(ctx, m.Chat.ID, photos)
 		}
 	}
 	return b.ask(ctx, m, text, nil)
+}
+
+// meant returns the open files when a wish for a recipe is about them: "/cook" and "/cook make it vegetarian" are, but a
+// photo of the breakfast has nothing to do with "/cook ramen".
+func (b *Bot) meant(ctx context.Context, chatID int64, wish string, open []*chatFile) ([]*chatFile, error) {
+	if wish == "" || len(open) == 0 {
+		return open, nil
+	}
+	if link, _ := service.FindLink(wish); link != "" {
+		return nil, nil
+	}
+	history, err := b.operator.History(ctx, chatID)
+	if err != nil {
+		return nil, err
+	}
+	intent, err := b.assistant.Understand(ctx, "/cook "+wish, history, len(open))
+	if err != nil || !intent.AboutPhotos {
+		return nil, err
+	}
+	return open, nil
 }
 
 // addLink puts the video that a text links to on the Media tab.
