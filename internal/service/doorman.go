@@ -14,6 +14,7 @@ import (
 const (
 	newSentence = 2500 * time.Millisecond // after a longer pause, somebody says something else
 	surelyMeant = 0.5                     // up to here, nothing happens, unless they say the name. Private talk had at most 0.16, questions that make sense at least 0.52
+	surelyAsked = 0.8                     // the same when only the answer is known: good ones had at least 0.90, and "I do not make calls" 0.66
 	resultTime  = 8 * time.Second         // after a result, the model talks about it
 	mostHeard   = 400                     // characters that decide who is meant
 	firstWords  = 25                      // characters that show what the model talks about
@@ -177,7 +178,7 @@ func (d *doorman) whoIsMeant(heard string) verdict {
 		slog.InfoContext(d.ctx, "somebody has called the assistant by its name")
 		return forKitchen
 	}
-	return d.judged(fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)))
+	return d.judged(fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)), surelyMeant)
 }
 
 // whoIsAnswered asks the judge about a sentence of which only the answer is known. Without an answer in words, nobody can say that the
@@ -186,12 +187,12 @@ func (d *doorman) whoIsAnswered(answer string) verdict {
 	if strings.TrimSpace(answer) == "" {
 		return private
 	}
-	return d.judged(fmt.Sprintf("Now somebody says something, but the words are missing. The assistant would answer: %q. Who was meant?", lastOf(strings.TrimSpace(answer), mostHeard)))
+	return d.judged(fmt.Sprintf("Now somebody says something, but the words are missing. The assistant would answer: %q. Who was meant?", lastOf(strings.TrimSpace(answer), mostHeard)), surelyAsked)
 }
 
 // judged lets the judge answer a question. When it is not sure, or cannot answer, nobody was meant: people can say the name, but they cannot
 // take back what the assistant has heard in their private talk.
-func (d *doorman) judged(question string) verdict {
+func (d *doorman) judged(question string, limit float64) verdict {
 	situation := d.around()
 	if d.context != "" {
 		situation += "\n\nThey have talked with it a moment ago:" + d.context
@@ -208,7 +209,7 @@ func (d *doorman) judged(question string) verdict {
 		return private
 	}
 	slog.InfoContext(d.ctx, "somebody has talked near the microphone", "meant", picks["meant"].Option, "confidence", picks["meant"].Confidence)
-	if picks["meant"].Option == "assistant" && picks["meant"].Confidence > surelyMeant {
+	if picks["meant"].Option == "assistant" && picks["meant"].Confidence > limit {
 		return forKitchen
 	}
 	return private
