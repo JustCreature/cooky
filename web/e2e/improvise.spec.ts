@@ -76,6 +76,30 @@ test("pauses a dish, goes on with it, and writes its recipe in the end", async (
   await expect(page.getByRole("button", { name: "Open active cooking: Tofu of the house" })).toBeVisible();
 });
 
+test("keeps what somebody types while the note before it is being saved", async ({ page }) => {
+  let saved = () => {};
+  const waiting = new Promise<void>((resolve) => (saved = resolve));
+  await page.route("**/notes", async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  await page.goto("/#cook");
+  await press(page, "New improvisation");
+  const field = page.getByRole("textbox", { name: "What do you do or add?" });
+  const save = page.getByRole("button", { name: "Save note" });
+  await field.fill("100 g of tofu");
+  await save.click();
+  await field.fill("60 g of cream");
+  saved();
+  const notes = page.getByRole("list", { name: "Notes" }).getByRole("listitem");
+  await expect(notes).toHaveText([/100 g of tofu/]);
+  await expect(save).toBeEnabled();
+  await expect(field).toHaveValue("60 g of cream");
+  await save.click();
+  await expect(notes).toHaveText([/60 g of cream/, /100 g of tofu/]);
+  await expect(field).toHaveValue("");
+});
+
 test("cooks two dishes at the same time, splits one and puts them together", async ({ page, request }) => {
   await addRecipe(request, "Ramen");
   await page.goto("/#cook");
