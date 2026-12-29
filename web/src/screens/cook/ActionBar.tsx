@@ -22,13 +22,15 @@ export interface Action extends MenuItem {
 /** The width from which on small buttons such as the lock are in the row. */
 export const smallFrom = 560;
 
-/** Whether somebody wants to see only the buttons and the time of an open recipe. */
-export const useFolded = () => useKept("cook.folded");
+/**
+ * Whether somebody wants to see only the buttons and the time. That counts for all recipes, but for an improvisation only when they hide it there:
+ * its details have the field for the notes, which a new dish needs.
+ */
+export const useFolded = (improvisation?: number) => useKept(improvisation === undefined ? "cook.folded" : `cook.folded.${improvisation}`);
 
 /** One row, however narrow the page is: the buttons that matter most, the time, and everything else behind three dots. */
-export function ActionBar({ actions, time }: { actions: Action[]; time?: ReactNode }) {
+export function ActionBar({ actions, time, details: [folded, fold] }: { actions: Action[]; time?: ReactNode; details: ReturnType<typeof useFolded> }) {
   const { beside, listShown, toggleList, room } = useLayout();
-  const [folded, fold] = useFolded();
   const folding: Action = { label: folded ? "Show the details" : "Hide the details", icon: folded ? "down" : "up", bare: true, from: 360, onPress: fold };
   const fits = ({ from = Infinity }: Action) => from <= room;
   const hidden = [...actions, folding].filter((action) => !fits(action));

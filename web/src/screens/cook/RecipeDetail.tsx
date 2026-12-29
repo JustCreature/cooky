@@ -94,7 +94,8 @@ interface HeaderProps {
 function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
   const [asking, setAsking] = useState(false);
   const [finishing, setFinishing] = useState<Session>();
-  const [folded] = useFolded();
+  const details = useFolded();
+  const [folded] = details;
   const { room } = useLayout();
   const params = { path: { id: recipe.id } };
   const [busy, run] = useBusy();
@@ -160,7 +161,7 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
           )}
         </View>
       )}
-      <ActionBar actions={actions} time={session && <Elapsed seconds={(now) => elapsed(session, now)} />} />
+      <ActionBar details={details} actions={actions} time={session && <Elapsed seconds={(now) => elapsed(session, now)} />} />
       <AskDrawer recipe={recipe} visible={asking} onClose={() => setAsking(false)} />
       {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} locked={recipe.is_locked} onClose={() => setFinishing(undefined)} />}
     </Card>

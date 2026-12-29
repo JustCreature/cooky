@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { type DimensionValue, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from "react-native";
 
 import { color, radius } from "../theme";
+import { useCovered } from "../timers/TimersContext";
 import { Button } from "./controls";
 import { Icon, type IconName } from "./Icon";
 
@@ -27,26 +28,32 @@ interface MenuProps {
 
 const width = 250;
 const edge = 12;
+const gap = 6; // to the button
+
+/** Below the button, or above it when there is more room. The timers are on top of everything, so the menu ends above them. */
+function placeAt({ top, right, bottom }: DOMRect, covered: number) {
+  const left = Math.max(edge, Math.min(right, window.innerWidth - edge) - width);
+  const end = window.innerHeight - Math.max(edge, covered);
+  const under = { left, top: bottom + gap, maxHeight: end - bottom - gap };
+  const last = Math.min(top - gap, end);
+  const over = { left, bottom: window.innerHeight - last, maxHeight: last - edge };
+  return under.maxHeight >= over.maxHeight ? under : over;
+}
 
 /** A button that opens a list of actions or choices next to it. */
 export function Menu({ name, icon, label = "", active, items }: MenuProps) {
   const button = useRef<ViewInstance>(null);
-  const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number; maxHeight: DimensionValue }>();
-  const close = () => setPlace(undefined);
-  const show = () => {
-    const box = (button.current as unknown as HTMLElement).getBoundingClientRect();
-    const left = Math.max(edge, Math.min(box.right, window.innerWidth - edge) - width);
-    const below = window.innerHeight - box.bottom;
-    if (below >= box.top) setPlace({ left, top: box.bottom + 6, maxHeight: below - 2 * edge });
-    else setPlace({ left, bottom: window.innerHeight - box.top + 6, maxHeight: box.top - 2 * edge });
-  };
+  const [box, setBox] = useState<DOMRect>(); // of the button, while the menu is open
+  const covered = useCovered();
+  const close = () => setBox(undefined);
+  const show = () => setBox((button.current as unknown as HTMLElement).getBoundingClientRect());
   return (
     <>
-      <Button ref={button} label={label} name={name} icon={icon} active={active} expanded={place !== undefined} onPress={show} />
-      {place && (
+      <Button ref={button} label={label} name={name} icon={icon} active={active} expanded={box !== undefined} onPress={show} />
+      {box && (
         <Modal visible transparent onRequestClose={close}>
           <Pressable aria-label="Close menu" onPress={close} style={StyleSheet.absoluteFill} />
-          <View role="menu" aria-label={name} style={[styles.menu, place]}>
+          <View role="menu" aria-label={name} style={[styles.menu, placeAt(box, covered)]}>
             <ScrollView>
               {items.map((item) => (
                 <Item key={item.label} {...item} onDone={close} />

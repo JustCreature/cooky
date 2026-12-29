@@ -2,15 +2,15 @@ import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { color, radius } from "../theme";
-import { useBubbleSpace } from "../timers/TimersContext";
+import { useCovered } from "../timers/TimersContext";
 import { Button } from "./controls";
 
 /** A dialog in the middle of the screen. It scrolls when the keyboard leaves little room, and ends above the timers, which are on top of it. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const timers = useBubbleSpace();
+  const covered = useCovered();
   return (
     <Modal visible transparent onRequestClose={onClose}>
-      <View style={[styles.overlay, timers > 0 && { paddingBottom: 88 + timers }]}>
+      <View style={[styles.overlay, covered > 0 && { paddingBottom: covered }]}>
         <Pressable aria-label="Close dialog" onPress={onClose} style={StyleSheet.absoluteFill} />
         <View role="dialog" aria-label={title} style={styles.sheet}>
           <View style={styles.header}>

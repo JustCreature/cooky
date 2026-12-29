@@ -100,6 +100,41 @@ test("timers lie on top of the page and of dialogs, and nothing stays hidden und
   await expect(page.getByRole("dialog", { name: "Finish Miso Ramen" })).toBeVisible();
   expect(await free(button(page, "Finish without logging"))).toBe(true);
   expect(await free(bubble.getByRole("button", { name: "Timer Oven" }))).toBe(true);
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.reload();
+  await button(page, "More").click();
+  const items = page.getByRole("menuitem");
+  await expect(items.first()).toBeVisible();
+  const menu = await page.getByRole("menu").boundingBox();
+  expect((menu?.y ?? 0) + (menu?.height ?? 0)).toBeLessThanOrEqual(await top(bubble));
+  for (const item of await items.all()) {
+    await item.scrollIntoViewIfNeeded();
+    expect(await free(item)).toBe(true);
+  }
+});
+
+test("without the details of a recipe or a dish, there is still a place for notes about another one", async ({ page, request }) => {
+  const improvise = async (title: string) => ((await (await request.post("/api/improvisations", { data: { title } })).json()) as { id: number }).id;
+  const note = page.getByRole("textbox", { name: "What do you do or add?" });
+  const recipe = await addRecipe(request, "Miso Ramen");
+  await page.goto(`/#cook/${recipe}`);
+  await button(page, "Hide the details").click();
+  const soup = await improvise("Soup");
+  await page.goto(`/#cook/${soup}`);
+  await expect(note).toBeVisible();
+
+  await button(page, "Hide the details").click(); // here, that is what somebody wants
+  await expect(note).toBeHidden();
+  await page.reload();
+  await expect(button(page, "Show the details")).toBeVisible();
+  await expect(note).toBeHidden();
+  await request.patch(`/api/recipes/${soup}`, { data: { ingredients: [{ name: "Leek", amount: 200, unit: "g" }] } });
+  await page.goto(`/#cook/${await improvise("Salad")}`);
+  await expect(note).toBeVisible();
+  await page.goto(`/#cook/${recipe}`);
+  await expect(button(page, "Show the details")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Miso Ramen", exact: true })).toBeHidden();
 });
 
 test("products and the shopping list scroll on their own", async ({ page, request }) => {
