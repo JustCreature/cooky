@@ -61,7 +61,13 @@ func likelyUsed(recipe domain.Recipe, products []domain.Product) []domain.Used {
 			if i.ProductID == nil || *i.ProductID != p.ID {
 				continue
 			}
-			if grams, ok := p.Grams(i.Amount, i.Unit); ok && grams > 0 {
+			grams, ok := p.Grams(i.Amount, i.Unit)
+			if !ok || grams <= 0 {
+				continue
+			}
+			if at := slices.IndexFunc(used, func(u domain.Used) bool { return u.IsOf(p.ID) }); at >= 0 {
+				used[at] = p.Used(used[at].Grams + grams) // butter for the dough and for the glaze
+			} else {
 				used = append(used, p.Used(grams))
 			}
 		}
@@ -111,6 +117,11 @@ func (s *Cooking) Use(ctx context.Context, productID int64, amount float64, unit
 			return err
 		}
 	}
+	if at := slices.IndexFunc(session.Used, func(u domain.Used) bool { return u.IsOf(productID) }); at >= 0 {
+		more := product.Used(session.Used[at].Grams + grams)
+		more.ID = session.Used[at].ID
+		return s.changed(s.repo.UpdateUsed(ctx, more))
+	}
 	return s.changed(s.repo.AddUsed(ctx, session.ID, product.Used(grams)))
 }
 
@@ -131,15 +142,7 @@ func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64, only
 			}
 			u.Macros, u.Origin = product.In(grams), product.Origin
 			if !onlyNow {
-				if _, err := s.improve(ctx, session, func(r domain.Recipe) []domain.IngredientChange {
-					for _, i := range r.Ingredients {
-						if per, ok := product.Grams(1, i.Unit); ok && i.IsOf(product.ID) {
-							amount := domain.Tenths(grams / per)
-							return []domain.IngredientChange{{ID: i.ID, Amount: &amount}}
-						}
-					}
-					return nil
-				}); err != nil {
+				if _, err := s.improve(ctx, session, func(r domain.Recipe) []domain.IngredientChange { return r.Needing(product, grams) }); err != nil {
 					return err
 				}
 			}

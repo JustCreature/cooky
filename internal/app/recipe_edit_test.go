@@ -264,6 +264,48 @@ func TestWhatPeopleUseChangesTheRecipe(t *testing.T) {
 }
 
 // People talk about "the" ingredient and "that" step. The assistant needs their ids.
+// The same product can be two ingredients, and people can add more of it than the recipe says.
+func TestAProductIsInTheDishOnce(t *testing.T) {
+	k := start(t)
+	butter := k.addProduct(t, measured("Butter", "g", 500, 0))
+	salt := k.addProduct(t, product("Salt", "have"))
+	cake := map[string]any{"title": "Cake", "servings": 2, "est_total_sec": 600, "steps": []map[string]any{{"title": "Bake", "text": "Bake it.", "est_timer_sec": 600}}}
+	ingredient := func(name string, product int64, amount float64) map[string]any {
+		return map[string]any{"name": name, "product_id": product, "amount": amount, "unit": "g", "store_category": "dairy"}
+	}
+	cake["ingredients"] = []map[string]any{ingredient("Butter for the dough", butter.ID, 50), ingredient("Butter for the glaze", butter.ID, 30), ingredient("Salt", salt.ID, 0)}
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", cake)
+	k.cook(t, recipe)
+	const steps = " | 1 Bake 10m"
+	expect := func(when, ingredients, used string) {
+		t.Helper()
+		if got := written(k.saved(t, recipe.ID)); got != ingredients+steps {
+			t.Errorf("%s: recipe = %s, want %s", when, got, ingredients)
+		}
+		k.expectDish(t, when, "1 Bake idle 600 | "+used)
+	}
+	const original = "Butter for the dough 50 g, Butter for the glaze 30 g, Salt"
+	expect("at the start", original, "Butter 80")
+	call[any](t, k, http.MethodPost, "/api/cooking/used", map[string]any{"product_id": butter.ID, "amount": 20, "only_this_time": true})
+	expect("more of it, only now", original, "Butter 100")
+	entry := fmt.Sprintf("/api/cooking/used/%d", k.active(t).Session.Used[0].ID)
+	call[any](t, k, http.MethodPatch, entry, map[string]any{"grams": 160})
+	expect("twice as much as the recipe says", "Butter for the dough 100 g, Butter for the glaze 60 g, Salt", "Butter 160")
+	call[any](t, k, http.MethodPost, "/api/cooking/used", map[string]any{"product_id": salt.ID, "amount": 2.5, "only_this_time": true})
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed", "save_as": "Our Cake"})
+	for _, r := range call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil) {
+		if want := "Butter for the dough 100 g, Butter for the glaze 60 g, Salt 2.5 g"; r.Title == "Our Cake" && written(k.saved(t, r.ID)) != want+steps {
+			t.Errorf("as cooked = %s, want %s", written(k.saved(t, r.ID)), want)
+		}
+	}
+
+	k.cook(t, recipe)
+	for _, i := range recipe.Ingredients[:2] {
+		k.edit(t, recipe.ID, map[string]any{"ingredients": []map[string]any{{"id": i.ID, "remove": true}}})
+	}
+	expect("without butter", "Salt", "")
+}
+
 func TestTheAssistantChangesTheRecipeOnTheStove(t *testing.T) {
 	k, recipe := ramenKitchen(t)
 	k.cook(t, recipe)
