@@ -78,6 +78,9 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   such words the amount stays 0: told only "never guess", models took all of the package. The app does the sums. What nobody has said is in `questions`, which the assistant asks.
 - "Pause" keeps a timer and "stop" removes it. A countdown that does not run has `left_seconds` instead of `ends_at`; without both, a timer is a stopwatch
   (`KitchenTimer.CountsDown`). A model sometimes sends the same call twice at once, and `Voice.answer` does it only once.
+- An open recipe has one row of buttons (`ActionBar`). An action says how wide the page must be for a button of its own (`from`); otherwise it is behind the three dots. On the Cook tab each area scrolls on its own (`Scroller`),
+  and on a phone the whole page (`usePanes`). Timers and notifications lie on top of everything (`OnTop`) and take no room: a page only scrolls a bit further than its end (`RoomForBubble`).
+- Undo keeps what it takes back as a version with `is_undone`, and redo swaps them again. Any other change of the recipe forgets those.
 - Beeps of the app are shorter than 0.17 s, with pauses: a longer sound is a voice for `Ears`, and the assistant would connect with Gemini.
 
 ## Git on this laptop
@@ -109,9 +112,10 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - `git rebase --onto <new base> <old base> <branch>`: with the branch's own tip as old base, its commits vanish without an error.
   Count the commits after every step.
 - Malformed input must never silently become 0. Read form numbers with `readAmount` or `parseWhole`, which report the field.
-- Dialogs of `react-native-web` lie above everything in `#root`. What must stay visible, like the toast, needs a portal into `body`.
+- Dialogs of `react-native-web` lie above everything in `#root`. What must stay visible, like the toast, needs a portal into `body` (`OnTop`).
 - systemd: `EnvironmentFile=` wins over `Environment=`, whatever the order. Fixed values go into `ExecStart=/usr/bin/env NAME=…`.
-- `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`.
+- `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`. And the height of
+  `useWindowDimensions` shrinks when the keyboard opens: a layout that depends on it takes the field away from under the fingers. Use a media query (`usePanes`).
 - A test that fails now and then: repeat it with logging (`--repeat-each`, `-count`) before blaming the load or touching the timeout. Once it
   was a real bug, and three times a test that only guessed when something had happened, or started a background job twice (`runJobs` returns its stop).
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that

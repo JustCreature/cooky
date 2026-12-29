@@ -14,7 +14,7 @@ export function TimersProvider({ children }: { children: ReactNode }) {
 
 export const useTimers = () => useContext(TimersContext);
 
-/** How much higher everything floats that sits above the bottom bar, because the bubble with the timers is there. */
+/** The height of the bubble with the timers, which floats above the bottom bar. Whatever else floats there is higher by that. */
 export const useBubbleSpace = () => (useTimers().length > 0 ? 68 : 0);
 
 /** Without seconds, it is a stopwatch. A countdown can wait until somebody starts it. */

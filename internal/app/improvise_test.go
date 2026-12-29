@@ -136,6 +136,9 @@ func TestNotesBecomeADish(t *testing.T) {
 	k.expectImprovisations(t, "the name of people stays", "Our Tofu, cooking 0m: Tofu 400 g, Saure Sahne 500 g")
 	call[any](t, k, http.MethodPost, fmt.Sprintf("/api/recipes/%d/undo", id), nil)
 	k.expectImprovisations(t, "undone", "Our Tofu, cooking 0m: Tofu 400 g, Saure Sahne 265 g")
+	if !k.improvisation(t, id).CanRedo {
+		t.Error("what was undone cannot come back")
+	}
 	if list := call[[]domain.RecipeSummary](t, k, http.MethodGet, "/api/recipes", nil); len(list) != 0 {
 		t.Errorf("recipes = %+v, want none", list)
 	}

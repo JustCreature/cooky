@@ -98,6 +98,22 @@ func TestTheDishFollowsItsRecipe(t *testing.T) {
 	if code, answer := k.send(t, http.MethodPost, undo, nil); code != 409 || !strings.Contains(string(answer), "nobody has changed Spicy Miso Ramen") {
 		t.Errorf("nothing left to undo = %d %s", code, answer)
 	}
+
+	redo := fmt.Sprintf("/api/recipes/%d/redo", recipe.ID)
+	if got := call[domain.Recipe](t, k, http.MethodPost, redo, nil); written(got) != want || got.Title != "Our Ramen" || got.Servings != 2 || !got.CanUndo || !got.CanRedo {
+		t.Errorf("redone = %s: %s", got.Title, written(got))
+	}
+	k.expectDish(t, "redone", "1 Fry the tofu idle 300, 2 Simmer the broth running 600, 3 Cook noodles idle 180 | Ramen noodles 230, Tofu 100")
+	if got := call[domain.Recipe](t, k, http.MethodPost, redo, nil); got.Servings != 4 || got.CanRedo {
+		t.Errorf("redone twice = %+v", got)
+	}
+	call[domain.Recipe](t, k, http.MethodPost, undo, nil)
+	if got := k.edit(t, recipe.ID, map[string]any{"title": "Ramen for guests"}); got.CanRedo || got.Servings != 2 {
+		t.Errorf("another change = %+v", got)
+	}
+	if code, answer := k.send(t, http.MethodPost, redo, nil); code != 409 || !strings.Contains(string(answer), "nothing was undone in Ramen for guests") {
+		t.Errorf("nothing to redo = %d %s", code, answer)
+	}
 }
 
 func TestTheShoppingListFollowsAPlannedRecipe(t *testing.T) {

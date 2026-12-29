@@ -19,6 +19,7 @@ import { color } from "./theme";
 import { TimerBubble } from "./timers/TimerBubble";
 import { TimersProvider } from "./timers/TimersContext";
 import { Toast } from "./ui/toast";
+import { RoomForBubble, usePanes } from "./ui/Scroller";
 import { css, fading } from "./ui/web";
 
 export function App() {
@@ -36,6 +37,9 @@ export function App() {
 function Shell() {
   const { tab, id } = useRoute();
   const picture = usePicture({ tab, id });
+  const panes = usePanes() && tab === "cook"; // its parts scroll on their own
+  const shown = [styles.main, fading, picture.shown && hidden];
+  const screen = <Screen tab={tab} id={id} onPicture={picture.show} />;
   const dark = picture.shown ? 0 : tab === "home" ? 0.5 : 0.72;
   return (
     <View style={styles.app}>
@@ -43,14 +47,14 @@ function Shell() {
       <TopBar />
       <View style={styles.main}>
         {/* Behind the picture, the screen stays as it is, with its place on the page and what somebody has typed. */}
-        <ScrollView
-          key={`${tab}/${id}`}
-          role="main"
-          style={[styles.main, fading, picture.shown && hidden]}
-          contentContainerStyle={styles.content}
-        >
-          <Screen tab={tab} id={id} onPicture={picture.show} />
-        </ScrollView>
+        {panes ? (
+          <View role="main" style={shown}>{screen}</View>
+        ) : (
+          <ScrollView key={`${tab}/${id}`} role="main" style={shown} contentContainerStyle={styles.content}>
+            {screen}
+            <RoomForBubble />
+          </ScrollView>
+        )}
         {picture.shown && <PictureView onLeave={picture.hide} />}
       </View>
       <TimerBubble />

@@ -1,17 +1,18 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type DimensionValue, Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
 import { useServerNow } from "../cooking/CookingContext";
 import { formatSeconds } from "../cooking/timers";
 import { color, radius } from "../theme";
 import { Icon } from "../ui/Icon";
+import { OnTop } from "../ui/OnTop";
 import { useBusy } from "../ui/useBusy";
 import { useAlarm, useWarning } from "./alarm";
 import { TimerSheet } from "./TimerSheet";
 import { counted, countsDown, isOver, isPaused, type KitchenTimer, tintOf, warningOfTimer } from "./timers";
 import { removeTimer, useTimers } from "./TimersContext";
 
-/** All timers in one line above the bottom bar, on every tab. */
+/** All timers in one line above the bottom bar, on every tab. It lies on top of the page, which can be scrolled out from under it (`RoomForBubble`). */
 export function TimerBubble() {
   const timers = useTimers();
   const [open, setOpen] = useState(false);
@@ -30,14 +31,14 @@ function Chips({ timers, onOpen }: { timers: KitchenTimer[]; onOpen: () => void 
   useWarning(timers.flatMap(warningOfTimer), now);
   const others = timers.filter((timer) => !isOver(timer, now));
   return (
-    <View role="group" aria-label="Running timers" style={styles.bubble}>
+    <OnTop role="group" aria-label="Running timers" style={styles.bubble}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.line}>
         {/* What is over comes first, because on a phone not everything fits. */}
         {[...over, ...others].map((timer) => (
           <Chip key={timer.id} timer={timer} now={now} onOpen={onOpen} />
         ))}
       </ScrollView>
-    </View>
+    </OnTop>
   );
 }
 
@@ -62,10 +63,11 @@ function Chip({ timer, now, onOpen }: { timer: KitchenTimer; now: number; onOpen
 
 const styles = StyleSheet.create({
   bubble: {
-    alignSelf: "flex-end",
-    maxWidth: "100%",
+    right: 12,
+    bottom: "calc(max(12px, env(safe-area-inset-bottom)) + 74px)" as DimensionValue, // the bottom bar is 66 high
+    maxWidth: "calc(100% - 24px)" as DimensionValue,
     padding: 5,
-    backgroundColor: color.bar,
+    backgroundColor: "#1b1815",
     borderWidth: 1,
     borderColor: color.border,
     borderRadius: 16,

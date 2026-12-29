@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, NumberField } from "../../ui/controls";
+import { Scroller } from "../../ui/Scroller";
 import { useBusy } from "../../ui/useBusy";
 import { changesOf, formOf, type IngredientLine, nextUnit, type RecipeForm, type StepLine } from "./edit";
 
@@ -37,36 +38,38 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Schemas["Recipe"]; o
           <NumberField label="Minutes in total" value={form.minutes} onChange={(minutes) => set({ minutes })} />
         </View>
       </Card>
-      <Card>
-        <CardHeader icon="list" title="Ingredients">
-          <Button label="+ Add" name="Add an ingredient" onPress={() => set({ ingredients: [...form.ingredients, { key: newKey, name: "", amount: "", unit: "g" }] })} />
-        </CardHeader>
-        {form.ingredients.map((line, at) => (
-          <IngredientRow
-            key={line.key}
-            line={line}
-            name={line.name || `Ingredient ${at + 1}`}
-            onChange={(some) => set({ ingredients: form.ingredients.map((one) => (one === line ? { ...line, ...some } : one)) })}
-            onRemove={() => set({ ingredients: form.ingredients.filter((one) => one !== line) })}
-          />
-        ))}
-      </Card>
-      <Card>
-        <CardHeader icon="cook" title="Steps">
-          <Button label="+ Add" name="Add a step" onPress={() => set({ steps: [...form.steps, { key: newKey, title: "", text: "", minutes: "" }] })} />
-        </CardHeader>
-        {form.steps.map((line, at) => (
-          <StepRow
-            key={line.key}
-            line={line}
-            number={at + 1}
-            onChange={(some) => set({ steps: form.steps.map((one) => (one === line ? { ...line, ...some } : one)) })}
-            onRemove={() => set({ steps: form.steps.filter((one) => one !== line) })}
-            onUp={at === 0 ? undefined : () => set({ steps: [...form.steps.slice(0, at - 1), line, ...form.steps.slice(at - 1).filter((one) => one !== line)] })}
-          />
-        ))}
-        {buttons}
-      </Card>
+      <Scroller style={styles.parts}>
+        <Card>
+          <CardHeader icon="list" title="Ingredients">
+            <Button label="+ Add" name="Add an ingredient" onPress={() => set({ ingredients: [...form.ingredients, { key: newKey, name: "", amount: "", unit: "g" }] })} />
+          </CardHeader>
+          {form.ingredients.map((line, at) => (
+            <IngredientRow
+              key={line.key}
+              line={line}
+              name={line.name || `Ingredient ${at + 1}`}
+              onChange={(some) => set({ ingredients: form.ingredients.map((one) => (one === line ? { ...line, ...some } : one)) })}
+              onRemove={() => set({ ingredients: form.ingredients.filter((one) => one !== line) })}
+            />
+          ))}
+        </Card>
+        <Card>
+          <CardHeader icon="cook" title="Steps">
+            <Button label="+ Add" name="Add a step" onPress={() => set({ steps: [...form.steps, { key: newKey, title: "", text: "", minutes: "" }] })} />
+          </CardHeader>
+          {form.steps.map((line, at) => (
+            <StepRow
+              key={line.key}
+              line={line}
+              number={at + 1}
+              onChange={(some) => set({ steps: form.steps.map((one) => (one === line ? { ...line, ...some } : one)) })}
+              onRemove={() => set({ steps: form.steps.filter((one) => one !== line) })}
+              onUp={at === 0 ? undefined : () => set({ steps: [...form.steps.slice(0, at - 1), line, ...form.steps.slice(at - 1).filter((one) => one !== line)] })}
+            />
+          ))}
+          {buttons}
+        </Card>
+      </Scroller>
     </>
   );
 }
@@ -113,6 +116,7 @@ function StepRow({ line, number, onChange, onRemove, onUp }: StepRowProps) {
 }
 
 const styles = StyleSheet.create({
+  parts: { gap: 12 },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   title: { minWidth: 200, fontSize: 20, fontWeight: "700" },

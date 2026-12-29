@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, type Schemas, unwrap } from "../api/client";
@@ -8,6 +7,7 @@ import { color, radius } from "../theme";
 import { useBubbleSpace } from "../timers/TimersContext";
 import { Button, Note } from "../ui/controls";
 import { Icon } from "../ui/Icon";
+import { OnTop } from "../ui/OnTop";
 import { type Assistant, beQuiet, restoreAssistant, tapAssistant, useAssistant } from "./assistant";
 import { speak, unlockSpeech } from "./microphone";
 import { Talk } from "./Talk";
@@ -44,7 +44,7 @@ export function AssistantControl({ compact }: { compact: boolean }) {
           </View>
         )}
       </Pressable>
-      {on && (assistant.dialogue || assistant.alone) && createPortal(<Window {...assistant} />, document.body)}
+      {on && (assistant.dialogue || assistant.alone) && <Window {...assistant} />}
     </>
   );
 }
@@ -53,10 +53,10 @@ export function AssistantControl({ compact }: { compact: boolean }) {
 function Window({ dialogue, alone }: Assistant) {
   const space = useBubbleSpace();
   return (
-    <View role="status" aria-label="Conversation" style={[styles.window, { bottom: 96 + space }]}>
+    <OnTop role="status" aria-label="Conversation" style={[styles.window, { bottom: 96 + space }]}>
       {alone || !dialogue ? <Recorder /> : <Words {...dialogue} />}
       <Button label="✕" name="Hang up" onPress={beQuiet} />
-    </View>
+    </OnTop>
   );
 }
 
@@ -112,10 +112,8 @@ const styles = StyleSheet.create({
   title: { color: color.text, fontSize: 15, fontWeight: "600" },
   subtitle: { color: color.muted, fontSize: 12 },
   window: {
-    position: "fixed" as "absolute", // works in browsers, but react-native has no type for it
     left: 16,
     right: 16,
-    zIndex: 10_000, // above everything, like a toast
     flexDirection: "row",
     alignItems: "center",
     gap: 14,

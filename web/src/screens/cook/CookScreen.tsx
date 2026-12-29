@@ -1,17 +1,19 @@
 import { type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { useCooking, useServerNow } from "../../cooking/CookingContext";
 import { formatSeconds, type Improvised, spent } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
-import { color, compactWidth, radius } from "../../theme";
+import { color, radius } from "../../theme";
 import { Button, Card, Note } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { plain, Pills } from "../../ui/Pills";
+import { Menu } from "../../ui/Menu";
+import { Scroller } from "../../ui/Scroller";
 import { useBusy } from "../../ui/useBusy";
 import { LanguageButton, LanguageSheet } from "./LanguageSheet";
+import { useLayout } from "./layout";
 import { RecipeDetail } from "./RecipeDetail";
 import { WishForm } from "./WishForm";
 
@@ -27,25 +29,29 @@ const filters = {
 };
 type Filter = keyof typeof filters;
 
-/** Library grid without a selection; a sidebar next to the recipe on wide screens; only the recipe on narrow ones. */
+/** All recipes without a selection. Next to an open recipe they are a narrow list, which people can hide. On narrow screens there is only the recipe. */
 export function CookScreen({ recipeId }: { recipeId?: number }) {
-  const compact = useWindowDimensions().width < compactWidth;
-  if (recipeId === undefined) return <Library />;
+  const { panes, listShown } = useLayout();
+  const all = recipeId === undefined;
   return (
-    <View style={styles.split}>
-      {!compact && (
-        <View style={styles.sidebar}>
+    <View style={[styles.split, panes && styles.panes]}>
+      {/* The same list in both cases, so that it keeps its filter and its place. */}
+      {(all || listShown) && (
+        <View style={all ? styles.detail : styles.sidebar}>
           <Library selected={recipeId} />
         </View>
       )}
-      <View style={styles.detail}>
-        <RecipeDetail key={recipeId} id={recipeId} />
-      </View>
+      {!all && (
+        <View style={styles.detail}>
+          <RecipeDetail key={recipeId} id={recipeId} />
+        </View>
+      )}
     </View>
   );
 }
 
 function Library({ selected }: { selected?: number }) {
+  const { panes, toggleList } = useLayout();
   const [filter, setFilter] = useState<Filter>("All");
   const [choosing, setChoosing] = useState(false);
   const { data, error } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
@@ -53,33 +59,36 @@ function Library({ selected }: { selected?: number }) {
   const sidebar = selected !== undefined;
   const { session, improvisations } = useCooking();
   const improvised = filter === "All" ? improvisations : [];
+  const choices = (Object.keys(filters) as Filter[]).map((label) => ({ label, selected: label === filter, onPress: () => setFilter(label) }));
   return (
-    <Card style={styles.library}>
+    <Card style={panes ? styles.pane : undefined}>
       <View style={styles.titleRow}>
-        <Text role="heading" style={styles.heading}>Recipes</Text>
-        {!sidebar && <LanguageButton onPress={() => setChoosing(true)} />}
+        <Text role="heading" numberOfLines={1} style={styles.heading}>{filter === "All" ? "Recipes" : filter}</Text>
+        <Menu name="Filter recipes" label={sidebar ? "" : "Filter"} icon="filter" active={filter !== "All"} items={choices} />
+        {sidebar ? <Button label="" name="Hide the list" icon="left" onPress={toggleList} /> : <LanguageButton onPress={() => setChoosing(true)} />}
       </View>
-      {!sidebar && <WishForm />}
-      {!sidebar && !session && <Improvise />}
-      <Pills label="Filter recipes" options={plain(Object.keys(filters) as Filter[])} value={filter} onChange={setFilter} />
-      {error && !data && <Note>Could not load recipes: {error}</Note>}
-      {recipes?.length === 0 && improvised.length === 0 && <Note>{filter === "All" ? "No recipes yet" : "No recipes match this filter"}</Note>}
-      {improvised.length > 0 && (
-        <>
-          <Text role="heading" style={styles.section}>Improvisations</Text>
-          <View role="list" aria-label="Improvisations" style={sidebar ? styles.list : styles.grid}>
-            {improvised.map((dish) => (
-              <ImprovisedTile key={dish.id} dish={dish} selected={dish.id === selected} wide={!sidebar} />
-            ))}
-          </View>
-          {recipes && recipes.length > 0 && <Text role="heading" style={styles.section}>Recipes</Text>}
-        </>
-      )}
-      <View style={sidebar ? styles.list : styles.grid}>
-        {recipes?.map((recipe) => (
-          <RecipeTile key={recipe.id} recipe={recipe} selected={recipe.id === selected} wide={!sidebar} />
-        ))}
-      </View>
+      <Scroller style={styles.library}>
+        {!sidebar && <WishForm />}
+        {!sidebar && !session && <Improvise />}
+        {error && !data && <Note>Could not load recipes: {error}</Note>}
+        {recipes?.length === 0 && improvised.length === 0 && <Note>{filter === "All" ? "No recipes yet" : "No recipes match this filter"}</Note>}
+        {improvised.length > 0 && (
+          <>
+            <Text role="heading" style={styles.section}>Improvisations</Text>
+            <View role="list" aria-label="Improvisations" style={sidebar ? styles.list : styles.grid}>
+              {improvised.map((dish) => (
+                <ImprovisedTile key={dish.id} dish={dish} selected={dish.id === selected} wide={!sidebar} />
+              ))}
+            </View>
+            {recipes && recipes.length > 0 && <Text role="heading" style={styles.section}>Recipes</Text>}
+          </>
+        )}
+        <View style={sidebar ? styles.list : styles.grid}>
+          {recipes?.map((recipe) => (
+            <RecipeTile key={recipe.id} recipe={recipe} selected={recipe.id === selected} wide={!sidebar} />
+          ))}
+        </View>
+      </Scroller>
       {choosing && <LanguageSheet onClose={() => setChoosing(false)} />}
     </Card>
   );
@@ -158,10 +167,12 @@ function Improvise() {
 
 const styles = StyleSheet.create({
   split: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  panes: { flex: 1, alignItems: "stretch" },
+  pane: { flex: 1, paddingTop: 10 },
   sidebar: { width: 270 },
   detail: { flex: 1, minWidth: 0 },
   library: { gap: 12 },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   heading: { flex: 1, color: color.text, fontSize: 22, fontWeight: "700" },
   active: { backgroundColor: color.accentSoft, borderColor: color.accent },
   activeText: { color: color.accent },

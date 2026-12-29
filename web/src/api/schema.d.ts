@@ -1158,6 +1158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recipes/{id}/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring back what undo took away last from a recipe, or from the ingredients of an improvisation. Not possible after another change */
+        post: operations["redo-recipe-change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recipes/{id}/undo": {
         parameters: {
             query?: never;
@@ -1892,6 +1909,8 @@ export interface components {
             tasks: components["schemas"]["HomeItem"][];
         };
         Improvisation: {
+            /** @description What was taken back last can be brought again */
+            can_redo: boolean;
             /** @description The last change of its ingredients can be taken back */
             can_undo: boolean;
             /**
@@ -2515,6 +2534,8 @@ export interface components {
             person: "person1" | "person2";
         };
         Recipe: {
+            /** @description What was taken back last can be brought again, because nobody has changed it since */
+            can_redo: boolean;
             /** @description Somebody has changed it, and that can be taken back */
             can_undo: boolean;
             /** Format: int64 */
@@ -6584,6 +6605,64 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "redo-recipe-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recipe"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
