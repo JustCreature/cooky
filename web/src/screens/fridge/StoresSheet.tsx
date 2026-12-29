@@ -8,6 +8,7 @@ import { Button, Field, Note } from "../../ui/controls";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
+import { emptied } from "../../ui/typed";
 import { useBusy } from "../../ui/useBusy";
 import { choosePhoto, toBase64 } from "./photo";
 import { pictureUrl } from "./products";
@@ -25,7 +26,7 @@ export function StoresSheet({ onClose }: { onClose: () => void }) {
     if (name.trim() === "") return;
     run(async () => {
       const { id } = await change("stores", api.POST("/api/stores", { body: { name } }));
-      setName("");
+      setName(emptied(name));
       setPicked(String(id));
     });
   };
@@ -58,7 +59,7 @@ function Aisles({ store }: { store: Store }) {
     run(async () => {
       const photo = file && (await toBase64(file));
       await change("stores", api.POST("/api/stores/{id}/aisles", { params, body: { name, photo } }));
-      setName("");
+      setName(emptied(name));
     });
   };
   const addPhoto = async () => {

@@ -8,6 +8,7 @@ import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { Pills, Toggles } from "../../ui/Pills";
 import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError } from "../../ui/toast";
+import { emptied } from "../../ui/typed";
 import { useBusy } from "../../ui/useBusy";
 import { type Item, join, type Need, neededFor, recipesOf } from "./shopping";
 import { StoresSheet } from "./StoresSheet";
@@ -35,7 +36,7 @@ export function ShoppingCard() {
   const add = async () => {
     if (name.trim() === "") return;
     await change("fridge", api.POST("/api/shopping", { body: { name, store_category: "other" } }));
-    setName("");
+    setName(emptied(name));
   };
   const submit = () => {
     add().catch(showError);

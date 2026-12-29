@@ -5,6 +5,7 @@ import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { showError } from "../../ui/toast";
+import { emptied } from "../../ui/typed";
 import { useBusy } from "../../ui/useBusy";
 
 export function TasksCard({ tasks }: { tasks: Schemas["HomeItem"][] }) {
@@ -13,7 +14,7 @@ export function TasksCard({ tasks }: { tasks: Schemas["HomeItem"][] }) {
   const add = async () => {
     if (title.trim() === "") return;
     await change("home", api.POST("/api/home/items", { body: { type: "task", title } }));
-    setTitle((current) => (current === title ? "" : current)); // keep what was typed in the meantime
+    setTitle(emptied(title));
   };
   const submit = () => run(add);
   return (

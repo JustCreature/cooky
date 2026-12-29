@@ -173,3 +173,23 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   await expect(page.getByRole("group", { name: "Lemon" })).toContainText("29 kcal");
   await expect(page.getByRole("group", { name: "Lemon" })).toContainText("Estimated by Gemini · 80% sure");
 });
+
+test("keeps the next shopping item that somebody types while the last one is being saved", async ({ page }) => {
+  let save = () => {};
+  const saving = new Promise<void>((resolve) => (save = resolve));
+  await page.route("**/api/shopping", async (route) => {
+    if (route.request().method() === "POST") await saving;
+    await route.continue();
+  });
+  await page.goto("/#fridge");
+  const field = page.getByRole("textbox", { name: "New shopping item" });
+  await field.fill("Milk");
+  await field.press("Enter");
+  await field.fill("Eggs");
+  save();
+  await expect(page.getByRole("checkbox", { name: "Milk" })).toBeVisible();
+  await expect(field).toHaveValue("Eggs");
+  await field.press("Enter");
+  await expect(page.getByRole("checkbox", { name: "Eggs" })).toBeVisible();
+  await expect(field).toHaveValue("");
+});

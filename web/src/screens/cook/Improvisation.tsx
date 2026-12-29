@@ -11,6 +11,7 @@ import { readAmount } from "../../ui/numbers";
 import { clockTime } from "../../ui/time";
 import { Scroller } from "../../ui/Scroller";
 import { showError, showToast } from "../../ui/toast";
+import { emptied } from "../../ui/typed";
 import { useBusy } from "../../ui/useBusy";
 import { type Action, ActionBar, smallFrom, undoAndRedo, useFolded } from "./ActionBar";
 import { EatenSheet } from "./EatenSheet";
@@ -122,7 +123,7 @@ function NoteForm({ id }: { id: number }) {
     run(async () => {
       if (text.trim() === "") return;
       await change("cooking", api.POST("/api/improvisations/{id}/notes", { params: { path: { id } }, body: { text } }));
-      setText((now) => (now === text ? "" : now)); // they can already be typing the next one
+      setText(emptied(text));
     });
   return (
     <View style={styles.row}>

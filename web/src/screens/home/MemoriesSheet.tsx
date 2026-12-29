@@ -7,6 +7,7 @@ import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
 import { Sheet } from "../../ui/Sheet";
 import { showError } from "../../ui/toast";
+import { emptied } from "../../ui/typed";
 import { useBusy } from "../../ui/useBusy";
 import { choosePhoto, originalBase64 } from "../fridge/photo";
 import { pictureUrl } from "../fridge/products";
@@ -28,8 +29,8 @@ export function MemoriesSheet({ onClose }: { onClose: () => void }) {
       const event_date = date || undefined;
       if (file) await change("memories", api.POST("/api/memories/photo", { body: { photo: await originalBase64(file), text, event_date } }));
       else await change("memories", api.POST("/api/memories", { body: { text, event_date } }));
-      setText("");
-      setDate("");
+      setText(emptied(text));
+      setDate(emptied(date));
     });
   const addPhoto = async () => {
     const file = await choosePhoto();
