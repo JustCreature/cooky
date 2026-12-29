@@ -31,32 +31,37 @@ export function soundContext(): AudioContext {
   return context;
 }
 
-let shared: Promise<MediaStream> | undefined;
-let users = 0;
+/** One question for the microphone, and how many use what came of it. */
+interface Microphone {
+  stream: Promise<MediaStream>;
+  users: number;
+}
+let shared: Microphone | undefined;
+
+const askForMicrophone = async () =>
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 
 /**
  * Everything uses the same microphone. iPadOS asks for permission again a minute after nobody uses it any more, so while the assistant is
  * on, nothing else has to ask.
  */
 async function openStream(): Promise<{ stream: MediaStream; close: () => void }> {
-  users++;
+  const mine = (shared ??= { stream: askForMicrophone(), users: 0 });
+  mine.users++;
+  let closed = false;
   const close = () => {
-    if (--users > 0) return;
-    void shared?.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined); // turns off the red light
-    shared = undefined;
+    if (closed) return;
+    closed = true;
+    if (--mine.users > 0) return;
+    void mine.stream.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined); // turns off the red light
+    if (shared === mine) shared = undefined;
   };
-  try {
-    shared ??= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const stream = await shared;
-    if (stream.active) return { stream, close };
-    shared = undefined; // iPadOS has taken it away, for example for a call
-    users--;
-    return openStream();
-  } catch {
-    shared = undefined;
-    users--;
-    throw new Error("The microphone is not available. Allow it in the settings of the browser.");
-  }
+  const stream = await mine.stream.catch(() => undefined);
+  if (stream?.active) return { stream, close };
+  if (shared === mine) shared = undefined; // the next one asks again
+  close();
+  if (stream) return openStream(); // iPadOS has taken it away, for example for a call
+  throw new Error("The microphone is not available. Allow it in the settings of the browser.");
 }
 
 /**

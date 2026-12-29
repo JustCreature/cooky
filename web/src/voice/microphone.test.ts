@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { speak } from "./microphone";
+import { openMicrophone, speak } from "./microphone";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -36,4 +36,40 @@ test("replaces what is being read, but not in the same moment", async () => {
   spoken[1]?.onend?.();
   await second;
   expect(vi.getTimerCount()).toBe(0); // the fallback for browsers that do not report the end
+});
+
+test("whoever closes a microphone late or twice does not end the one of the others", async () => {
+  const streams: { active: boolean; stop: () => void }[] = [];
+  const getUserMedia = vi.fn(() => {
+    const stream = { active: true, stop: vi.fn() };
+    streams.push(stream);
+    const track = { stop: stream.stop, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    return Promise.resolve(Object.assign(stream, { getTracks: () => [track], getAudioTracks: () => [track] }));
+  });
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  const node = { port: {}, connect: () => node, disconnect: vi.fn() };
+  vi.stubGlobal("AudioWorkletNode", function () {
+    return node;
+  });
+  const sound = { audioWorklet: { addModule: () => Promise.resolve() }, createMediaStreamSource: () => node } as unknown as AudioContext;
+  const listen = () => openMicrophone(sound, vi.fn(), vi.fn());
+
+  const closeOld = await listen();
+  streams[0]!.active = false; // the system has taken it away
+  const closeAssistant = await listen();
+  const closeRecording = await listen();
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  closeOld();
+  closeRecording();
+  closeRecording();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(streams[1]!.stop).not.toHaveBeenCalled();
+  closeAssistant();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(streams[1]!.stop).toHaveBeenCalledOnce();
+
+  getUserMedia.mockRejectedValueOnce(new Error("denied"));
+  await expect(listen()).rejects.toThrow("The microphone is not available");
+  (await listen())(); // somebody has allowed it
+  expect(getUserMedia).toHaveBeenCalledTimes(4);
 });

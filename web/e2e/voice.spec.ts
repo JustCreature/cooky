@@ -162,7 +162,8 @@ test("records a question when Gemini cannot talk", async ({ page }) => {
   await expect(conversation).toHaveCount(0);
 });
 
-test("turns off a microphone that is allowed too late", async ({ page }) => {
+/** Somebody thinks about the question for the microphone until the test allows it. */
+async function hesitate(page: Page) {
   await page.addInitScript(() => {
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (wanted) => {
@@ -171,15 +172,41 @@ test("turns off a microphone that is allowed too late", async ({ page }) => {
       return stream;
     };
   });
-  const microphone = () => page.evaluate(() => (window as unknown as { stream?: MediaStream }).stream?.getTracks()[0]?.readyState);
+  return {
+    microphone: () => page.evaluate(() => (window as unknown as { stream?: MediaStream }).stream?.getTracks()[0]?.readyState),
+    allow: () => page.evaluate(() => (window as unknown as { allow: () => void }).allow()),
+  };
+}
+
+test("turns off a microphone that is allowed too late", async ({ page }) => {
+  const { microphone, allow } = await hesitate(page);
   await page.goto("/");
   const assistant = page.getByRole("switch", { name: "Assistant" });
   await assistant.click();
   await expect.poll(microphone).toBe("live");
   await assistant.click(); // still waiting for the microphone
   await expect(assistant).not.toBeChecked();
-  await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
+  await allow();
   await expect.poll(microphone).toBe("ended");
+});
+
+test("a tap counts while the microphone from before the reload is still being opened", async ({ page }) => {
+  const { microphone, allow } = await hesitate(page);
+  const server = await answering(page);
+  await page.addInitScript(() => localStorage.setItem("assistant-on", "yes"));
+  await page.goto("/");
+  const assistant = page.getByRole("switch", { name: "Assistant" });
+  await expect(assistant).toBeChecked();
+  await expect.poll(microphone).toBe("live");
+  await assistant.click();
+  await expect(assistant).not.toBeChecked();
+  await assistant.click();
+  await expect(assistant).toBeChecked();
+  await allow();
+  await expect.poll(() => server.calls).toEqual([""]);
+  server.send("ready");
+  await expect(page.getByRole("status", { name: "Conversation" })).toHaveText(/I am listening…/);
+  expect(await microphone()).toBe("live");
 });
 
 // On the Home Screen of an iPad, another address stops the microphone.

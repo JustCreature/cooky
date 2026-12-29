@@ -38,6 +38,7 @@ export const useAssistant = () => useSyncExternalStore(subscribe, () => state);
 
 let ears = new Ears();
 let closeMicrophone: (() => void) | undefined;
+let attempt = 0; // to open the microphone: only the newest one counts, because the question for permission can take long
 let conversation: Conversation | undefined;
 let held = false; // somebody records something else
 let restUntil = 0;
@@ -80,6 +81,7 @@ function hear(sound: Int16Array<ArrayBuffer>) {
 }
 
 async function open(tapped: boolean) {
+  const mine = ++attempt;
   const context = soundContext();
   void context.resume();
   const sampler = new Downsampler(context.sampleRate, 16_000);
@@ -88,8 +90,10 @@ async function open(tapped: boolean) {
     context,
     (samples) => hear(sampler.feed(samples)),
     () => void reopen(),
-  );
-  if (!state.on || closeMicrophone) return close(); // somebody was faster than the question for permission
+  ).catch((error: unknown) => {
+    if (mine === attempt) throw error;
+  });
+  if (mine !== attempt || !close) return close?.(); // somebody was faster than the question for permission
   closeMicrophone = close;
   const awake = () => state.on && set({ microphone: context.state === "running" ? "works" : "asleep" });
   context.onstatechange = awake;
@@ -124,6 +128,7 @@ export function tapAssistant() {
 }
 
 function turnOff() {
+  attempt++;
   localStorage.removeItem(onKey);
   set({ on: false });
   hangUp();
