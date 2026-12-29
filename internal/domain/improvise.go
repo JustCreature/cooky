@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -103,8 +104,41 @@ func (r Recipe) Contents(products []Product) []PartAmount {
 	return all
 }
 
-// Holds is what has to change about the ingredients so that this many grams of a product are in the dish.
-func (r Recipe) Holds(p Product, grams float64) (changes []IngredientChange) {
+// Corrected is what has to change about the ingredients so that the parts of the dish have these amounts. Parts whose product is gone are returned
+// as well, because only the dish itself still knows them.
+func (r Recipe) Corrected(amounts []PartAmount, parts []DishPart, products []Product) (changes []IngredientChange, gone []PartAmount, err error) {
+	var wanted []PartAmount
+	for _, a := range amounts {
+		at, err := a.In(parts)
+		if err != nil {
+			return nil, nil, err
+		}
+		if at >= 0 {
+			a.ID, a.ProductID = parts[at].ID, 0
+			if p := parts[at].ProductID; p != nil {
+				a.ProductID = *p
+			}
+		}
+		same := func(b PartAmount) bool { return a.ID == b.ID && a.ProductID == b.ProductID }
+		wanted = append(slices.DeleteFunc(wanted, same), a) // the last word counts
+	}
+	for _, a := range wanted {
+		if a.ProductID == 0 {
+			at, _ := a.In(parts) // that is where it comes from
+			changes, gone = append(changes, r.holdsGone(parts[at], a.Grams)...), append(gone, a)
+			continue
+		}
+		at := slices.IndexFunc(products, func(p Product) bool { return p.ID == a.ProductID })
+		if at < 0 {
+			return nil, nil, fmt.Errorf("%w: the fridge has no product with the id %d", ErrNotFound, a.ProductID)
+		}
+		changes = append(changes, r.holds(products[at], a.Grams)...)
+	}
+	return changes, gone, nil
+}
+
+// holds is what has to change so that this many grams of a product are in the dish.
+func (r Recipe) holds(p Product, grams float64) (changes []IngredientChange) {
 	for _, i := range r.Ingredients {
 		if !i.IsOf(p.ID) {
 			continue
@@ -123,6 +157,28 @@ func (r Recipe) Holds(p Product, grams float64) (changes []IngredientChange) {
 	return changes
 }
 
+// holdsGone is the same for a part whose product is gone. Nobody knows any more what a piece of it weighs, so the amount changes in proportion.
+func (r Recipe) holdsGone(p DishPart, grams float64) (changes []IngredientChange) {
+	for _, i := range r.Ingredients {
+		if i.ProductID == nil && strings.EqualFold(i.Name, p.Name) && p.InDish > 0 {
+			amount := hundredths(i.Amount * grams / p.InDish)
+			changes = append(changes, IngredientChange{ID: i.ID, Remove: grams < crumb, Amount: &amount})
+		}
+	}
+	return changes
+}
+
+// Back returns the part of a dish that an ingredient was before its product was gone, when the fridge has that again. Otherwise it is nil.
+func (i Ingredient) Back(parts []DishPart) *DishPart {
+	if i.ProductID == nil || slices.ContainsFunc(parts, func(p DishPart) bool { return p.ProductID != nil && i.IsOf(*p.ProductID) }) {
+		return nil
+	}
+	if at := slices.IndexFunc(parts, func(p DishPart) bool { return p.ProductID == nil && strings.EqualFold(p.Name, i.Name) }); at >= 0 {
+		return &parts[at]
+	}
+	return nil
+}
+
 // Differences is what has to change about a dish so that it has only these contents. What was a product that is gone stays in there.
 func Differences(parts []DishPart, contents []PartAmount) []PartAmount {
 	for _, p := range parts {
@@ -139,41 +195,67 @@ type EatenDish struct {
 	Eaten []MacroEntry
 }
 
-// Join returns who ate what of two dishes that turn out to be one, with these parts. What each of them ate does not change. A dish that nobody
-// has logged was eaten like the other one.
+// Join returns who ate what of two dishes that turn out to be one, with these parts. What each of them ate at a meal does not change, and their portion
+// is as large as that of both dishes together. A dish that nobody has logged was eaten like the other one.
 func Join(one, other EatenDish, parts []DishPart) []MacroEntry {
+	if len(one.Eaten) == 0 {
+		one.Eaten = one.like(other.Eaten)
+	}
+	if len(other.Eaten) == 0 {
+		other.Eaten = other.like(one.Eaten)
+	}
+	share := 0.5 // of the first dish. When nothing is in both of them, nobody knows it
+	if a, b := one.weight(), other.weight(); a+b > 0 {
+		share = a / (a + b)
+	}
 	var all []MacroEntry
-	for _, e := range slices.Concat(one.Eaten, other.Eaten) {
-		if slices.ContainsFunc(all, func(before MacroEntry) bool { return before.Person == e.Person }) {
-			continue
-		}
+	join := func(e MacroEntry, portion float64, eaten []DishPart) {
 		mine := slices.Clone(parts)
 		for i := range mine {
 			p := &mine[i]
-			p.Grams = one.ate(e, *p) + other.ate(e, *p)
-			p.Own = math.Abs(p.Grams-p.InDish*e.Portion) > crumb
+			p.Grams = 0
+			for _, q := range eaten {
+				if q.Same(*p) {
+					p.Grams += q.Grams
+				}
+			}
+			p.Own = math.Abs(p.Grams-p.InDish*portion) > crumb
 		}
-		e.Serve(e.Portion, mine)
+		e.Serve(portion, mine)
 		all = append(all, e)
+	}
+	alone := slices.Clone(other.Eaten)
+	for _, e := range one.Eaten {
+		portion, eaten := e.Portion*share, e.Parts
+		if at := slices.IndexFunc(alone, e.sameMeal); at >= 0 {
+			portion, eaten = portion+alone[at].Portion*(1-share), slices.Concat(eaten, alone[at].Parts)
+			alone = slices.Delete(alone, at, at+1)
+		}
+		join(e, portion, eaten)
+	}
+	for _, e := range alone {
+		join(e, e.Portion*(1-share), e.Parts)
 	}
 	return all
 }
 
-// ate is how much of a part the person of this entry had, in grams.
-func (s EatenDish) ate(entry MacroEntry, part DishPart) (grams float64) {
-	if len(s.Eaten) == 0 {
-		for _, p := range s.Parts {
-			if p.Same(part) {
-				grams += p.InDish * entry.Portion
-			}
-		}
+func (e MacroEntry) sameMeal(other MacroEntry) bool {
+	return e.Person == other.Person && e.Date == other.Date && e.Meal == other.Meal
+}
+
+// like is who ate how much of this dish when they had the same portions of it as of another one.
+func (d EatenDish) like(eaten []MacroEntry) []MacroEntry {
+	same := slices.Clone(eaten)
+	for i := range same {
+		same[i].Serve(same[i].Portion, slices.Clone(d.Parts))
 	}
-	for _, e := range s.Eaten {
-		for _, p := range e.Parts {
-			if e.Person == entry.Person && p.Same(part) {
-				grams += p.Grams
-			}
-		}
+	return same
+}
+
+// weight is how many grams are in a dish.
+func (d EatenDish) weight() (grams float64) {
+	for _, p := range d.Parts {
+		grams += p.InDish
 	}
 	return grams
 }

@@ -3,6 +3,7 @@ package app_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -339,7 +340,7 @@ func TestSplitAndMergeImprovisations(t *testing.T) {
 	k.ate(t, salad.ID, 100) // only person1 had it, after all
 	call[any](t, k, http.MethodPost, improvised(id, "merge"), map[string]any{"other_id": salad.ID})
 	k.expectImprovisations(t, "merged", "Tofu with salad, paused 9m: Tofu 120 g, Cream 50 g, Rice 100 g")
-	k.expectParts(t, "merged", "person1 60% 331: Tofu 80/120 g, Cream 50/50 g, Rice 100/100 g", "person2 40% 58: Tofu 40/120 g, Cream 0/50 g, Rice 0/100 g")
+	k.expectParts(t, "merged", "person1 85.19% 331: Tofu 80/120 g, Cream 50/50 g, Rice 100/100 g", "person2 14.81% 58: Tofu 40/120 g, Cream 0/50 g, Rice 0/100 g")
 	k.expectLevels(t, "merged", "Cream have, 450 g; Rice have, 800 g; Tofu have, 280 g")
 	if code, _ := k.send(t, http.MethodPost, improvised(id, "merge"), map[string]any{"other_id": id}); code != http.StatusUnprocessableEntity {
 		t.Errorf("merged with itself = %d, want 422", code)
@@ -347,12 +348,56 @@ func TestSplitAndMergeImprovisations(t *testing.T) {
 
 	// Something that nobody has logged was eaten like the rest.
 	sauce := k.improvise(t, "Sauce")
-	k.notes(t, sauce, "30 grams of cream", "", fmt.Sprintf("0 %d Cream add 30 g 30 grams", cream.ID))
+	k.notes(t, sauce, "27 grams of cream", "", fmt.Sprintf("0 %d Cream add 27 g 27 grams", cream.ID))
 	call[any](t, k, http.MethodPost, improvised(sauce, "finish"), map[string]any{})
 	call[any](t, k, http.MethodPost, improvised(sauce, "merge"), map[string]any{"other_id": id})
-	k.expectImprovisations(t, "the other way round", "Sauce, paused 9m: Tofu 120 g, Rice 100 g, Cream 80 g")
-	k.expectParts(t, "the other way round", "person1 60% 357: Tofu 80/120 g, Rice 100/100 g, Cream 68/80 g", "person2 40% 75: Tofu 40/120 g, Rice 0/100 g, Cream 12/80 g")
-	k.expectLevels(t, "the other way round", "Cream have, 420 g; Rice have, 800 g; Tofu have, 280 g")
+	k.expectImprovisations(t, "the other way round", "Sauce, paused 9m: Tofu 120 g, Rice 100 g, Cream 77 g")
+	k.expectParts(t, "the other way round", "person1 85.19% 364: Tofu 80/120 g, Rice 100/100 g, Cream 73/77 g", "person2 14.81% 63: Tofu 40/120 g, Rice 0/100 g, Cream 4/77 g")
+	k.expectLevels(t, "the other way round", "Cream have, 423 g; Rice have, 800 g; Tofu have, 280 g")
+}
+
+// Somebody can eat from the same dish twice, or from two dishes at different meals. Merging the dishes changes no day of the diary.
+func TestMergingKeepsEveryMeal(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	tofu, rice := k.addProduct(t, measured("Tofu", "g", 400, 0)), k.addProduct(t, measured("Rice", "g", 900, 0))
+	id := k.improvise(t, "Tofu")
+	k.notes(t, id, "100 grams of tofu", "", fmt.Sprintf("0 %d Tofu add 100 g 100 grams", tofu.ID))
+	k.ate(t, id, 50)
+	k.remote.gemini.when("What they said and did", writtenDish)
+	call[any](t, k, http.MethodPost, improvised(id, "write"), map[string]any{})
+	k.settled(t, id)
+	recipe := *k.improvisation(t, id).RecipeID
+	k.correct(t, k.entries(t)[1].ID, map[string]any{"percent": 30})
+	call[any](t, k, http.MethodPost, "/api/macros/diary", map[string]any{"date": today, "person": "person1", "meal": "dinner", "recipe_id": recipe, "percent": 20})
+	side := k.improvise(t, "Rice")
+	k.notes(t, side, "300 grams of rice", "", fmt.Sprintf("0 %d Rice add 300 g 300 grams", rice.ID))
+	k.ate(t, side, 100)
+	k.expectParts(t, "eaten", "person1 50% 72: Tofu 50/100 g", "person2 30% 43: Tofu 30/100 g", "person1 20% 29: Tofu 20/100 g", "person1 100% 432: Rice 300/300 g")
+
+	call[any](t, k, http.MethodPost, improvised(id, "merge"), map[string]any{"other_id": side})
+	k.expectParts(t, "merged", "person1 87.5% 504: Tofu 50/100 g, Rice 300/300 g", "person2 7.5% 43: Tofu 30/100 g, Rice 0/300 g", "person1 5% 29: Tofu 20/100 g, Rice 0/300 g")
+	if e := k.entries(t); e[0].Meal != "lunch" || e[2].Meal != "dinner" {
+		t.Errorf("meals = %s and %s, want lunch and dinner", e[0].Meal, e[2].Meal)
+	}
+	// Nobody has more of what is added now than there is.
+	k.notes(t, id, "200 more of the rice", "", fmt.Sprintf("0 %d Rice add 200 g 200 more", rice.ID))
+	k.notes(t, id, "80 grams of cream", "", fmt.Sprintf("0 %d Cream add 80 g 80 grams", k.addProduct(t, measured("Cream", "g", 500, 0)).ID))
+	k.expectParts(t, "more of it", "person1 87.5% 893: Tofu 50/100 g, Rice 500/500 g, Cream 70/80 g", "person2 7.5% 52: Tofu 30/100 g, Rice 0/500 g, Cream 6/80 g", "person1 5% 35: Tofu 20/100 g, Rice 0/500 g, Cream 4/80 g")
+
+	// The other way round, the dinner has nothing to be added to.
+	late := k.improvise(t, "Late")
+	k.notes(t, late, "20 grams of tofu", "", fmt.Sprintf("0 %d Tofu add 20 g 20 grams", tofu.ID))
+	call[any](t, k, http.MethodPost, improvised(late, "finish"), map[string]any{"meal": map[string]any{"date": today, "meal": "snack", "person1_percent": 0}})
+	call[any](t, k, http.MethodPost, improvised(late, "merge"), map[string]any{"other_id": id})
+	var meals []string
+	for _, e := range k.entries(t) {
+		meals = append(meals, fmt.Sprintf("%s %s %.0f", e.Person, e.Meal, e.Kcal))
+	}
+	slices.Sort(meals)
+	if got, want := strings.Join(meals, ", "), "person1 dinner 35, person1 lunch 893, person2 lunch 52, person2 snack 29"; got != want {
+		t.Errorf("meals = %s, want %s", got, want)
+	}
 }
 
 // Nothing that people say gets lost, also when Gemini does not answer.
@@ -383,6 +428,46 @@ func TestImprovisingWithoutGemini(t *testing.T) {
 	}
 	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/fridge/products/%d", onions.ID), nil)
 	k.expectParts(t, "the diary remembers what is gone", "person1 50% 144: Onions 100/200 g", "person2 50% 144: Onions 100/200 g")
+}
+
+// Correcting the dish in the diary is the same for an improvisation as for a recipe.
+func TestACorrectionOfAnImprovisedDish(t *testing.T) {
+	k := start(t)
+	onions, tofu := k.addProduct(t, measured("Onions", "g", 500, 0)), k.addProduct(t, measured("Tofu", "g", 400, 0))
+	id := k.improvise(t, "Onions")
+	k.edit(t, id, map[string]any{"ingredients": []map[string]any{{"name": "Onions", "amount": 200, "unit": "g"}}})
+	k.ate(t, id, 50)
+	call[any](t, k, http.MethodDelete, fmt.Sprintf("/api/fridge/products/%d", onions.ID), nil)
+	dish := *k.entries(t)[0].DishID
+	correct := func(want int, parts ...map[string]any) {
+		t.Helper()
+		if code, answer := k.send(t, http.MethodPatch, fmt.Sprintf("/api/macros/dishes/%d", dish), map[string]any{"parts": parts}); code != want {
+			t.Errorf("corrected with %v = %d %s, want %d", parts, code, answer, want)
+		}
+	}
+	part := partID(t, k.entries(t)[0], "Onions")
+
+	correct(http.StatusNoContent, map[string]any{"id": part, "grams": 100})
+	k.expectParts(t, "a product that is gone", "person1 50% 72: Onions 50/100 g", "person2 50% 72: Onions 50/100 g")
+	k.expectImprovisations(t, "a product that is gone", "Onions, paused 0m: Onions 100 g")
+	correct(http.StatusNoContent, map[string]any{"product_id": tofu.ID, "grams": 200}, map[string]any{"product_id": tofu.ID, "grams": 100},
+		map[string]any{"id": part, "grams": 0}, map[string]any{"id": part, "grams": 150})
+	k.expectParts(t, "the last word counts", "person1 50% 180: Onions 75/150 g, Tofu 50/100 g", "person2 50% 180: Onions 75/150 g, Tofu 50/100 g")
+	k.expectImprovisations(t, "the last word counts", "Onions, paused 0m: Onions 150 g, Tofu 100 g")
+	k.expectLevels(t, "the last word counts", "Tofu have, 300 g")
+	correct(http.StatusNoContent, map[string]any{"product_id": tofu.ID, "grams": 0}, map[string]any{"product_id": tofu.ID, "grams": 50})
+	correct(http.StatusUnprocessableEntity, map[string]any{"grams": 1})
+	correct(http.StatusNotFound, map[string]any{"id": 999, "grams": 1})
+	correct(http.StatusNotFound, map[string]any{"product_id": 999, "grams": 1})
+	k.expectParts(t, "nobody has said which part", "person1 50% 144: Onions 75/150 g, Tofu 25/50 g", "person2 50% 144: Onions 75/150 g, Tofu 25/50 g")
+
+	// They have bought onions again. These are not in the dish as well.
+	k.addProduct(t, measured("Onions", "g", 1000, 0))
+	k.edit(t, id, map[string]any{"ingredients": []map[string]any{{"id": k.improvisation(t, id).Ingredients[0].ID, "amount": 100}}})
+	k.expectParts(t, "the product is back", "person1 50% 108: Onions 50/100 g, Tofu 25/50 g", "person2 50% 108: Onions 50/100 g, Tofu 25/50 g")
+	k.expectLevels(t, "the product is back", "Onions have, 1 kg; Tofu have, 350 g")
+	correct(http.StatusNoContent, map[string]any{"id": part, "grams": 0})
+	k.expectImprovisations(t, "without onions", "Onions, paused 0m: Tofu 50 g")
 }
 
 func TestVoiceNotesWhatPeopleImprovise(t *testing.T) {
