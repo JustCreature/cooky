@@ -337,8 +337,10 @@ func TestAnAnswerWhoseWordsNeverCome(t *testing.T) {
 	k.remote.gemini.pick("your mother", "private talk")
 	k.remote.gemini.pick("Eight minutes", "an order")
 	k.remote.gemini.pick("at the end", "an order")
+	k.remote.gemini.pick("no phone", "an order")
+	k.remote.gemini.likely = "no phone" // that is not enough without the words
 	k.remote.live = talker(t, func(gemini *geminiLine) {
-		gemini.send(said("I do not make calls."), finished, said("Eight "), said("minutes."), finished,
+		gemini.send(said("I do not make calls."), finished, said("I have no phone."), finished, said("Eight "), said("minutes."), finished,
 			heard("Did you call your mother?"), said("I do not make calls."), finished,
 			heard("And your mother?")) // the model stays silent
 		time.Sleep(2600 * time.Millisecond) // long enough for another sentence

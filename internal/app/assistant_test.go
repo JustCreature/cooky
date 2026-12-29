@@ -31,6 +31,7 @@ type geminiFake struct {
 	gate   chan struct{}                // when set, answers wait until it is closed
 	gated  string                       // only answers to questions that contain this
 	doubt  string                       // nobody is sure about questions that contain this
+	likely string                       // the same, but one answer is more likely
 
 	waiting atomic.Int32 // requests at the gate
 }
@@ -85,6 +86,9 @@ func (g *geminiFake) decide(body []byte) map[string]any {
 		sure := 0.9
 		if g.doubt != "" && strings.Contains(q.Instructions, g.doubt) {
 			sure = 0.5
+		}
+		if g.likely != "" && strings.Contains(q.Instructions, g.likely) {
+			sure = 0.66
 		}
 		answers[id] = map[string]any{"type": "choice", "choice": choice, "confidence": sure, "probabilities": map[string]any{choice: sure}}
 	}
