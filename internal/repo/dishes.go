@@ -78,11 +78,18 @@ func (r *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange)
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	parts, err := dishParts(ctx, tx, id, 0)
-	if err != nil {
-		return err
+	var known bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM dishes WHERE id = ?)", id).Scan(&known); err != nil {
+		return fmt.Errorf("find dish: %w", err)
+	}
+	if !known {
+		return domain.ErrNotFound
 	}
 	for _, change := range c.Parts {
+		parts, err := dishParts(ctx, tx, id, 0) // again, because the change before this one can be about the same part
+		if err != nil {
+			return err
+		}
 		at := -1
 		for i, p := range parts {
 			if change.ID != 0 && p.ID == change.ID || change.ProductID != 0 && p.ProductID != nil && *p.ProductID == change.ProductID {
