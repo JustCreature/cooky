@@ -38,6 +38,20 @@ type PartAmount struct {
 	Grams     float64 `json:"grams" minimum:"0" maximum:"10000" doc:"In the whole dish. 0 when it was not in there"`
 }
 
+// In returns the place of this part in a dish, or -1 when it is a product that is missing there.
+func (a PartAmount) In(parts []DishPart) (int, error) {
+	at := slices.IndexFunc(parts, func(p DishPart) bool {
+		return a.ID != 0 && p.ID == a.ID || a.ProductID != 0 && p.ProductID != nil && *p.ProductID == a.ProductID
+	})
+	switch {
+	case at < 0 && a.ID != 0:
+		return at, fmt.Errorf("%w: this dish has no part with the id %d", ErrNotFound, a.ID)
+	case at < 0 && a.ProductID == 0:
+		return at, fmt.Errorf("%w: say which part was different", ErrInvalid)
+	}
+	return at, nil
+}
+
 // PartOf returns an amount that went into a dish as one of its parts.
 func PartOf(u Used) DishPart {
 	return DishPart{ProductID: u.ProductID, Name: u.Name, InDish: u.Grams, Whole: u.Macros, Origin: u.Origin}

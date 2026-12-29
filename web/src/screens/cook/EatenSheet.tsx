@@ -13,7 +13,7 @@ import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { type Meal, meals } from "../macros/AddFoodSheet";
 import { RanOut, Shares } from "./FinishSheet";
-import { everywhere, type Improvised, kcalOf } from "./improvised";
+import { everywhere, type Improvised, kcalOf, shareOf } from "./improvised";
 import { mealOf } from "./meal";
 
 /** Pauses an improvisation, asks who has eaten how much of it, and then what ran out. */
@@ -23,7 +23,7 @@ export function EatenSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
   const now = new Date(useServerNow());
   const usual = mealOf(cooking_since === undefined ? now : new Date(cooking_since), now);
   const [chosen, setChosen] = useState<Meal>();
-  const [percent, setPercent] = useState(() => (eaten.length === 0 ? 50 : Math.round(eaten.find(({ person }) => person === "person1")?.percent ?? 0)));
+  const [percent, setPercent] = useState(() => (eaten.length === 0 ? 50 : shareOf("person1", eaten)));
   const [finished, setFinished] = useState(false);
   const [busy, run] = useBusy();
   const cooking = cooking_since !== undefined;

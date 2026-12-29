@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -323,18 +322,16 @@ func (s *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange)
 	if err != nil {
 		return err
 	}
-	var change domain.RecipeChange
-	for _, part := range c.Parts {
-		if at := slices.IndexFunc(parts, func(p domain.DishPart) bool { return p.ID == part.ID }); part.ID != 0 && at >= 0 && parts[at].ProductID != nil {
-			part.ProductID = *parts[at].ProductID
-		}
-		at := slices.IndexFunc(products, func(p domain.Product) bool { return p.ID == part.ProductID })
-		if at < 0 {
-			return fmt.Errorf("%w: this dish has no such part", domain.ErrNotFound)
-		}
-		change.Ingredients = append(change.Ingredients, recipe.Holds(products[at], part.Grams)...)
+	ingredients, gone, err := recipe.Corrected(c.Parts, parts, products)
+	if err != nil {
+		return err
 	}
-	return s.changed(s.recipes.Edit(ctx, improvised, change))
+	if len(gone) > 0 {
+		if err := s.repo.CorrectDish(ctx, id, domain.DishChange{Parts: gone}); err != nil {
+			return err
+		}
+	}
+	return s.changed(s.recipes.Edit(ctx, improvised, domain.RecipeChange{Ingredients: ingredients}))
 }
 
 // Correct changes a diary entry. Whoever types other values knows better than any database. Another portion of the same food

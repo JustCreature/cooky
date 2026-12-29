@@ -198,6 +198,16 @@ func settle(ctx context.Context, tx *sql.Tx, id int64) error {
 	if err != nil {
 		return err
 	}
+	for _, ingredient := range draft.Ingredients {
+		part := ingredient.Back(parts)
+		if part == nil {
+			continue
+		}
+		part.ProductID = ingredient.ProductID // or it would be in the dish twice. What it has taken was never in the new package
+		if err := mustAffect(tx.ExecContext(ctx, "UPDATE dish_parts SET product_id = ?, taken_grams = 0 WHERE id = ?", part.ProductID, part.ID)); err != nil {
+			return err
+		}
+	}
 	return correctDish(ctx, tx, *i.DishID, domain.Differences(parts, draft.Contents(products)))
 }
 

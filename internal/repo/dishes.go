@@ -99,19 +99,11 @@ func correctDish(ctx context.Context, tx *sql.Tx, id int64, changes []domain.Par
 		if err != nil {
 			return err
 		}
-		at := -1
-		for i, p := range parts {
-			if change.ID != 0 && p.ID == change.ID || change.ProductID != 0 && p.ProductID != nil && *p.ProductID == change.ProductID {
-				at = i
-			}
-		}
+		at, err := change.In(parts)
 		switch {
+		case err != nil:
 		case at >= 0:
 			err = correctPart(ctx, tx, parts[at], change.Grams)
-		case change.ID != 0:
-			err = fmt.Errorf("%w: this dish has no part with the id %d", domain.ErrNotFound, change.ID)
-		case change.ProductID == 0:
-			err = fmt.Errorf("%w: say which part was different", domain.ErrInvalid)
 		case change.Grams > 0:
 			err = addPart(ctx, tx, id, change.ProductID, change.Grams)
 		}
