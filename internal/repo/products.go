@@ -172,9 +172,10 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		source = ?, confidence = ?, quantity = ?, package_quantity = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		source = ?, confidence = ?, quantity = ?, package_quantity = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP,
+		additional_info = iif(name = ?, additional_info, '') WHERE id = ?`, // under another name, it is probably something else
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Quantity, d.Package, d.Image, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, o.Source, o.Confidence, d.Quantity, d.Package, d.Image, d.Name, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {

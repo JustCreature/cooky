@@ -2,12 +2,14 @@ package gemini
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"google.golang.org/genai"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -20,7 +22,10 @@ const (
 	SpokenBytes = 2 * 24_000
 )
 
-const connectTime = 5 * time.Second
+const (
+	connectTime = 5 * time.Second
+	vocabulary  = "vocabulary" // what a model can refuse, like a level of thinking
+)
 
 // Tool is something that the model can do while it talks.
 type Tool struct {
@@ -68,8 +73,20 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool, na
 		InputAudioTranscription:  &genai.AudioTranscriptionConfig{CustomVocabulary: names},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
 	}
+	plain := *cfg
+	plain.InputAudioTranscription = &genai.AudioTranscriptionConfig{}
 	for _, t := range c.turns() {
-		session, err := c.connect(ctx, t.model, cfg)
+		setup := cfg
+		if c.shared.refuses(t.model, vocabulary) {
+			setup = &plain
+		}
+		session, err := c.connect(ctx, t.model, setup)
+		if invalid(err) && setup == cfg { // some models do not take names, or not so many
+			slog.WarnContext(ctx, "gemini model is asked again without the names", "model", t.model, "names", len(names), "err", err)
+			if session, err = c.connect(ctx, t.model, &plain); err == nil {
+				c.shared.refuse(t.model, vocabulary)
+			}
+		}
 		if err == nil {
 			c.shared.answered(t.model, 0, c.task.Patience) // connecting shows that it works again
 			slog.InfoContext(ctx, "gemini talks", "model", t.model)
@@ -82,6 +99,12 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool, na
 		c.shared.tooSlow(t.model, forever) // it does not say when it has quota again
 	}
 	return nil, fmt.Errorf("%w: Gemini cannot talk right now", domain.ErrUnavailable)
+}
+
+// invalid reports whether a model has understood the beginning of a conversation and does not support something in it.
+func invalid(err error) bool {
+	var closed *websocket.CloseError
+	return errors.As(err, &closed) && closed.Code == websocket.CloseInvalidFramePayloadData
 }
 
 // connect gives up after a while, which the SDK does not.
