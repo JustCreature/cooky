@@ -76,21 +76,31 @@ func (s *Session) Follow(before, after Recipe, products []Product) {
 		if was[p.ID] == is[p.ID] {
 			continue
 		}
-		at := slices.IndexFunc(s.Used, func(u Used) bool { return u.ProductID != nil && *u.ProductID == p.ID })
+		// Somebody may have corrected the amount already, so only the difference counts.
+		at, grams := -1, is[p.ID]-was[p.ID]
+		var used []Used
+		for _, u := range s.Used {
+			if u.IsOf(p.ID) {
+				if grams += u.Grams; at >= 0 {
+					continue // older sessions have one entry for every ingredient, also when two of them are the same product
+				}
+				at = len(used)
+			}
+			used = append(used, u)
+		}
 		if at < 0 {
-			if is[p.ID] > was[p.ID] {
+			if grams > 0 {
 				s.Used = append(s.Used, p.Used(is[p.ID]))
 			}
 			continue
 		}
-		// Somebody may have corrected the amount already, so only the difference counts.
-		grams := s.Used[at].Grams + is[p.ID] - was[p.ID]
+		s.Used = used
 		if grams < crumb {
 			grams = is[p.ID]
 		}
-		used := p.Used(grams)
-		used.ID = s.Used[at].ID
-		if s.Used[at] = used; used.Grams < crumb {
+		id := s.Used[at].ID
+		s.Used[at] = p.Used(grams)
+		if s.Used[at].ID = id; grams < crumb {
 			s.Used = slices.Delete(s.Used, at, at+1)
 		}
 	}
@@ -110,6 +120,27 @@ func (r Recipe) grams(products []Product) map[int64]float64 {
 	return all
 }
 
+// Needing returns the changes after which a recipe needs this much of a product. When several ingredients are the same product, such as the
+// butter for the dough and for the glaze, all of them change in proportion.
+func (r Recipe) Needing(p Product, grams float64) []IngredientChange {
+	var changes []IngredientChange
+	needs := r.grams([]Product{p})[p.ID]
+	for _, i := range r.Ingredients {
+		per, ok := p.Grams(1, i.Unit)
+		if !ok || !i.IsOf(p.ID) {
+			continue
+		}
+		if needs == 0 { // "to taste" until now
+			amount := Tenths(grams / per)
+			return []IngredientChange{{ID: i.ID, Amount: &amount}}
+		}
+		if amount := Tenths(i.Amount * grams / needs); amount != i.Amount {
+			changes = append(changes, IngredientChange{ID: i.ID, Amount: &amount})
+		}
+	}
+	return changes
+}
+
 // AsCooked is the recipe with what really went into the dish.
 func (r Recipe) AsCooked(s Session, products []Product) RecipeDraft {
 	draft := RecipeDraft{Title: r.Title, Servings: r.Servings, EstTotalSec: r.EstTotalSec, Steps: slices.Clone(r.Steps), SourceURL: r.SourceURL, SourceType: r.SourceType}
@@ -119,25 +150,40 @@ func (r Recipe) AsCooked(s Session, products []Product) RecipeDraft {
 			used[*u.ProductID] += u.Grams
 		}
 	}
+	measured := map[int64]Product{} // products of which the recipe did not say how much
+	for _, p := range products {
+		if used[p.ID] > 0 && needs[p.ID] == 0 {
+			measured[p.ID] = p
+		}
+	}
 	for _, i := range r.Ingredients {
 		if i.ProductID != nil && needs[*i.ProductID] > 0 {
 			i.Amount = Tenths(i.Amount * used[*i.ProductID] / needs[*i.ProductID])
 			if i.Amount == 0 {
 				continue
 			}
+		} else if i.ProductID != nil {
+			if p, ok := measured[*i.ProductID]; ok {
+				i.Amount, i.Unit = Tenths(used[p.ID]), p.weighedIn()
+				delete(measured, p.ID)
+			}
 		}
 		draft.Ingredients = append(draft.Ingredients, i)
 	}
 	for _, p := range products {
-		if used[p.ID] > 0 && needs[p.ID] == 0 {
-			unit := "g"
-			if p.DefaultUnit == "ml" {
-				unit = "ml"
-			}
-			draft.Ingredients = append(draft.Ingredients, Ingredient{ProductID: &p.ID, Name: p.Name, Amount: math.Round(used[p.ID]), Unit: unit, StoreCategory: p.Category})
+		if _, ok := measured[p.ID]; ok {
+			draft.Ingredients = append(draft.Ingredients, Ingredient{ProductID: &p.ID, Name: p.Name, Amount: math.Round(used[p.ID]), Unit: p.weighedIn(), StoreCategory: p.Category})
 		}
 	}
 	return draft
+}
+
+// weighedIn is the unit for an amount of grams.
+func (p Product) weighedIn() string {
+	if p.DefaultUnit == "ml" {
+		return "ml"
+	}
+	return "g"
 }
 
 // Used is this product when some grams of it go into a dish.
@@ -154,6 +200,9 @@ type Used struct {
 	Macros
 	Origin
 }
+
+// IsOf reports whether this is a product of the fridge.
+func (u Used) IsOf(productID int64) bool { return u.ProductID != nil && *u.ProductID == productID }
 
 // MealLog says who ate how much of the finished dish.
 type MealLog struct {
