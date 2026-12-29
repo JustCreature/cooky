@@ -287,6 +287,46 @@ func TestTheRestOfANewPackageStaysInTheFridge(t *testing.T) {
 	}
 }
 
+// Ticked off without an amount, the milk was "have" and nothing more. What its package holds is known when somebody drinks from it.
+func TestTheRestOfAPackageFromTheShoppingListStaysInTheFridge(t *testing.T) {
+	k := start(t)
+	k.need(t, "Milk", "Miso", "Rice")
+	k.buy(t, "Milk")
+	k.buy(t, "Miso")
+	k.buy(t, "Rice")
+	eat := func(name, barcode string, more map[string]any) {
+		t.Helper()
+		more["product_id"] = k.known(t, name).ID
+		if code, answer := k.eatPackage(t, name, barcode, true, more); code != http.StatusCreated {
+			t.Fatalf("%s = %d %s", name, code, answer)
+		}
+	}
+	eat("Milk", "", map[string]any{"amount": 330, "unit": "ml", "whole_package": 1000})
+	eat("Miso", misoCode, map[string]any{"percent": 50}) // 300 g, says Open Food Facts
+	eat("Miso", misoCode, map[string]any{"percent": 50, "person": "person2"})
+	eat("Rice", "", map[string]any{}) // still nobody knows
+	k.expectLevels(t, "the rest", "Milk have, 670 ml; Miso have, 200 g; Rice have")
+}
+
+func TestARefusedPackageLeavesNoPicture(t *testing.T) {
+	k := start(t)
+	picture := k.upload(t)
+	impossible := map[string]any{"kcal": 100, "protein": 60, "fat": 60, "carbs": 60}
+	code, answer := k.eatPackage(t, "Oat milk", pictureCode, false, map[string]any{"image": picture, "per_100g": impossible, "source": "label", "confidence": 90})
+	if code != 422 {
+		t.Fatalf("impossible values = %d %s, want 422", code, answer)
+	}
+	if n := k.files(); n != 1 {
+		t.Errorf("%d pictures, want only the uploaded one, for the next try", n)
+	}
+	if code, answer := k.eatPackage(t, "Oat milk", pictureCode, true, map[string]any{"image": picture}); code != http.StatusCreated {
+		t.Fatalf("the next try = %d %s", code, answer)
+	}
+	if p := k.known(t, "Oat milk"); k.files() != 1 || p.Image == picture || p.Image == "" {
+		t.Errorf("%d pictures and %q, want the one from Open Food Facts", k.files(), p.Image)
+	}
+}
+
 func TestPicturesOfEatenPackages(t *testing.T) {
 	k := start(t)
 	eat := func(name, barcode string, table bool) string {
