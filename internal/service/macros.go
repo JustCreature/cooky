@@ -298,7 +298,7 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 		return fmt.Errorf("%w: send either the values, or the portion and the parts", domain.ErrInvalid)
 	}
 	return s.changed(s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) error {
-		dish := entry.DishID != nil
+		dish, before := entry.DishID != nil, entry.Kcal
 		if (c.Percent != nil || c.Parts != nil) && !dish {
 			return fmt.Errorf("%w: %s is not a dish with a portion and parts. Use times or macros", domain.ErrInvalid, entry.Name)
 		}
@@ -308,7 +308,10 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 		case c.Percent != nil:
 			entry.ServeAgain(*c.Percent / 100)
 		case c.Times != nil && dish:
-			entry.ServeAgain(entry.Portion * *c.Times)
+			if percent := entry.Portion * *c.Times * 100; percent > 100.01 { // rounded, such as three times 33.34%
+				return fmt.Errorf("%w: that would be %s%% of %s. If there was more of it, correct the dish", domain.ErrInvalid, number(percent), entry.Name)
+			}
+			entry.ServeAgain(min(1, entry.Portion**c.Times))
 		case c.Times != nil:
 			entry.Macros, entry.Eaten, entry.Amount = entry.Times(*c.Times), entry.Eaten**c.Times, portion(entry.Amount, *c.Times)
 		}
@@ -321,6 +324,9 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 		if c.Macros != nil && *c.Macros != entry.Macros {
 			entry.Macros, entry.Origin = *c.Macros, domain.From(domain.SourceManual, 100)
 			entry.DishID, entry.Portion, entry.Parts = nil, 0, nil // its parts do not add up to that
+		}
+		if entry.Kcal > before { // less than before is always an improvement
+			return edible(entry.Kcal, entry.Amount, entry.Name)
 		}
 		return nil
 	}))

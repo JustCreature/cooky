@@ -119,6 +119,52 @@ func TestCorrectingADishCorrectsItForBothAndInTheFridge(t *testing.T) {
 	}
 }
 
+func TestACorrectionOfADishCanNameTheSamePartTwice(t *testing.T) {
+	k, _ := noodleDinner(t)
+	first := k.entries(t)[0]
+	products := map[string]int64{}
+	for _, p := range call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil) {
+		products[p.Name] = p.ID
+	}
+	tofu := func(grams float64) map[string]any {
+		return map[string]any{"product_id": products["Tofu"], "grams": grams}
+	}
+	noodles := map[string]any{"product_id": products["Ramen noodles"], "grams": 300}
+	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/macros/dishes/%d", *first.DishID), map[string]any{
+		"parts": []map[string]any{tofu(200), tofu(100), noodles, {"id": partID(t, first, "Ramen noodles"), "grams": 100}},
+	})
+	k.expectParts(t, "the last word counts", "person1 70% 472: Ramen noodles 70/100 g, Eggs 84/120 g, Tofu 70/100 g", "person2 30% 202: Ramen noodles 30/100 g, Eggs 36/120 g, Tofu 30/100 g")
+	k.expectLevels(t, "taken once", "Eggs have, 4 pcs; Ramen noodles have, 400 g; Tofu have, 300 g")
+
+	for _, grams := range []float64{0, 100} { // of a dish that nobody has cooked
+		if code, answer := k.send(t, http.MethodPatch, "/api/macros/dishes/99", map[string]any{"parts": []map[string]any{tofu(grams)}}); code != 404 {
+			t.Errorf("%g g in an unknown dish = %d %s, want 404", grams, code, answer)
+		}
+	}
+	k.expectLevels(t, "nothing for an unknown dish", "Eggs have, 4 pcs; Ramen noodles have, 400 g; Tofu have, 300 g")
+}
+
+func TestNobodyEatsMoreThanTheDish(t *testing.T) {
+	k, _ := noodleDinner(t)
+	first := k.entries(t)[0]
+	for name, change := range map[string]map[string]any{
+		"140%":            {"times": 2},
+		"10 kg of a part": {"parts": []map[string]any{{"id": partID(t, first, "Ramen noodles"), "grams": 10000}}},
+	} {
+		if code, answer := k.send(t, http.MethodPatch, fmt.Sprintf("/api/macros/diary/%d", first.ID), change); code != 422 {
+			t.Errorf("%s = %d %s, want 422", name, code, answer)
+		}
+	}
+	k.expectParts(t, "as before", "person1 70% 616: Ramen noodles 140/200 g, Eggs 84/120 g", "person2 30% 264: Ramen noodles 60/200 g, Eggs 36/120 g")
+	k.log(t, map[string]any{"name": "Crisps", "macros": map[string]any{"kcal": 500, "protein": 6, "fat": 30, "carbs": 50}})
+	list := k.entries(t)
+	for times, want := range map[float64]int{50: 422, 2: 204} {
+		if code, answer := k.send(t, http.MethodPatch, fmt.Sprintf("/api/macros/diary/%d", list[len(list)-1].ID), map[string]any{"times": times}); code != want {
+			t.Errorf("%g times the crisps = %d %s, want %d", times, code, answer, want)
+		}
+	}
+}
+
 func TestTheDiaryKeepsADishWithoutItsRecipe(t *testing.T) {
 	k, recipe := noodleDinner(t)
 	before := k.eatenParts(t)
