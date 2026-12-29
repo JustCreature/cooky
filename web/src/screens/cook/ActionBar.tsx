@@ -15,7 +15,12 @@ export interface Action extends MenuItem {
   from?: number;
   /** The picture on the button says enough. */
   bare?: boolean;
+  /** Something is switched on, such as a lock. */
+  active?: boolean;
 }
+
+/** The width from which on small buttons such as the lock are in the row. */
+export const smallFrom = 560;
 
 /** Whether somebody wants to see only the buttons and the time of an open recipe. */
 export const useFolded = () => useKept("cook.folded");
@@ -42,8 +47,8 @@ export function ActionBar({ actions, time }: { actions: Action[]; time?: ReactNo
   );
 }
 
-const ActionButton = ({ label, name, icon, kind, disabled, onPress, bare }: Action) => (
-  <Button label={bare ? "" : label} name={name ?? label} icon={icon} kind={kind} disabled={disabled} onPress={onPress} />
+const ActionButton = ({ label, name, icon, kind, disabled, onPress, bare, active }: Action) => (
+  <Button label={bare ? "" : label} name={name ?? label} icon={icon} kind={kind} disabled={disabled} active={active} onPress={onPress} />
 );
 
 /** Both arrows. They are always there, so that the other buttons stay in their places. */
@@ -68,6 +73,6 @@ export function undoAndRedo(
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 6 },
   space: { flex: 1 },
 });

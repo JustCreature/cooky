@@ -1,12 +1,13 @@
 import { useState } from "react";
 
-import { api, change, type Schemas, unwrap } from "../../api/client";
-import { useData } from "../../api/useData";
-import { Button, Field, Note } from "../../ui/controls";
-import { Pills } from "../../ui/Pills";
-import { Sheet } from "../../ui/Sheet";
-import { showError } from "../../ui/toast";
-import { useBusy } from "../../ui/useBusy";
+import { api, change, type Schemas, unwrap } from "../api/client";
+import { useData } from "../api/useData";
+import { BarButton } from "../ui/BarButton";
+import { Button, Field, Note } from "../ui/controls";
+import { Pills } from "../ui/Pills";
+import { Sheet } from "../ui/Sheet";
+import { showError } from "../ui/toast";
+import { useBusy } from "../ui/useBusy";
 
 type Language = Schemas["Settings"]["language"];
 
@@ -23,13 +24,19 @@ const names: Record<Language, string> = {
 };
 const languages = (Object.keys(names) as Language[]).map((value) => ({ value, label: names[value] }));
 
-/** Shows the language of the kitchen and opens the dialog to change it. */
-export function LanguageButton({ onPress }: { onPress: () => void }) {
-  const { data, error } = useData("settings", () => unwrap(api.GET("/api/settings")));
-  return <Button label={data ? names[data.language] : error ? "Language" : "…"} name="Language of the kitchen" onPress={onPress} />;
+/** It is in the top bar, because it changes more than the recipes: also what the assistant and the bot say. */
+export function LanguageButton() {
+  const { data } = useData("settings", () => unwrap(api.GET("/api/settings")));
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <BarButton icon="language" label={`Language of the kitchen${data ? `: ${names[data.language]}` : ""}`} onPress={() => setOpen(true)} />
+      {open && <LanguageSheet onClose={() => setOpen(false)} />}
+    </>
+  );
 }
 
-export function LanguageSheet({ onClose }: { onClose: () => void }) {
+function LanguageSheet({ onClose }: { onClose: () => void }) {
   const { data, error } = useData("settings", () => unwrap(api.GET("/api/settings")));
   const choose = (language: Language) => {
     if (language === data?.language) return;

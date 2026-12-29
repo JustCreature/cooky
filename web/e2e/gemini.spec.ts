@@ -35,21 +35,25 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
 
   page.on("dialog", (dialog) => dialog.accept());
   await choose(page, "Stop cooking");
-  await choose(page, "Delete recipe");
+  await page.getByRole("button", { name: "Delete recipe" }).click();
   await expect(page.getByText("No recipes yet")).toBeVisible();
 });
 
 test("chooses the language of the kitchen", async ({ page }) => {
-  await page.goto("/#cook");
+  await page.goto("/");
   const button = page.getByRole("button", { name: "Language of the kitchen" });
-  await expect(button).toHaveText("English");
+  await expect(button).toHaveAccessibleName(/English$/);
   await button.click();
   await page.getByRole("radio", { name: "Deutsch" }).click();
   await expect(page.getByRole("radio", { name: "Deutsch" })).toBeChecked();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(button).toHaveText("Deutsch");
+  await expect(button).toHaveAccessibleName(/Deutsch$/);
   await page.reload();
-  await expect(button).toHaveText("Deutsch");
+  await expect(button).toHaveAccessibleName(/Deutsch$/);
+  await page.setViewportSize({ width: 390, height: 780 }); // the top bar of a phone is full
+  await expect(button).toBeHidden();
+  await page.getByRole("tab", { name: "Cook" }).click();
+  await expect(button).toBeVisible();
 });
 
 test("chooses what the assistant is called", async ({ page, request }) => {

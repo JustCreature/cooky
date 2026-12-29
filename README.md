@@ -120,7 +120,7 @@ To change one list, put it into `.env`, the first choice in front. It goes befor
 
 New recipes, their names and their ingredients are always in the language of the kitchen, also when a video or a message is in another one.
 The assistant answers in it, too, by voice and in Telegram, whatever language you speak or write.
-It is English until you choose another one with the button next to *Recipes* on the Cook tab. Buttons and menus stay in English.
+It is English until you choose another one with the button in the top bar (the two letters; on a phone it is on the Cook tab). There you also choose the name of the assistant. Buttons and menus stay in English.
 Recipes only use goods that supermarkets in `COUNTRY` (Germany by default) sell. Products that you scan keep the name on their package.
 
 A new recipe is only stored. Press **Plan** on the recipe, or tell the bot "plan it", to put what is not in the fridge on the shopping list.
@@ -134,8 +134,8 @@ Two arrows give you more room: one hides the list, the other everything above th
 while you cook, too: the dish on the stove, its timers and the shopping list follow. The arrow back, or "undo that", takes the last change back, up to 20 times, and the other arrow brings it again.
 What you have eaten stays in the diary as it was.
 
-**Locking a recipe:** *Lock recipe*, behind the three dots, keeps a recipe that you are sure about as it is. Nobody can change or delete it then, neither you nor the assistant, and
-only *Unlock recipe* in the same place opens it again. When you cook a locked recipe in another way, only this dish changes, and *Finish* can keep it as a new recipe.
+**Locking a recipe:** the lock in the row of buttons keeps a recipe that you are sure about as it is. Nobody can change or delete it then, neither you nor the assistant, and
+only a tap on the lock opens it again. When you cook a locked recipe in another way, only this dish changes, and *Finish* can keep it as a new recipe.
 
 **A dish in the diary** unfolds with a tap and shows what was in it. Tap a part to correct it: only for you, because you left the sauce, or for the whole
 dish, because it was never in there. The second one is right for both of you and puts the food back into the fridge. *Portion* changes how much of the dish

@@ -78,7 +78,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   such words the amount stays 0: told only "never guess", models took all of the package. The app does the sums. What nobody has said is in `questions`, which the assistant asks.
 - "Pause" keeps a timer and "stop" removes it. A countdown that does not run has `left_seconds` instead of `ends_at`; without both, a timer is a stopwatch
   (`KitchenTimer.CountsDown`). A model sometimes sends the same call twice at once, and `Voice.answer` does it only once.
-- An open recipe has one row of buttons (`ActionBar`). An action says how wide the page must be for a button of its own (`from`); otherwise it is behind the three dots. On the Cook tab each area scrolls on its own (`Scroller`),
+- An open recipe has one row of buttons (`ActionBar`). An action says how wide the page must be for a button of its own (`from`); otherwise it is behind the three dots. On the Cook, Fridge and Media tabs each area scrolls on its own (`Scroller`),
   and on a phone the whole page (`usePanes`). Timers and notifications lie on top of everything (`OnTop`) and take no room: a page only scrolls a bit further than its end (`RoomForBubble`).
 - Undo keeps what it takes back as a version with `is_undone`, and redo swaps them again. Any other change of the recipe forgets those.
 - Beeps of the app are shorter than 0.17 s, with pauses: a longer sound is a voice for `Ears`, and the assistant would connect with Gemini.

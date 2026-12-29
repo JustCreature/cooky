@@ -14,7 +14,7 @@ import { describeOrigin } from "../../ui/origin";
 import { Scroller } from "../../ui/Scroller";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
-import { type Action, ActionBar, undoAndRedo, useFolded } from "./ActionBar";
+import { type Action, ActionBar, smallFrom, undoAndRedo, useFolded } from "./ActionBar";
 import { AskDrawer } from "./AskDrawer";
 import { Elapsed } from "./Elapsed";
 import { FinishSheet } from "./FinishSheet";
@@ -95,6 +95,7 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
   const [asking, setAsking] = useState(false);
   const [finishing, setFinishing] = useState<Session>();
   const [folded] = useFolded();
+  const { room } = useLayout();
   const params = { path: { id: recipe.id } };
   const [busy, run] = useBusy();
   const copy = async () => {
@@ -126,20 +127,21 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
       ? { label: "Finish", kind: "primary", from: 0, onPress: () => setFinishing(session) }
       : { label: "Start cooking", kind: "primary", from: 0, disabled: busy, onPress: () => run(() => startCooking(recipe.id)) },
   ];
-  if (!cooking) actions.push({ label: is_planned ? "Take off the plan" : "Plan", icon: "cart", from: 640, disabled: busy, onPress: () => run(plan) });
+  if (!cooking) actions.push({ label: is_planned ? "Take off the plan" : "Plan", icon: "cart", from: 690, disabled: busy, onPress: () => run(plan) });
   actions.push(
-    { label: "Ask Gemini", icon: "sparkles", from: cooking ? 580 : 740, onPress: () => setAsking(true) },
+    { label: "Ask Gemini", icon: "sparkles", from: cooking ? 640 : 840, onPress: () => setAsking(true) },
     ...undoAndRedo(recipe, busy || is_locked, run),
-    { label: reading ? "Show steps" : "Full recipe", icon: "list", onPress: onToggle },
+    { label: is_locked ? "Unlock recipe" : "Lock recipe", icon: is_locked ? "lock" : "unlock", bare: true, active: is_locked, from: smallFrom, disabled: busy, onPress: () => run(lock) },
   );
+  const deleting: Action = { label: "Delete", name: "Delete recipe", icon: "remove", kind: "danger", bare: true, from: smallFrom, disabled: busy, onPress: () => run(remove) };
+  if (!cooking && !is_locked) actions.push(deleting);
   if (!is_locked) actions.push({ label: "Edit", name: "Edit recipe", icon: "edit", onPress: onEdit });
   actions.push(
+    { label: reading ? "Show steps" : "Full recipe", icon: "list", onPress: onToggle },
     { label: is_favorite ? "Remove from favorites" : "Add to favorites", icon: "star", disabled: busy, onPress: () => run(favor) },
     { label: "Copy prompt", icon: "copy", onPress: () => run(copy) },
-    { label: is_locked ? "Unlock recipe" : "Lock recipe", icon: is_locked ? "unlock" : "lock", disabled: busy, onPress: () => run(lock) },
   );
   if (cooking) actions.push({ label: "Stop cooking", icon: "stop", kind: "danger", onPress: abandon });
-  else if (!is_locked) actions.push({ label: "Delete", name: "Delete recipe", icon: "remove", kind: "danger", disabled: busy, onPress: () => run(remove) });
   return (
     <Card style={styles.header}>
       {!folded && (
@@ -151,7 +153,7 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
             <Text role="heading" style={styles.title}>{title}</Text>
           </View>
           {is_favorite && <Text style={styles.star}>★</Text>}
-          {is_locked && (
+          {is_locked && room < smallFrom && (
             <View role="img" aria-label="Locked">
               <Icon name="lock" color={color.muted} size={20} />
             </View>

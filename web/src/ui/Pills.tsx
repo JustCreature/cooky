@@ -21,21 +21,23 @@ export function Pills<T extends string>({ label, options, value, onChange }: Pil
   );
 }
 
-interface TogglesProps {
+interface TogglesProps<T extends string | number> {
   label: string;
-  options: readonly { id: number; title: string }[];
-  chosen: number[];
-  onChange: (chosen: number[]) => void;
+  options: readonly { id: T; title: string; tint?: string }[];
+  chosen: T[];
+  onChange: (chosen: T[]) => void;
+  /** Smaller, and in one line. */
+  small?: boolean;
 }
 
 /** A row of choices of which any number can be selected. */
-export function Toggles({ label, options, chosen, onChange }: TogglesProps) {
+export function Toggles<T extends string | number>({ label, options, chosen, onChange, small }: TogglesProps<T>) {
   return (
-    <View role="group" aria-label={label} style={styles.row}>
-      {options.map(({ id, title }) => {
+    <View role="group" aria-label={label} style={[styles.row, small && styles.line]}>
+      {options.map(({ id, title, tint }) => {
         const selected = chosen.includes(id);
         const toggle = () => onChange(selected ? chosen.filter((other) => other !== id) : [...chosen, id]);
-        return <Pill key={id} role="checkbox" label={title} selected={selected} onPress={toggle} />;
+        return <Pill key={id} role="checkbox" label={title} tint={tint} selected={selected} small={small} onPress={toggle} />;
       })}
     </View>
   );
@@ -46,10 +48,11 @@ interface PillProps {
   label: string;
   tint?: string;
   selected: boolean;
+  small?: boolean;
   onPress: () => void;
 }
 
-function Pill({ role, label, tint = color.accent, selected, onPress }: PillProps) {
+function Pill({ role, label, tint = color.accent, selected, small, onPress }: PillProps) {
   return (
     <Pressable
       role={role}
@@ -57,9 +60,9 @@ function Pill({ role, label, tint = color.accent, selected, onPress }: PillProps
       aria-checked={selected}
       onPress={onPress}
       // 29 is an opacity of 16 %, like color.accentSoft.
-      style={[styles.pill, selected && { borderColor: tint, backgroundColor: `${tint}29` }]}
+      style={[styles.pill, small && styles.small, selected && { borderColor: tint, backgroundColor: `${tint}29` }]}
     >
-      <Text numberOfLines={1} style={[styles.text, selected && { color: tint }]}>{label}</Text>
+      <Text numberOfLines={1} style={[styles.text, small && styles.smallText, selected && { color: tint }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -80,4 +83,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   text: { color: color.muted, fontSize: 14, fontWeight: "600" },
+  line: { flexWrap: "nowrap", gap: 4 },
+  small: { minHeight: 36, paddingHorizontal: 10 },
+  smallText: { fontSize: 13 },
 });

@@ -50,6 +50,12 @@ export async function choose(page: Page, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+/** With a tap next to it. The Escape key only works some milliseconds after a menu has opened, and a test is faster than that. */
+export async function closeMenu(page: Page) {
+  await page.getByLabel("Close menu").click({ position: { x: 5, y: 5 } });
+  await expect(page.getByRole("menu")).toBeHidden();
+}
+
 export async function filterRecipes(page: Page, name: string) {
   await page.getByRole("button", { name: "Filter recipes" }).click();
   await page.getByRole("radio", { name }).click();

@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
-import { Pills } from "../../ui/Pills";
+import { Toggles } from "../../ui/Pills";
+import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError, showToast } from "../../ui/toast";
 import { choosePhoto, toBase64 } from "./photo";
 import { ProductCard } from "./ProductCard";
@@ -13,14 +14,14 @@ import { ProductForm, toScan } from "./ProductForm";
 import { categories, type Category, type Stock, stocks } from "./products";
 import { ShoppingCard } from "./ShoppingCard";
 
-const all = { value: "all", label: "All" } as const;
+const asOption = <T extends string>({ value, label, tint }: { value: T; label: string; tint?: string }) => ({ id: value, title: label, tint });
 
 export function FridgeScreen() {
-  const roomy = useWindowDimensions().width >= 1000;
+  const panes = usePanes();
   const { data, error } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
   const [search, setSearch] = useState("");
-  const [stock, setStock] = useState<Stock | "all">("all");
-  const [category, setCategory] = useState<Category | "all">("all");
+  const [stock, setStock] = useState<Stock[]>([]);
+  const [picked, setPicked] = useState<Category[]>([]);
   const [editing, setEditing] = useState<{ start: Schemas["ScanResult"]; scanned: boolean }>();
   const [scanning, setScanning] = useState(false);
   const scan = async () => {
@@ -39,17 +40,16 @@ export function FridgeScreen() {
   };
 
   const used = categories.filter(({ value }) => data?.some((product) => product.category === value));
-  // The category can disappear with its last product.
-  const shownCategory = used.some(({ value }) => value === category) ? category : "all";
+  const types = picked.filter((type) => used.some(({ value }) => value === type)); // a type can disappear with its last product
   const products = data?.filter(
     (product) =>
-      (stock === "all" || product.stock_status === stock) &&
-      (shownCategory === "all" || product.category === shownCategory) &&
+      (stock.length === 0 || stock.includes(product.stock_status)) &&
+      (types.length === 0 || types.includes(product.category)) &&
       product.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   return (
-    <View style={[styles.screen, roomy && styles.row]}>
-      <View style={roomy ? styles.fill : undefined}>
+    <View style={[styles.screen, panes && styles.row]}>
+      <View style={panes ? styles.fill : undefined}>
         <View style={styles.header}>
           <Text role="heading" style={styles.title}>Virtual Fridge</Text>
           <Field aria-label="Search products" placeholder="Search" value={search} onChangeText={setSearch} style={styles.search} />
@@ -64,22 +64,30 @@ export function FridgeScreen() {
           />
         </View>
         <View style={styles.filters}>
-          <Pills label="Filter by stock" options={[all, ...stocks]} value={stock} onChange={setStock} />
+          <Toggles small label="Filter by quantity" options={stocks.map(asOption)} chosen={stock} onChange={setStock} />
           {used.length > 1 && (
-            <Pills label="Filter by category" options={[all, ...used]} value={shownCategory} onChange={setCategory} />
+            <>
+              <View style={styles.divider} />
+              {/* In a narrow window, they slide sideways. */}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.types}>
+                <Toggles small label="Filter by type" options={used.map(asOption)} chosen={types} onChange={setPicked} />
+              </ScrollView>
+            </>
           )}
         </View>
-        {error && !data && <Note>Could not load the fridge: {error}</Note>}
-        {products?.length === 0 && (
-          <Note>{data?.length === 0 ? "Nothing here yet. Add a product, or check something off the shopping list." : "No products match"}</Note>
-        )}
-        <View style={styles.grid}>
-          {products?.map((product) => (
-            <ProductCard key={product.id} product={product} onEdit={() => setEditing({ start: toScan(product), scanned: false })} />
-          ))}
-        </View>
+        <Scroller>
+          {error && !data && <Note>Could not load the fridge: {error}</Note>}
+          {products?.length === 0 && (
+            <Note>{data?.length === 0 ? "Nothing here yet. Add a product, or check something off the shopping list." : "No products match"}</Note>
+          )}
+          <View style={styles.grid}>
+            {products?.map((product) => (
+              <ProductCard key={product.id} product={product} onEdit={() => setEditing({ start: toScan(product), scanned: false })} />
+            ))}
+          </View>
+        </Scroller>
       </View>
-      <View style={roomy ? styles.side : undefined}>
+      <View style={panes ? styles.side : undefined}>
         <ShoppingCard />
       </View>
       {editing && <ProductForm {...editing} products={data} onClose={() => setEditing(undefined)} />}
@@ -89,12 +97,14 @@ export function FridgeScreen() {
 
 const styles = StyleSheet.create({
   screen: { gap: 16 },
-  row: { flexDirection: "row", alignItems: "flex-start" },
+  row: { flex: 1, flexDirection: "row" },
   fill: { flex: 1, minWidth: 0 },
   side: { width: 300 },
   header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   title: { flexGrow: 1, color: color.text, fontSize: 28, fontWeight: "700" },
   search: { flexGrow: 1, flexBasis: 160, maxWidth: 240 },
-  filters: { gap: 8, paddingVertical: 12 },
+  filters: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
+  divider: { width: 1, height: 24, backgroundColor: color.border },
+  types: { flexShrink: 1, flexGrow: 0 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
 });

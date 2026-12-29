@@ -37,7 +37,7 @@ export function App() {
 function Shell() {
   const { tab, id } = useRoute();
   const picture = usePicture({ tab, id });
-  const panes = usePanes() && tab === "cook"; // its parts scroll on their own
+  const panes = usePanes() && (tab === "cook" || tab === "fridge" || tab === "media"); // their parts scroll on their own
   const shown = [styles.main, fading, picture.shown && hidden];
   const screen = <Screen tab={tab} id={id} onPicture={picture.show} />;
   const dark = picture.shown ? 0 : tab === "home" ? 0.5 : 0.72;

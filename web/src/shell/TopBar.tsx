@@ -4,13 +4,15 @@ import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { api, change, type Schemas, unwrap } from "../api/client";
 import { useData } from "../api/useData";
 import { useConnected } from "../api/useLive";
-import { color, narrowWidth, phoneWidth, radius } from "../theme";
+import { color, compactWidth, narrowWidth, phoneWidth, radius } from "../theme";
 import { TimersButton } from "../timers/TimersButton";
+import { BarButton } from "../ui/BarButton";
 import { Button } from "../ui/controls";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { showError } from "../ui/toast";
 import { AssistantControl } from "../voice/AssistantControl";
 import { AccountSheet, signIn } from "./AccountSheet";
+import { LanguageButton } from "./LanguageSheet";
 import { SpeakerSheet } from "./SpeakerSheet";
 
 type Command = "play" | "pause" | "next" | "previous";
@@ -26,9 +28,11 @@ export function TopBar() {
       <View style={[styles.bar, phone ? styles.small : styles.third]}>
         <AssistantControl compact={width < narrowWidth} />
         <TimersButton />
-        <View role="status" aria-label={live ? "Live" : "Offline"} style={[styles.status, phone && styles.dotOnly]}>
+        {!phone && <LanguageButton />}
+        {/* Whether changes from other screens and the bot arrive at once. Without them, what is on the screen can be old. */}
+        <View role="status" aria-label={live ? "Live" : "Offline"} style={styles.status}>
           <View style={[styles.dot, { backgroundColor: live ? color.green : color.red }]} />
-          {!phone && <Text style={styles.subtitle}>{live ? "Live" : "Offline"}</Text>}
+          {!live && width >= compactWidth && <Text style={styles.subtitle}>Offline</Text>}
         </View>
       </View>
     </View>
@@ -72,16 +76,16 @@ function Music() {
         <Button label={phone ? "Connect" : "Connect Spotify"} name="Connect Spotify" onPress={() => (accounts.length > 0 ? setSheet("accounts") : signIn())} />
       ) : (
         <>
-          {!phone && <Control icon="previous" label="Previous track" disabled={!connected} onPress={control("previous")} />}
-          <Control
+          {!phone && <BarButton icon="previous" label="Previous track" disabled={!connected} onPress={control("previous")} />}
+          <BarButton
             icon={music?.playing ? "pause" : "play"}
             label={music?.playing ? "Pause" : "Play"}
             disabled={!connected}
             onPress={control(music?.playing ? "pause" : "play")}
           />
-          <Control icon="next" label="Next track" disabled={!connected} onPress={control("next")} />
+          <BarButton icon="next" label="Next track" disabled={!connected} onPress={control("next")} />
           {!narrow && <Volume value={music?.speaker.volume ?? 0} disabled={!connected || !music?.speaker.has_volume} />}
-          {!phone && <Control icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setSheet("speakers")} />}
+          {!phone && <BarButton icon="cast" label="Choose speaker" disabled={!connected} onPress={() => setSheet("speakers")} />}
         </>
       )}
       {sheet === "speakers" && (
@@ -130,27 +134,6 @@ function Volume({ value, disabled }: { value: number; disabled: boolean }) {
   );
 }
 
-interface ControlProps {
-  icon: IconName;
-  label: string;
-  disabled: boolean;
-  onPress: () => void;
-}
-
-function Control({ icon, label, disabled, onPress }: ControlProps) {
-  return (
-    <Pressable
-      role="button"
-      aria-label={label}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.control, (disabled || pressed) && styles.disabled]}
-    >
-      <Icon name={icon} color={color.text} size={20} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   top: { flexDirection: "row", gap: 12 },
   music: { flex: 2, minWidth: 0 },
@@ -179,17 +162,8 @@ const styles = StyleSheet.create({
   track: { flex: 1, minWidth: 0 },
   title: { color: color.text, fontSize: 15, fontWeight: "600" },
   subtitle: { color: color.muted, fontSize: 12 },
-  control: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: color.control,
-    borderRadius: radius.control,
-  },
   disabled: { opacity: 0.45 },
   volume: { flexDirection: "row", alignItems: "center", gap: 8, width: 130 },
-  status: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 62 },
-  dotOnly: { minWidth: 0 },
+  status: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
 });

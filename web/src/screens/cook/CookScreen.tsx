@@ -1,18 +1,18 @@
 import { type ReactNode, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { useCooking, useServerNow } from "../../cooking/CookingContext";
 import { formatSeconds, type Improvised, spent } from "../../cooking/timers";
+import { LanguageButton } from "../../shell/LanguageSheet";
 import { open } from "../../shell/tabs";
-import { color, radius } from "../../theme";
+import { color, phoneWidth, radius } from "../../theme";
 import { Button, Card, Note } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Menu } from "../../ui/Menu";
 import { Scroller } from "../../ui/Scroller";
 import { useBusy } from "../../ui/useBusy";
-import { LanguageButton, LanguageSheet } from "./LanguageSheet";
 import { useLayout } from "./layout";
 import { RecipeDetail } from "./RecipeDetail";
 import { WishForm } from "./WishForm";
@@ -53,7 +53,7 @@ export function CookScreen({ recipeId }: { recipeId?: number }) {
 function Library({ selected }: { selected?: number }) {
   const { panes, toggleList } = useLayout();
   const [filter, setFilter] = useState<Filter>("All");
-  const [choosing, setChoosing] = useState(false);
+  const phone = useWindowDimensions().width < phoneWidth;
   const { data, error } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
   const recipes = data?.filter(filters[filter]);
   const sidebar = selected !== undefined;
@@ -65,7 +65,8 @@ function Library({ selected }: { selected?: number }) {
       <View style={styles.titleRow}>
         <Text role="heading" numberOfLines={1} style={styles.heading}>{filter === "All" ? "Recipes" : filter}</Text>
         <Menu name="Filter recipes" label={sidebar ? "" : "Filter"} icon="filter" active={filter !== "All"} items={choices} />
-        {sidebar ? <Button label="" name="Hide the list" icon="left" onPress={toggleList} /> : <LanguageButton onPress={() => setChoosing(true)} />}
+        {sidebar && <Button label="" name="Hide the list" icon="left" onPress={toggleList} />}
+        {phone && <LanguageButton /> /* there is no room for it in the top bar */}
       </View>
       <Scroller style={styles.library}>
         {!sidebar && <WishForm />}
@@ -89,7 +90,6 @@ function Library({ selected }: { selected?: number }) {
           ))}
         </View>
       </Scroller>
-      {choosing && <LanguageSheet onClose={() => setChoosing(false)} />}
     </Card>
   );
 }

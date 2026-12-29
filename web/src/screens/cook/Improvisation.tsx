@@ -12,7 +12,7 @@ import { clockTime } from "../../ui/time";
 import { Scroller } from "../../ui/Scroller";
 import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
-import { type Action, ActionBar, undoAndRedo, useFolded } from "./ActionBar";
+import { type Action, ActionBar, smallFrom, undoAndRedo, useFolded } from "./ActionBar";
 import { EatenSheet } from "./EatenSheet";
 import { Elapsed } from "./Elapsed";
 import { everywhere, type Improvised, kcalOf } from "./improvised";
@@ -70,7 +70,7 @@ function Header({ dish }: { dish: Improvised }) {
     icon: "sparkles",
     kind: !cooking && recipe_id === undefined ? "primary" : undefined,
     disabled: busy || writing === "queued" || !notes.some(({ kind }) => kind === "said"),
-    from: recipe_id === undefined || writing === "queued" ? 640 : undefined,
+    from: recipe_id === undefined || writing === "queued" ? 700 : undefined,
     onPress: () => run(write),
   };
   const actions: Action[] = [
@@ -79,11 +79,11 @@ function Header({ dish }: { dish: Improvised }) {
       : { label: "Continue", icon: "play", kind: "primary", from: 0, disabled: busy, onPress: goOn },
     written,
     ...undoAndRedo(dish, busy, run),
+    { label: "Delete", name: "Delete improvisation", icon: "remove", kind: "danger", bare: true, from: smallFrom, disabled: busy, onPress: () => run(remove) },
     { label: "Split or merge", icon: "split", onPress: () => setSheet("split") },
   ];
-  if (recipe_id !== undefined) actions.splice(1, 0, { label: "Open the recipe", icon: "cook", from: writing === "queued" ? undefined : 640, onPress: () => open("cook", recipe_id) });
+  if (recipe_id !== undefined) actions.splice(1, 0, { label: "Open the recipe", icon: "cook", from: writing === "queued" ? undefined : 700, onPress: () => open("cook", recipe_id) });
   if (!cooking) actions.push({ label: eaten.length > 0 ? "Change who ate it" : "Log the meal", icon: "macros", onPress: () => setSheet("eaten") });
-  actions.push({ label: "Delete", name: "Delete improvisation", icon: "remove", kind: "danger", disabled: busy, onPress: () => run(remove) });
   return (
     <Card style={styles.header}>
       {!folded && (

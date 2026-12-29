@@ -20,13 +20,14 @@ test("moves between all five tabs and keeps the tab after a reload", async ({ pa
 
 test("shows the live connection and recovers when it drops", async ({ page, context }) => {
   await page.goto("/");
-  await expect(page.getByRole("status")).toHaveText("Live");
+  const live = page.getByRole("status", { name: "Live" });
+  await expect(live).toBeVisible();
   await page.route("**/api/events", (route) => route.abort());
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await expect(page.getByRole("status")).toHaveText("Offline");
+  await expect(page.getByRole("status", { name: "Offline" })).toHaveText("Offline"); // a red dot alone says too little
   await context.unrouteAll();
   await page.unrouteAll();
-  await expect(page.getByRole("status")).toHaveText("Live");
+  await expect(live).toBeVisible();
 });
 
 for (const width of [390, 640, 1024, 1440]) {
