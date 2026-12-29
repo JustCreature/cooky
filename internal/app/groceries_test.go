@@ -100,6 +100,34 @@ func TestBarcodeAndLabelOfTheSamePackage(t *testing.T) {
 	k.expectLevels(t, "one package", "Misopaste (Arche) have, 300 g; Tomaten have")
 }
 
+// Open Food Facts often knows the nutrition without the size, which is on the label.
+func TestTheLabelSaysWhatTheDatabaseDoesNotKnow(t *testing.T) {
+	k := start(t)
+	label := strings.Replace(milk, `"barcode":""`, `"barcode":"","package_quantity":1000`, 1)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`]}`)
+	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "3", "", sizelessCode)
+	k.waitForMessage(t, "In the fridge now")
+	products := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)
+	if len(products) != 1 || products[0].Package == nil || *products[0].Package != 1000 || products[0].Quantity == nil || *products[0].Quantity != 1000 {
+		t.Errorf("fridge = %+v, want one package of 1000", products)
+	}
+}
+
+func TestAnotherBarcodeWithTheSameNameIsNotDropped(t *testing.T) {
+	k := start(t)
+	other := strings.NewReplacer("Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", `"barcode":""`, `"barcode":"`+unknownCode+`"`).Replace(milk)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+other+`]}`)
+	k.remote.gemini.when(matchesOf, `{"matches":[]}`)
+	k.runJobs(t)
+	k.photograph(t, "/fridge", "3", misoCode, unknownCode)
+	k.waitForMessage(t, "In the fridge now")
+	if products := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil); len(products) != 2 {
+		t.Errorf("fridge = %+v, want both products", products)
+	}
+}
+
 func TestPhotosWithoutExplanationAreAskedAbout(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)

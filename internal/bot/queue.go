@@ -108,7 +108,7 @@ func (q *queue) enter(m telegram.Message) *turn {
 			return nil
 		}
 		t.photos = &photos{messages: []telegram.Message{m}}
-	case command != "" && command != "/fridge":
+	case command != "" && command != "/fridge" && command != "/cook": // these two can be about the photos before them
 		lane = noLane
 	}
 	if lane == chat {

@@ -130,7 +130,7 @@ type Request struct {
 // Answer is the reply to a Request.
 type Answer struct {
 	Text      string
-	UsedFiles bool // the assistant has seen photos or videos, and changed something in the app
+	UsedFiles bool // the assistant has seen photos or videos, and did what the person wanted: nothing is left to ask about them
 }
 
 // Remember stores a message and its reply, so that they are context for the next ones. A question from the message
@@ -236,6 +236,7 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 		}
 		if len(plan.Calls) == 0 {
 			if answer.Text = strings.TrimSpace(plan.Reply); answer.Text != "" {
+				answer.UsedFiles = answer.UsedFiles || len(files) > 0 && r.answeredBy(answer.Text)
 				return answer, nil
 			}
 			return answer, fmt.Errorf("%w: I have no answer to that, please say it in other words", domain.ErrInvalid)
@@ -253,6 +254,7 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 			answer.UsedFiles = answer.UsedFiles || ok && len(files) > 0 && call.Method != "GET"
 		}
 		if answer.Text = strings.TrimSpace(plan.Reply); plan.Final && failed == 0 && answer.Text != "" {
+			answer.UsedFiles = answer.UsedFiles || len(files) > 0 && r.answeredBy(answer.Text)
 			return answer, nil
 		}
 		if failed > 0 {
@@ -265,6 +267,10 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 	}
 	return answer, fmt.Errorf("%w: this needs too many steps, please ask for one thing at a time", domain.ErrInvalid)
 }
+
+// answeredBy reports whether a reply is all that the person wanted. Without a text, nobody has said yet what the files are
+// for, and after a question of the assistant, the next message is about them as well.
+func (r Request) answeredBy(reply string) bool { return r.Text != "" && !strings.Contains(reply, "?") }
 
 // withEarlier returns the newest files of the chat, the ones of the message last.
 func (r Request) withEarlier(ctx context.Context) ([]domain.ChatFile, error) {
