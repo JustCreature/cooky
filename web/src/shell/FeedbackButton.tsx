@@ -68,13 +68,14 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-const shownDone = 10; // the latest ones are enough
+const shownDone = 10; // the ones that were done last are enough
+const doneAt = ({ addressed_at = "" }: { addressed_at?: string }) => Date.parse(addressed_at);
 
 /** What people have said before, and what has become of it: first what is still open. */
 function Collected() {
   const { data } = useData("feedback", () => unwrap(api.GET("/api/feedback", {})));
   const open = data?.filter((f) => !f.addressed_at) ?? [];
-  const done = data?.filter((f) => f.addressed_at).slice(0, shownDone) ?? [];
+  const done = data?.filter((f) => f.addressed_at).sort((a, b) => doneAt(b) - doneAt(a)).slice(0, shownDone) ?? [];
   const mark = (id: number, addressed: boolean) => {
     const link = addressed ? window.prompt("Done. Link of the pull request, if there is one:") : "";
     if (link === null) return; // cancelled
