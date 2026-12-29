@@ -34,19 +34,31 @@ func NewMacros(r *repo.Macros, products *repo.Products, recipes *Recipes, hub *e
 // Profiles returns both people with their goals.
 func (s *Macros) Profiles(ctx context.Context) ([]domain.Profile, error) { return s.repo.Profiles(ctx) }
 
-// SetName changes the name of a person. An empty one forgets it. Two people with one name could not be told apart.
+// SetName changes the name of a person. An empty one forgets it.
 func (s *Macros) SetName(ctx context.Context, person, name string) error {
-	name = strings.Join(strings.Fields(name), " ")
-	people, err := s.repo.Profiles(ctx)
+	name, err := s.CheckName(ctx, person, name)
 	if err != nil {
 		return err
 	}
+	return s.profileChanged(s.repo.SetName(ctx, person, name))
+}
+
+// CheckName returns a name without needless spaces, or why a person cannot have it. Two people with one name could not be told apart.
+func (s *Macros) CheckName(ctx context.Context, person, name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if len([]rune(name)) > 40 {
+		return "", fmt.Errorf("%w: a name can have up to 40 letters", domain.ErrInvalid)
+	}
+	people, err := s.repo.Profiles(ctx)
+	if err != nil {
+		return "", err
+	}
 	for _, p := range people {
 		if p.Person != person && strings.EqualFold(p.DisplayName, name) {
-			return fmt.Errorf("%w: the other person is already called %s", domain.ErrInvalid, p.DisplayName)
+			return "", fmt.Errorf("%w: the other person is already called %s", domain.ErrInvalid, p.DisplayName)
 		}
 	}
-	return s.profileChanged(s.repo.SetName(ctx, person, name))
+	return name, nil
 }
 
 // SetGoals changes the daily goals of a person.

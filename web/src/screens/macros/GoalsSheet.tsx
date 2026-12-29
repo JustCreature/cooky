@@ -38,12 +38,12 @@ function Goals({ profile }: { profile: Profile }) {
   const [name, setName] = useState(known);
   const [by, setBy] = useState(goals.by);
   const [kcal, setKcal] = useState(String(goals.kcal));
-  const [amounts, setAmounts] = useState(() => ({ carbs: text(goals.carbs), fat: text(goals.fat), protein: text(goals.protein) }));
+  const [amounts, setAmounts] = useState(() => ({ carbs: text(goals, "carbs"), fat: text(goals, "fat"), protein: text(goals, "protein") }));
   const [busy, run] = useBusy();
   const total = grams.reduce((sum, { key, kcal }) => sum + kcal * (parseWhole(amounts[key]) ?? 0), 0);
 
   const sameName = name.trim() === known;
-  const sameGoals = by === goals.by && (by === "calories" ? parseWhole(kcal) === goals.kcal : grams.every(({ key }) => (parseWhole(amounts[key]) ?? 0) === (goals[key] ?? 0)));
+  const sameGoals = by === goals.by && (by === "calories" ? parseWhole(kcal) === goals.kcal : grams.every(({ key }) => parseWhole(amounts[key]) === (goals[key] ?? 0)));
   const save = () =>
     run(async () => {
       const read = (value: string, label: string) => {
@@ -52,8 +52,10 @@ function Goals({ profile }: { profile: Profile }) {
         return amount;
       };
       const body = { by, kcal: 0, carbs: 0, fat: 0, protein: 0 };
-      if (by === "calories") body.kcal = read(kcal, "Kcal");
-      else for (const { key, label } of grams) body[key] = read(amounts[key], label);
+      if (!sameGoals) {
+        if (by === "calories") body.kcal = read(kcal, "Kcal");
+        else for (const { key, label } of grams) body[key] = read(amounts[key], label);
+      }
       if (!sameName) await saveName(person, name);
       if (!sameGoals) await change("macros", api.PUT("/api/household/{person}/goals", { params: { path: { person } }, body }));
     });
@@ -79,7 +81,8 @@ function Goals({ profile }: { profile: Profile }) {
   );
 }
 
-const text = (amount?: number) => (amount === undefined ? "" : String(amount));
+/** The API leaves out 0 g. With a goal in calories, nobody has entered grams yet. */
+const text = (goals: Profile["goals"], key: (typeof grams)[number]["key"]) => (goals.by === "macros" ? String(goals[key] ?? 0) : "");
 
 function Amount({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
