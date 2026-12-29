@@ -49,6 +49,9 @@ type signIns struct {
 	Accounts []account `json:"accounts"`
 }
 
+// unnamed is the id of an account that was connected before accounts had names, until Identify finds out whose it is.
+const unnamed = "unnamed"
+
 type login struct {
 	verifier string
 	expires  time.Time
@@ -102,17 +105,8 @@ func (c *Client) FinishLogin(ctx context.Context, state, code string) error {
 		return err
 	}
 	// Signing in works with every account. This first request shows whether Spotify lets it use the app.
-	var profile struct {
-		AccountID string `json:"account_id"` // never changes, other than the id
-		ID        string `json:"id"`
-		Name      string `json:"display_name"` // may be null
-	}
-	if _, err := c.request(ctx, fresh.Access, http.MethodGet, "/v1/me", nil, &profile); err != nil {
+	if fresh.ID, fresh.Name, err = c.owner(ctx, fresh.Access); err != nil {
 		return err
-	}
-	fresh.ID, fresh.Name = cmp.Or(profile.AccountID, profile.ID), cmp.Or(strings.TrimSpace(profile.Name), "Spotify account")
-	if fresh.ID == "" {
-		return fmt.Errorf("%w: Spotify did not say whose account this is", domain.ErrUnavailable)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -126,6 +120,54 @@ func (c *Client) FinishLogin(ctx context.Context, state, code string) error {
 	}
 	c.stored.Active = fresh.ID
 	return c.save()
+}
+
+const anyName = "Spotify account"
+
+// owner asks whose access token this is.
+func (c *Client) owner(ctx context.Context, access string) (id, name string, err error) {
+	var profile struct {
+		AccountID string `json:"account_id"` // never changes, other than the id
+		ID        string `json:"id"`
+		Name      string `json:"display_name"` // may be null
+	}
+	if _, err := c.request(ctx, access, http.MethodGet, "/v1/me", nil, &profile); err != nil {
+		return "", "", err
+	}
+	if id = cmp.Or(profile.AccountID, profile.ID); id == "" {
+		return "", "", fmt.Errorf("%w: Spotify did not say whose account this is", domain.ErrUnavailable)
+	}
+	return id, cmp.Or(strings.TrimSpace(profile.Name), anyName), nil
+}
+
+// Identify finds out whose sign-in it is that an older version has stored without a name.
+func (c *Client) Identify(ctx context.Context) error {
+	c.mu.Lock()
+	err := c.load()
+	needed := err == nil && c.stored.Active == unnamed
+	c.mu.Unlock()
+	if !needed {
+		return err
+	}
+	access, err := c.access(ctx, "")
+	if err != nil {
+		return err
+	}
+	id, name, err := c.owner(ctx, access)
+	if err != nil {
+		return err
+	}
+	return c.change(unnamed, func(a *account) error {
+		if c.stored.Active == unnamed {
+			c.stored.Active = id
+		}
+		if c.find(id) == nil {
+			a.ID, a.Name = id, name
+			return nil
+		}
+		c.stored.Accounts = slices.DeleteFunc(c.stored.Accounts, func(a account) bool { return a.ID == unnamed }) // signed in again meanwhile
+		return nil
+	})
 }
 
 // CancelLogin forgets a sign-in that the person refused.
@@ -263,6 +305,11 @@ func (c *Client) load() error {
 	c.stored = &signIns{}
 	if err == nil && json.Unmarshal(data, c.stored) != nil {
 		c.stored = &signIns{} // people can sign in again
+	}
+	var older account // before a household could have several, the file had only the tokens of one
+	if err == nil && len(c.stored.Accounts) == 0 && json.Unmarshal(data, &older) == nil && older.Refresh != "" {
+		older.ID, older.Name = unnamed, anyName
+		c.stored = &signIns{Active: unnamed, Accounts: []account{older}}
 	}
 	return nil
 }
