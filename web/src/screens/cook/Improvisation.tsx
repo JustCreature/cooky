@@ -120,7 +120,7 @@ function NoteForm({ id }: { id: number }) {
     run(async () => {
       if (text.trim() === "") return;
       await change("cooking", api.POST("/api/improvisations/{id}/notes", { params: { path: { id } }, body: { text } }));
-      setText("");
+      setText((now) => (now === text ? "" : now)); // they can already be typing the next one
     });
   return (
     <View style={styles.row}>
