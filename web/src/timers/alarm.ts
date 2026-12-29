@@ -4,7 +4,7 @@ import { api, unwrap } from "../api/client";
 import { showToast } from "../ui/toast";
 import { tell } from "../voice/assistant";
 import { soundContext } from "../voice/microphone";
-import { duration } from "./timers";
+import { dueWarnings, duration, type Warning } from "./timers";
 
 const beep = 0.12; // seconds, shorter than any word: the assistant must not take the alarm for somebody who talks (see Ears)
 const every = 0.45;
@@ -30,31 +30,30 @@ async function ring(beeps: number) {
   }
 }
 
-/** Calls back with what is new in a list, but not with what was in it before the page was opened. */
-function useNew<T extends { id: number }>(list: T[], onNew: (found: T[]) => void) {
-  const ids = list.map(({ id }) => id).join();
+/** Rings when another timer is over, but not for the ones that were over before the page was opened. */
+export function useAlarm(over: { id: number }[]) {
+  const ids = over.map(({ id }) => id).join();
   const known = useRef(ids);
-  const compare = useEffectEvent((before: string[]) => {
-    const found = list.filter(({ id }) => !before.includes(String(id)));
-    if (found.length > 0) onNew(found);
-  });
   useEffect(() => {
     const before = known.current.split(",");
     known.current = ids;
-    compare(before);
+    if (ids.split(",").some((id) => id !== "" && !before.includes(id))) void ring(6);
   }, [ids]);
 }
 
-/** Rings when another timer is over. */
-export const useAlarm = (over: { id: number }[]) => useNew(over, () => void ring(6));
-
 /** Says that a timer is almost over, when somebody wants to know that. Only the assistant says it aloud, in the language of the kitchen. */
-export const useWarning = (soon: { id: number; name: string; left: number }[]) =>
-  useNew(soon, (timers) => {
-    const text = (language: string) => timers.map(({ name, left }) => `${name}: ${duration(left, language)}`).join(". ");
+export function useWarning(warnings: Warning[], now: number) {
+  const waiting = useRef<Warning[]>([]);
+  const check = useEffectEvent(() => {
+    const { due, later } = dueWarnings(warnings, waiting.current, now);
+    waiting.current = later;
+    if (due.length === 0) return;
+    const text = (language: string) => due.map(({ name, seconds }) => `${name}: ${duration(seconds, language)}`).join(". ");
     void ring(2);
     showToast(text("en"));
     unwrap(api.GET("/api/settings"))
       .then(({ language }) => tell(text(language), language))
       .catch(() => undefined); // everybody can still see and hear that something is up
   });
+  useEffect(() => check());
+}

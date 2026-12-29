@@ -80,7 +80,9 @@ test("prepares, starts and pauses a countdown, and says when it is almost over",
   await dialog(page).getByRole("button", { name: "Pause Tea" }).click();
   await page.waitForTimeout(6000);
   await expect(tea).toContainText(/00:0[456]/); // it would be over by now
-  await expect(dialog(page).getByRole("button", { name: "Start Tea" })).toBeVisible();
+  await dialog(page).getByRole("button", { name: "Start Tea" }).click();
+  await expect(tea).toContainText("+00:0", { timeout: 10_000 });
+  expect(await beeps()).toBe(8); // the end has six, and nobody hears the warning twice
   expect(await page.evaluate(() => (window as unknown as { spoken: string[] }).spoken.filter(Boolean))).toEqual([]); // the assistant is off
 });
 
