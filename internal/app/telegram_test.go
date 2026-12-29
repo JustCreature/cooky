@@ -47,7 +47,9 @@ func (f *telegramFake) send(from int64, message map[string]any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.nextID++
-	message["from"] = map[string]any{"id": from, "first_name": "Alex"}
+	if message["from"] == nil {
+		message["from"] = map[string]any{"id": from, "first_name": "Alex"}
+	}
 	message["chat"] = map[string]any{"id": from, "type": "private"}
 	f.inbox = append(f.inbox, map[string]any{"update_id": f.nextID, "message": message})
 }

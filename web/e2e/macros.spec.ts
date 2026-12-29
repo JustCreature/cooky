@@ -93,6 +93,23 @@ test("compares both people, changes a goal and looks at another day", async ({ p
   await goals.getByRole("button", { name: "Save goals" }).click();
   await expect(summary).toContainText("230 of 1740 kcal");
   await expect(page.getByText("26 / 200 g")).toBeVisible();
+
+  // 0 g is a goal like any other, also after opening the sheet again.
+  await goals.getByLabel("Carbs g").fill("0");
+  await goals.getByRole("button", { name: "Save goals" }).click();
+  await expect(summary).toContainText("230 of 940 kcal");
+  await page.reload();
+  await page.getByRole("button", { name: "Names & goals" }).click();
+  await expect(goals.getByLabel("Carbs g")).toHaveValue("0");
+  await expect(goals.getByRole("button", { name: "Save goals" })).toBeDisabled();
+  await goals.getByLabel("Carbs g").fill("12.5");
+  await goals.getByRole("button", { name: "Save goals" }).click();
+  await expect(page.getByRole("alert")).toContainText("Carbs g: enter a whole number");
+  await goals.getByLabel("Carbs g").fill("0");
+  await goals.getByLabel("Fat g").fill("50");
+  await goals.getByRole("button", { name: "Save goals" }).click();
+  await expect(goals).toContainText("That is 850 kcal a day.");
+  await expect(goals.getByRole("button", { name: "Save goals" })).toBeDisabled();
 });
 
 test("asks for the names until it knows both", async ({ page }) => {

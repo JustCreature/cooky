@@ -15,12 +15,15 @@ import (
 // setName stores what the app calls the sender. Without a name, it is the one from Telegram.
 func (b *Bot) setName(ctx context.Context, m telegram.Message, name string) (string, error) {
 	person := b.person(m.From.ID)
-	name = cmp.Or(name, m.From.FirstName)
 	if person == "" {
 		return "", fmt.Errorf("%w: the food diary is for the first two people in ALLOWED_TELEGRAM_USER_IDS", domain.ErrInvalid)
 	}
-	if len([]rune(name)) > 40 {
-		return "", fmt.Errorf("%w: a name can have up to 40 letters", domain.ErrInvalid)
+	name, err := b.household.CheckName(ctx, person, cmp.Or(strings.TrimSpace(name), m.From.FirstName))
+	if err != nil {
+		return "", err
+	}
+	if name == "" { // storing it would forget the name from before
+		return "", fmt.Errorf("%w: send your name with it, for example /name Sam", domain.ErrInvalid)
 	}
 	if err := b.household.SetName(ctx, person, name); err != nil {
 		return "", err
@@ -43,8 +46,12 @@ func (b *Bot) nameQuestion(ctx context.Context, m telegram.Message, reply string
 	if !ask {
 		return ""
 	}
+	name, err := b.household.CheckName(ctx, person, m.From.FirstName)
+	if err != nil || name == "" { // the other person has it, for example
+		return "\n\nBy the way, what should the app call you?"
+	}
 	b.change(m.Chat.ID, func(s *shared) { s.naming = true })
-	return fmt.Sprintf("\n\nBy the way, should the app call you “%s”, as in Telegram? Say yes, or tell me another name.", m.From.FirstName)
+	return fmt.Sprintf("\n\nBy the way, should the app call you “%s”, as in Telegram? Say yes, or tell me another name.", name)
 }
 
 var yes = []string{"yes", "yeah", "yep", "ok", "okay", "sure", "ja", "klar", "да", "ага", "так", "sí", "si", "oui", "sì", "tak", "evet"}

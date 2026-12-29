@@ -220,16 +220,33 @@ func TestTheBotAsksForNamesOnce(t *testing.T) {
 	asked(1, "for one person")
 
 	k.remote.telegram.receive(partnerB, "/start")
-	eventually(t, "the question after the help", func() bool { return strings.Count(k.remote.telegram.messages(), question) == 2 })
+	k.waitForMessage(t, "By the way, what should the app call you?") // Alex is taken
 	k.remote.telegram.receive(partnerB, "/name")
 	k.waitForMessage(t, "to 102: Sorry, that did not work: invalid: the other person is already called Alex")
 	k.remote.telegram.receive(partnerA, "/name Sam")
 	k.waitForMessage(t, "to 101: Nice to meet you, Sam.")
 	k.remote.telegram.receive(partnerB, "hi")
 	k.waitForMessage(t, "to 102: Hi there!")
-	asked(2, "for two people")
+	asked(1, "for two people")
 	if got := k.seen(); !strings.Contains(got, `The people are "person1" (called Sam) "person2" (name not known). You talk with "person2", whose first name is Alex.`) {
 		t.Error("the assistant does not know the names")
+	}
+}
+
+func TestANameFromTelegramCanBeMissing(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	send := func(text string) {
+		k.remote.telegram.send(partnerA, map[string]any{"text": text, "from": map[string]any{"id": partnerA, "first_name": " "}})
+	}
+	send("/start")
+	k.waitForMessage(t, "By the way, what should the app call you?")
+	send("/name  Mary   Ann ")
+	k.waitForMessage(t, "to 101: Nice to meet you, Mary Ann.")
+	send("/name")
+	k.waitForMessage(t, "to 101: Sorry, that did not work: invalid: send your name with it, for example /name Sam")
+	if name := call[[]domain.Profile](t, k, http.MethodGet, "/api/household", nil)[0].DisplayName; name != "Mary Ann" {
+		t.Errorf("name = %q, want the one from before", name)
 	}
 }
 
