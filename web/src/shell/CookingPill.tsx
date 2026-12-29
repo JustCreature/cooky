@@ -7,6 +7,7 @@ import { useAlarm, useWarning } from "../timers/alarm";
 import { warningOf } from "../timers/timers";
 import { useBubbleSpace } from "../timers/TimersContext";
 import { Icon } from "../ui/Icon";
+import { OnTop } from "../ui/OnTop";
 import { open, useRoute } from "./tabs";
 
 /** Shortcut to the dish on the stove, visible on every tab while cooking. */
@@ -46,9 +47,11 @@ function Pill({ session }: { session: Session }) {
   return (
     <View>
       {alert && (
-        <Pressable role="alert" onPress={show} style={[styles.bubble, { bottom: 64 + space }]}>
-          <Text numberOfLines={1} style={styles.alert}>{alert}</Text>
-        </Pressable>
+        <OnTop style={[styles.above, { bottom: 96 + space }]}>
+          <Pressable role="alert" onPress={show} style={styles.bubble}>
+            <Text numberOfLines={1} style={styles.alert}>{alert}</Text>
+          </Pressable>
+        </OnTop>
       )}
       <Pressable role="button" aria-label={`Open active cooking: ${session.recipe_title}`} onPress={show} style={[styles.pill, overtime && styles.overtime]}>
         <Icon name="cook" color={color.onAccent} />
@@ -73,9 +76,8 @@ const styles = StyleSheet.create({
   overtime: { backgroundColor: color.red },
   title: { flexShrink: 1, color: color.onAccent, fontSize: 15, fontWeight: "700" },
   time: { color: color.onAccent, fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  above: { right: 16 },
   bubble: {
-    position: "absolute",
-    right: 0,
     maxWidth: 360,
     paddingVertical: 12,
     paddingHorizontal: 16,

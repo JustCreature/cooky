@@ -804,6 +804,9 @@ components:
     Improvisation:
       additionalProperties: false
       properties:
+        can_redo:
+          description: What was taken back last can be brought again
+          type: boolean
         can_undo:
           description: The last change of its ingredients can be taken back
           type: boolean
@@ -873,6 +876,7 @@ components:
         - questions
         - eaten
         - can_undo
+        - can_redo
         - id
         - title
         - is_named
@@ -1939,6 +1943,9 @@ components:
     Recipe:
       additionalProperties: false
       properties:
+        can_redo:
+          description: What was taken back last can be brought again, because nobody has changed it since
+          type: boolean
         can_undo:
           description: Somebody has changed it, and that can be taken back
           type: boolean
@@ -1997,6 +2004,7 @@ components:
         - ingredients
         - nutrition
         - can_undo
+        - can_redo
         - id
         - title
         - is_planned
@@ -5698,6 +5706,50 @@ paths:
       summary: Prompt to paste into the Gemini app
       tags:
         - Assistant
+  /api/recipes/{id}/redo:
+    post:
+      operationId: redo-recipe-change
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recipe"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Bring back what undo took away last from a recipe, or from the ingredients of an improvisation. Not possible after another change
+      tags:
+        - Recipes
   /api/recipes/{id}/undo:
     post:
       operationId: undo-recipe-change

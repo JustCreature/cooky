@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { addRecipe, countBeeps, emptyKitchen } from "./kitchen";
+import { addRecipe, choose, countBeeps, emptyKitchen, filterRecipes } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 
@@ -29,7 +29,7 @@ test("cooks a recipe with timers, from the library to the finished dish", async 
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("button", { name: "Finish without logging" }).click();
   await expect(page.getByRole("button", { name: /Open active cooking/ })).toBeHidden();
-  await page.getByRole("radio", { name: "Cooked" }).click();
+  await filterRecipes(page, "Cooked");
   await expect(page.getByRole("link", { name: "Miso Ramen" })).toBeVisible();
 });
 
@@ -79,13 +79,14 @@ test("switches to the full recipe and keeps favorites", async ({ page, request }
   const id = await addRecipe(request, "Lemon Pasta");
   await addRecipe(request, "Tofu Bowl");
   await page.goto(`/#cook/${id}`);
-  await page.getByRole("button", { name: "Full recipe" }).click();
+  await choose(page, "Full recipe");
   await expect(page.getByRole("heading", { name: "Method" })).toBeVisible();
   await expect(page.getByText("200 g")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add to favorites" }).click();
-  await page.getByRole("button", { name: "All recipes" }).click();
-  await page.getByRole("radio", { name: "Favorites" }).click();
+  await choose(page, "Add to favorites");
+  await page.getByRole("tab", { name: "Cook" }).click();
+  await filterRecipes(page, "Favorites");
+  await expect(page.getByRole("heading", { name: "Favorites" })).toBeVisible();
   await expect(page.getByRole("link")).toHaveText([/Lemon Pasta/]);
 });
 
@@ -116,7 +117,7 @@ test("plans recipes, filters what they need, and takes them off again", async ({
   await expect(page.getByRole("group", { name: "Eggs", exact: true })).toHaveCount(1); // one product in the fridge
 
   await page.getByRole("tab", { name: "Cook" }).click();
-  await page.getByRole("radio", { name: "Planned" }).click();
+  await filterRecipes(page, "Planned");
   await expect(page.getByRole("link")).toHaveCount(2);
   await page.getByRole("link", { name: "Carbonara" }).click();
   await page.getByRole("button", { name: "Take off the plan" }).click();
@@ -160,7 +161,7 @@ test("logs the finished meal for both people and updates the fridge", async ({ p
   await request.post("/api/fridge/products", { data: noodles });
   const id = await addRecipe(request, "Miso Ramen");
   await page.goto("/#cook");
-  await page.getByRole("radio", { name: "From fridge" }).click();
+  await filterRecipes(page, "From fridge");
   await page.getByRole("link", { name: "Miso Ramen" }).click();
   await expect(page.getByText("350 kcal · 11 g protein per serving")).toBeVisible();
   await request.post("/api/cooking/start", { data: { recipe_id: id } });

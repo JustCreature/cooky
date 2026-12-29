@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { emptyKitchen } from "./kitchen";
+import { choose, emptyKitchen } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 
@@ -11,7 +11,7 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
   await page.getByRole("button", { name: "Create recipe" }).click();
   await expect(page.getByRole("heading", { name: "Tofu Ramen" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await choose(page, "Copy prompt");
   await expect(page.getByRole("alert")).toContainText("Copied");
   const copied = () => page.evaluate(() => navigator.clipboard.readText());
   expect(await copied()).toContain("Recipe: Tofu Ramen (2 servings)");
@@ -21,7 +21,7 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
   const broth = page.getByRole("group", { name: "Step 1" });
   await broth.getByRole("button", { name: "Start timer" }).click();
   await expect(broth.getByRole("timer")).toHaveText(/^04:5[0-7]$/);
-  await page.getByRole("button", { name: "Copy prompt" }).click();
+  await choose(page, "Copy prompt");
   await expect.poll(copied).toMatch(/timer running, 29[0-7] seconds left/);
 
   await page.getByRole("button", { name: "Ask Gemini" }).click();
@@ -34,8 +34,8 @@ test("creates a recipe from a wish, answers questions and copies the prompt", as
   await expect(page.getByRole("log")).toBeHidden();
 
   page.on("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Stop cooking" }).click();
-  await page.getByRole("button", { name: "Delete recipe" }).click();
+  await choose(page, "Stop cooking");
+  await choose(page, "Delete recipe");
   await expect(page.getByText("No recipes yet")).toBeVisible();
 });
 
@@ -78,7 +78,7 @@ test("shows errors on top of the chat", async ({ page, request }) => {
   const { id } = (await created.json()) as { id: number };
   await page.route("**/api/recipes/*/ask", (route) => route.fulfill({ status: 503, json: { detail: "Gemini is overloaded" } }));
   await page.goto(`/#cook/${id}`);
-  await page.getByRole("button", { name: "Ask Gemini" }).click();
+  await choose(page, "Ask Gemini");
   await page.getByRole("button", { name: "What can I use instead?" }).click();
   const alert = page.getByRole("alert");
   await expect(alert).toHaveText("Gemini is overloaded");

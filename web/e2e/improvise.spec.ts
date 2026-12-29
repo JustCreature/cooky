@@ -1,6 +1,6 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 
-import { addRecipe, emptyKitchen } from "./kitchen";
+import { addRecipe, choose, emptyKitchen } from "./kitchen";
 
 const product = { category: "protein", stock_status: "have", default_unit: "g", quantity: 500, protein_100g: 10, fat_100g: 5, carbs_100g: 2 };
 
@@ -63,12 +63,14 @@ test("pauses a dish, goes on with it, and writes its recipe in the end", async (
   await expect(page.getByRole("heading", { name: "Tofu of the house" })).toBeVisible();
   await expect(page.getByText("Fry 200 g of tofu.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start cooking" })).toBeVisible();
-  await press(page, "All recipes");
+  await page.getByRole("tab", { name: "Cook" }).click();
   const tile = page.getByRole("list", { name: "Improvisations" }).getByRole("link", { name: "Tofu of the house" });
   await expect(tile).toContainText("Paused");
   await expect(tile).toContainText("has a recipe");
   await tile.click();
-  await expect(page.getByRole("button", { name: "Write it again" })).toBeEnabled();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Write it again" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   await press(page, "Continue");
   await expect(page.getByText("IMPROVISATION · COOKING NOW")).toBeVisible();
   await page.goto("/#macros");
@@ -110,7 +112,7 @@ test("cooks two dishes at the same time, splits one and puts them together", asy
   await say(page, "60 g of cream");
   await expect(nameOf(page)).toHaveValue("Dinner");
 
-  await press(page, "Split or merge");
+  await choose(page, "Split or merge");
   await page.getByRole("checkbox", { name: "Cream", exact: true }).click();
   await page.getByRole("checkbox", { name: "60 g of cream" }).click();
   await page.getByRole("textbox", { name: "Name of the new dish" }).fill("Sauce");
@@ -125,7 +127,7 @@ test("cooks two dishes at the same time, splits one and puts them together", asy
   await expect(list).toHaveText([/Sauce.*Cooking now/, /Dinner.*Paused/]);
   await page.getByRole("list", { name: "Improvisations" }).getByRole("link", { name: "Dinner" }).click();
   page.on("dialog", (dialog) => dialog.accept());
-  await press(page, "Split or merge");
+  await choose(page, "Split or merge");
   await press(page, "Merge with Sauce");
   await expect(page.getByText("324 kcal", { exact: true })).toBeVisible();
   await expect(list).toHaveText([/Dinner.*Cooking now/]);
@@ -134,7 +136,7 @@ test("cooks two dishes at the same time, splits one and puts them together", asy
   await press(page, "Start cooking");
   await expect(list).toHaveText([/Dinner.*Paused/]);
   await page.getByRole("link", { name: "Dinner" }).click();
-  await press(page, "Delete improvisation");
+  await choose(page, "Delete improvisation");
   await expect(page.getByRole("link", { name: "Ramen" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Dinner" })).toBeHidden();
 });

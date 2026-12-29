@@ -127,16 +127,19 @@ func registerRecipes(api huma.API, svc *service.Recipes) {
 		return &recipeOutput{Body: recipe}, err
 	})
 
-	register(api, huma.Operation{
-		OperationID: "undo-recipe-change", Method: http.MethodPost, Path: "/api/recipes/{id}/undo", Tags: tags,
-		Summary: "Take the last change of a recipe, or of the ingredients of an improvisation, back", Errors: []int{http.StatusNotFound, http.StatusConflict},
-	}, func(ctx context.Context, in *idInput) (*recipeOutput, error) {
-		if err := svc.Undo(ctx, in.ID); err != nil {
-			return nil, err
-		}
-		recipe, err := svc.Get(ctx, in.ID)
-		return &recipeOutput{Body: recipe}, err
-	})
+	travel := func(id, path, summary string, step func(context.Context, int64) error) {
+		register(api, huma.Operation{
+			OperationID: id, Method: http.MethodPost, Path: path, Tags: tags, Summary: summary, Errors: []int{http.StatusNotFound, http.StatusConflict},
+		}, func(ctx context.Context, in *idInput) (*recipeOutput, error) {
+			if err := step(ctx, in.ID); err != nil {
+				return nil, err
+			}
+			recipe, err := svc.Get(ctx, in.ID)
+			return &recipeOutput{Body: recipe}, err
+		})
+	}
+	travel("undo-recipe-change", "/api/recipes/{id}/undo", "Take the last change of a recipe, or of the ingredients of an improvisation, back", svc.Undo)
+	travel("redo-recipe-change", "/api/recipes/{id}/redo", "Bring back what undo took away last from a recipe, or from the ingredients of an improvisation. Not possible after another change", svc.Redo)
 
 	register(api, huma.Operation{
 		OperationID: "lock-recipe", Method: http.MethodPut, Path: "/api/recipes/{id}/lock", Tags: tags,

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View, type ViewStyle } from "react-native";
+import type { ReactNode, Ref } from "react";
+import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View, type ViewInstance, type ViewStyle } from "react-native";
 
 import { color, radius } from "../theme";
 import { Icon, type IconName } from "./Icon";
@@ -26,19 +26,27 @@ interface ButtonProps {
   /** Read by screen readers instead of the label. */
   name?: string;
   disabled?: boolean;
+  /** Something is switched on behind it. */
+  active?: boolean;
+  /** Only for a button that opens something below it. */
+  expanded?: boolean;
+  ref?: Ref<ViewInstance>;
 }
 
-export function Button({ label, onPress, icon, kind = "plain", name, disabled = false }: ButtonProps) {
-  const tint = kind === "primary" ? color.onAccent : kind === "danger" ? color.red : color.text;
+export function Button({ label, onPress, icon, kind = "plain", name, disabled = false, active = false, expanded, ref }: ButtonProps) {
+  const tint = kind === "primary" ? color.onAccent : kind === "danger" ? color.red : active ? color.accent : color.text;
   return (
     <Pressable
+      ref={ref}
       role="button"
       aria-label={name ?? label}
+      aria-expanded={expanded}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         kind === "primary" && styles.primary,
+        active && styles.active,
         (disabled || pressed) && styles.dimmed,
       ]}
     >
@@ -101,6 +109,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
   },
   primary: { backgroundColor: color.accent, borderColor: color.accent },
+  active: { backgroundColor: color.accentSoft, borderColor: color.accent },
   dimmed: { opacity: 0.5 },
   buttonText: { fontSize: 15, fontWeight: "600" },
   field: {

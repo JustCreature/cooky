@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { addRecipe, emptyKitchen } from "./kitchen";
+import { addRecipe, choose, emptyKitchen } from "./kitchen";
 
 test.afterEach(({ request }) => emptyKitchen(request));
 
@@ -10,7 +10,7 @@ test("changes a recipe while it is being cooked, and takes it back", async ({ pa
   await page.goto(`/#cook/${id}`);
   await page.getByRole("group", { name: "Step 2" }).getByRole("button", { name: "Start timer" }).click();
 
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await choose(page, "Edit recipe");
   await page.getByRole("textbox", { name: "Title", exact: true }).fill("Our Ramen");
   await page.getByRole("textbox", { name: "Amount of Ramen noodles" }).fill("a lot");
   await page.getByRole("button", { name: "Save recipe" }).first().click();
@@ -41,19 +41,26 @@ test("changes a recipe while it is being cooked, and takes it back", async ({ pa
   await page.getByRole("button", { name: "Undo the last change" }).click();
   await expect(page.getByRole("heading", { name: "Miso Ramen" })).toBeVisible();
   await expect(page.getByText("Eggs")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Undo the last change" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Undo the last change" })).toBeDisabled();
+  await page.getByRole("button", { name: "Redo the change" }).click();
+  await expect(page.getByRole("heading", { name: "Our Ramen" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Step 3" }).getByRole("timer")).toHaveText(/^02:\d\d$/);
+  await expect(page.getByRole("button", { name: "Redo the change" })).toBeDisabled();
 });
 
 test("a locked recipe cannot be changed, but the dish can become a new one", async ({ page, request }) => {
   const id = await addRecipe(request, "Miso Ramen");
   await page.goto(`/#cook/${id}`);
-  await page.getByRole("button", { name: "Lock recipe" }).click();
-  const unlock = page.getByRole("button", { name: "Unlock recipe" });
-  await expect(unlock).toHaveText("Locked");
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Delete recipe" })).toBeHidden();
+  await choose(page, "Lock recipe");
+  const locked = page.getByRole("img", { name: "Locked" });
+  await expect(locked).toBeVisible();
   await page.reload();
-  await expect(unlock).toBeVisible();
+  await expect(locked).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Unlock recipe" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Edit recipe" })).toBeHidden();
+  await expect(page.getByRole("menuitem", { name: "Delete recipe" })).toBeHidden();
+  await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Start cooking" }).click();
   await page.getByRole("button", { name: "Finish" }).click();
@@ -63,6 +70,8 @@ test("a locked recipe cannot be changed, but the dish can become a new one", asy
   await expect(page.getByRole("link", { name: "Miso Ramen for guests" })).toBeVisible();
 
   await page.getByRole("link", { name: "Miso Ramen", exact: true }).click();
-  await unlock.click();
-  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeVisible();
+  await choose(page, "Unlock recipe");
+  await expect(locked).toBeHidden();
+  await choose(page, "Edit recipe");
+  await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Miso Ramen");
 });

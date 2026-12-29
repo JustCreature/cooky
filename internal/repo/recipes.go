@@ -59,9 +59,11 @@ func getRecipe(ctx context.Context, q querier, id int64) (domain.Recipe, error) 
 		steps  string
 	)
 	err := q.QueryRowContext(ctx, "SELECT "+summaryColumns+
-		`, coalesce(source_url, ''), coalesce(source_type, ''), steps_json, EXISTS (SELECT 1 FROM recipe_versions v WHERE v.recipe_id = recipes.id)
+		`, coalesce(source_url, ''), coalesce(source_type, ''), steps_json,
+			EXISTS (SELECT 1 FROM recipe_versions v WHERE v.recipe_id = recipes.id AND NOT v.is_undone),
+			EXISTS (SELECT 1 FROM recipe_versions v WHERE v.recipe_id = recipes.id AND v.is_undone)
 		FROM recipes WHERE id = ?`, id).
-		Scan(append(summaryFields(&recipe.RecipeSummary), &recipe.SourceURL, &recipe.SourceType, &steps, &recipe.CanUndo)...)
+		Scan(append(summaryFields(&recipe.RecipeSummary), &recipe.SourceURL, &recipe.SourceType, &steps, &recipe.CanUndo, &recipe.CanRedo)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return recipe, domain.ErrNotFound
 	}

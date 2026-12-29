@@ -47,43 +47,67 @@ func (r *Recipes) Edit(ctx context.Context, id int64, now time.Time, change func
 		if before.IsDraft && reflect.DeepEqual(before.Ingredients, after.Ingredients) {
 			return after, nil // people take back what went into the dish, and not its name
 		}
-		raw, err := json.Marshal(content{before.Title, before.Servings, before.EstTotalSec, before.Steps, before.Ingredients})
-		if err != nil {
-			return after, fmt.Errorf("encode version: %w", err)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM recipe_versions WHERE recipe_id = ? AND is_undone = 1", id); err != nil {
+			return after, fmt.Errorf("forget what was undone: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO recipe_versions (recipe_id, content_json, created_at) VALUES (?, ?, ?)", id, string(raw), now.UTC()); err != nil {
-			return after, fmt.Errorf("store version: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM recipe_versions WHERE recipe_id = ? AND id NOT IN
-			(SELECT id FROM recipe_versions WHERE recipe_id = ? ORDER BY id DESC LIMIT ?)`, id, id, mostVersions); err != nil {
-			return after, fmt.Errorf("forget old versions: %w", err)
-		}
-		return after, nil
+		return after, keepVersion(ctx, tx, before, now, false)
 	})
 }
 
 // Undo takes the last change back.
-func (r *Recipes) Undo(ctx context.Context, id int64, work effects) error {
-	return r.edit(ctx, id, work, func(tx *sql.Tx, now domain.Recipe) (domain.Recipe, error) {
+func (r *Recipes) Undo(ctx context.Context, id int64, now time.Time, work effects) error {
+	return r.step(ctx, id, now, work, true)
+}
+
+// Redo brings back what Undo took away last, unless somebody has changed the recipe since then.
+func (r *Recipes) Redo(ctx context.Context, id int64, now time.Time, work effects) error {
+	return r.step(ctx, id, now, work, false)
+}
+
+// step goes to the newest version in one direction, and keeps the recipe as it is for the way back.
+func (r *Recipes) step(ctx context.Context, id int64, now time.Time, work effects, back bool) error {
+	return r.edit(ctx, id, work, func(tx *sql.Tx, recipe domain.Recipe) (domain.Recipe, error) {
 		var raw string
-		err := tx.QueryRowContext(ctx, `DELETE FROM recipe_versions WHERE id = (SELECT max(id) FROM recipe_versions WHERE recipe_id = ?)
-			RETURNING content_json`, id).Scan(&raw)
+		err := tx.QueryRowContext(ctx, `DELETE FROM recipe_versions WHERE id = (SELECT max(id) FROM recipe_versions WHERE recipe_id = ? AND is_undone = ?)
+			RETURNING content_json`, id, !back).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
-			return now, fmt.Errorf("%w: nobody has changed %s", domain.ErrConflict, now.Title)
+			if back {
+				return recipe, fmt.Errorf("%w: nobody has changed %s", domain.ErrConflict, recipe.Title)
+			}
+			return recipe, fmt.Errorf("%w: nothing was undone in %s since its last change", domain.ErrConflict, recipe.Title)
 		}
 		if err != nil {
-			return now, fmt.Errorf("read version: %w", err)
+			return recipe, fmt.Errorf("read version: %w", err)
 		}
 		var c content
 		if err := json.Unmarshal([]byte(raw), &c); err != nil {
-			return now, fmt.Errorf("read version: %w", err)
+			return recipe, fmt.Errorf("read version: %w", err)
 		}
-		if now.IsDraft {
-			c.Title = now.Title // the app changes that by itself, and nobody wants to take that back
+		if err := keepVersion(ctx, tx, recipe, now, back); err != nil {
+			return recipe, err
 		}
-		now.Title, now.Servings, now.EstTotalSec, now.Steps, now.Ingredients = c.Title, c.Servings, c.EstTotalSec, c.Steps, c.Ingredients
-		return now, nil
+		if recipe.IsDraft {
+			c.Title = recipe.Title // the app changes that by itself, and nobody wants to take that back
+		}
+		recipe.Title, recipe.Servings, recipe.EstTotalSec, recipe.Steps, recipe.Ingredients = c.Title, c.Servings, c.EstTotalSec, c.Steps, c.Ingredients
+		return recipe, nil
 	})
+}
+
+// keepVersion remembers what a recipe is now, for "undo", or for "redo" when it is being undone.
+func keepVersion(ctx context.Context, tx *sql.Tx, r domain.Recipe, now time.Time, undone bool) error {
+	raw, err := json.Marshal(content{r.Title, r.Servings, r.EstTotalSec, r.Steps, r.Ingredients})
+	if err != nil {
+		return fmt.Errorf("encode version: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO recipe_versions (recipe_id, content_json, created_at, is_undone) VALUES (?, ?, ?, ?)", r.ID, string(raw), now.UTC(), undone); err != nil {
+		return fmt.Errorf("store version: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recipe_versions WHERE recipe_id = ?1 AND is_undone = ?2 AND id NOT IN
+		(SELECT id FROM recipe_versions WHERE recipe_id = ?1 AND is_undone = ?2 ORDER BY id DESC LIMIT ?3)`, r.ID, undone, mostVersions); err != nil {
+		return fmt.Errorf("forget old versions: %w", err)
+	}
+	return nil
 }
 
 func (r *Recipes) edit(ctx context.Context, id int64, work effects, change func(*sql.Tx, domain.Recipe) (domain.Recipe, error)) error {

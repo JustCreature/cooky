@@ -31,6 +31,16 @@ const paths = {
   unlock: "M6 11h12v9.5H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.7-1.4",
   edit: "M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5",
   undo: "M8 5 4 9l4 4M4 9h10.5a5 5 0 0 1 0 10H10",
+  redo: "M16 5l4 4-4 4M20 9H9.5a5 5 0 0 0 0 10H14",
+  more: "M5 11.2v1.6M12 11.2v1.6M19 11.2v1.6M4.2 12h1.6M11.2 12h1.6M18.2 12h1.6",
+  filter: "M4 5h16l-6.2 7.5v6L10.2 20v-7.5z",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
+  left: "M15 6l-6 6 6 6",
+  star: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z",
+  split: "M12 21v-7M12 14 6 8V4M12 14l6-6V4M4 6l2-2 2 2M16 6l2-2 2 2",
+  remove: "M5 7h14M9.5 7V4h5v3M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5",
+  stop: "M6 6h12v12H6z",
 } as const;
 
 export type IconName = keyof typeof paths;

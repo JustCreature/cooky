@@ -127,12 +127,15 @@ A new recipe is only stored. Press **Plan** on the recipe, or tell the bot "plan
 **Take off the plan** removes it again, and so do cooking or deleting the recipe. The recipe itself stays.
 The shopping list says what each item is for, joins the same item for several recipes, and shows only what you need for the recipes you pick.
 
-**Changing a recipe:** press *Edit*, or tell the assistant or the bot: "50 g more cream", "we fry the chicken instead", "add a step to rest the dough". That works
-while you cook, too: the dish on the stove, its timers and the shopping list follow. *Undo*, or "undo that", takes the last change back, up to 20 times.
+**The page of a recipe** has its most important buttons in one row, and the others behind the three dots. The list, the ingredients and the steps scroll on their own.
+Two arrows give you more room: one hides the list, the other everything above the buttons. This device remembers that. On a phone, the whole page scrolls instead.
+
+**Changing a recipe:** choose *Edit* behind the three dots, or tell the assistant or the bot: "50 g more cream", "we fry the chicken instead", "add a step to rest the dough". That works
+while you cook, too: the dish on the stove, its timers and the shopping list follow. The arrow back, or "undo that", takes the last change back, up to 20 times, and the other arrow brings it again.
 What you have eaten stays in the diary as it was.
 
-**Locking a recipe:** the lock next to its name keeps a recipe that you are sure about as it is. Nobody can change or delete it then, neither you nor the assistant, and
-only a tap on the lock opens it again. When you cook a locked recipe in another way, only this dish changes, and *Finish* can keep it as a new recipe.
+**Locking a recipe:** *Lock recipe*, behind the three dots, keeps a recipe that you are sure about as it is. Nobody can change or delete it then, neither you nor the assistant, and
+only *Unlock recipe* in the same place opens it again. When you cook a locked recipe in another way, only this dish changes, and *Finish* can keep it as a new recipe.
 
 **A dish in the diary** unfolds with a tap and shows what was in it. Tap a part to correct it: only for you, because you left the sauce, or for the whole
 dish, because it was never in there. The second one is right for both of you and puts the food back into the fridge. *Portion* changes how much of the dish

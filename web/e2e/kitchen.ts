@@ -44,6 +44,17 @@ export async function addRecipe(request: APIRequestContext, title: string, needs
   return ((await response.json()) as { id: number }).id;
 }
 
+/** Chooses something behind the three dots of an open recipe. */
+export async function choose(page: Page, name: string) {
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+export async function filterRecipes(page: Page, name: string) {
+  await page.getByRole("button", { name: "Filter recipes" }).click();
+  await page.getByRole("radio", { name }).click();
+}
+
 /** Counts the beeps of the page. */
 export async function countBeeps(page: Page) {
   await page.addInitScript(() => {

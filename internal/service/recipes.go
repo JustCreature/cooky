@@ -245,7 +245,12 @@ func (s *Recipes) Replace(ctx context.Context, id int64, d domain.RecipeDraft) e
 
 // Undo takes the last change of a recipe back, with everything that followed from it.
 func (s *Recipes) Undo(ctx context.Context, id int64) error {
-	return s.edited(ctx, func(products []domain.Product) error { return s.repo.Undo(ctx, id, effects(products)) })
+	return s.edited(ctx, func(products []domain.Product) error { return s.repo.Undo(ctx, id, s.now(), effects(products)) })
+}
+
+// Redo brings back what Undo took away last.
+func (s *Recipes) Redo(ctx context.Context, id int64) error {
+	return s.edited(ctx, func(products []domain.Product) error { return s.repo.Redo(ctx, id, s.now(), effects(products)) })
 }
 
 func (s *Recipes) edited(ctx context.Context, edit func([]domain.Product) error) error {

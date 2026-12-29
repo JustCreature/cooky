@@ -56,6 +56,7 @@ type Improvisation struct {
 	Questions   []string      `json:"questions" nullable:"false" doc:"What nobody has said yet, and the recipe or the diary needs"`
 	Eaten       []Share       `json:"eaten" nullable:"false" doc:"Who has eaten how much of it, in the diary"`
 	CanUndo     bool          `json:"can_undo" doc:"The last change of its ingredients can be taken back"`
+	CanRedo     bool          `json:"can_redo" doc:"What was taken back last can be brought again"`
 }
 
 // Spent is how long people have cooked it until now.

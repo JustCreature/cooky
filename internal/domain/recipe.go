@@ -30,6 +30,7 @@ type Recipe struct {
 	Ingredients []Ingredient `json:"ingredients" nullable:"false"`
 	Nutrition   Nutrition    `json:"nutrition" doc:"Of the whole dish, calculated from the fridge products"`
 	CanUndo     bool         `json:"can_undo" doc:"Somebody has changed it, and that can be taken back"`
+	CanRedo     bool         `json:"can_redo" doc:"What was taken back last can be brought again, because nobody has changed it since"`
 }
 
 // Step is one cooking step.

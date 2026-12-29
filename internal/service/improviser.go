@@ -86,7 +86,7 @@ func (s *Improviser) Get(ctx context.Context, id int64) (domain.Improvisation, e
 		return i, err
 	}
 	draft, err := s.recipes.Get(ctx, id)
-	i.Ingredients, i.Nutrition, i.CanUndo, i.Unknown = draft.Ingredients, draft.Nutrition, draft.CanUndo, []string{}
+	i.Ingredients, i.Nutrition, i.CanUndo, i.CanRedo, i.Unknown = draft.Ingredients, draft.Nutrition, draft.CanUndo, draft.CanRedo, []string{}
 	var amounts []string
 	for _, item := range draft.Ingredients {
 		if item.Amount == 0 {

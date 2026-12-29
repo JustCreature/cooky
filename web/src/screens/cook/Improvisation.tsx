@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
@@ -9,11 +9,14 @@ import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
 import { readAmount } from "../../ui/numbers";
 import { clockTime } from "../../ui/time";
+import { Scroller } from "../../ui/Scroller";
 import { showError, showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
-import { Elapsed } from "./Elapsed";
+import { type Action, ActionBar, undoAndRedo, useFolded } from "./ActionBar";
 import { EatenSheet } from "./EatenSheet";
+import { Elapsed } from "./Elapsed";
 import { everywhere, type Improvised, kcalOf } from "./improvised";
+import { useLayout } from "./layout";
 import { SplitSheet } from "./SplitSheet";
 
 type CookingNote = Schemas["CookingNote"];
@@ -21,7 +24,7 @@ type CookingNote = Schemas["CookingNote"];
 /** A dish without a recipe. It is never over: people pause it, go on, correct it, and have its recipe written when they like. */
 export function Improvisation({ id }: { id: number }) {
   const { data: dish, error } = useData(everywhere, () => unwrap(api.GET("/api/improvisations/{id}", { params: { path: { id } } })), id);
-  const roomy = useWindowDimensions().width >= 1000;
+  const { panes } = useLayout();
   if (!dish) {
     return (
       <Card>
@@ -31,13 +34,13 @@ export function Improvisation({ id }: { id: number }) {
     );
   }
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, panes && styles.fill]}>
       <Header dish={dish} />
-      <View style={[styles.columns, roomy && styles.wide]}>
-        <View style={roomy ? styles.fill : undefined}>
+      <View style={[styles.columns, panes && styles.wide]}>
+        <View style={panes ? styles.fill : undefined}>
           <Log dish={dish} />
         </View>
-        <View style={roomy ? styles.side : undefined}>
+        <View style={panes ? styles.side : undefined}>
           <InTheDish dish={dish} />
         </View>
       </View>
@@ -48,6 +51,7 @@ export function Improvisation({ id }: { id: number }) {
 function Header({ dish }: { dish: Improvised }) {
   const { id, title, cooking_since, writing, recipe_id, notes, eaten } = dish;
   const [sheet, setSheet] = useState<"eaten" | "split">();
+  const [folded] = useFolded();
   const [busy, run] = useBusy();
   const params = { path: { id } };
   const cooking = cooking_since !== undefined;
@@ -55,45 +59,43 @@ function Header({ dish }: { dish: Improvised }) {
     await change("cooking", api.POST("/api/improvisations/{id}/write", { params, body: {} }));
     showToast("The recipe will be here in a minute.");
   };
-  const undo = async () => {
-    await change(everywhere, api.POST("/api/recipes/{id}/undo", { params }));
-    showToast("The last change is undone.");
-  };
   const remove = async () => {
     if (!window.confirm(`Delete ${title} with all of its notes? Its recipe and the food diary stay.`)) return;
     await change(everywhere, api.DELETE("/api/improvisations/{id}", { params }));
     open("cook");
   };
+  const goOn = () => run(() => change(everywhere, api.POST("/api/improvisations/{id}/continue", { params })));
+  const written: Action = {
+    label: writing === "queued" ? "Writing…" : recipe_id === undefined ? "Write the recipe" : "Write it again",
+    icon: "sparkles",
+    kind: !cooking && recipe_id === undefined ? "primary" : undefined,
+    disabled: busy || writing === "queued" || !notes.some(({ kind }) => kind === "said"),
+    from: recipe_id === undefined || writing === "queued" ? 640 : undefined,
+    onPress: () => run(write),
+  };
+  const actions: Action[] = [
+    cooking
+      ? { label: "Finish", kind: "primary", from: 0, onPress: () => setSheet("eaten") }
+      : { label: "Continue", icon: "play", kind: "primary", from: 0, disabled: busy, onPress: goOn },
+    written,
+    ...undoAndRedo(dish, busy, run),
+    { label: "Split or merge", icon: "split", onPress: () => setSheet("split") },
+  ];
+  if (recipe_id !== undefined) actions.splice(1, 0, { label: "Open the recipe", icon: "cook", from: writing === "queued" ? undefined : 640, onPress: () => open("cook", recipe_id) });
+  if (!cooking) actions.push({ label: eaten.length > 0 ? "Change who ate it" : "Log the meal", icon: "macros", onPress: () => setSheet("eaten") });
+  actions.push({ label: "Delete", name: "Delete improvisation", icon: "remove", kind: "danger", disabled: busy, onPress: () => run(remove) });
   return (
-    <Card>
-      <View style={styles.row}>
-        <View style={styles.fill}>
-          <Text style={cooking ? styles.badge : styles.paused}>{cooking ? "IMPROVISATION · COOKING NOW" : "IMPROVISATION · PAUSED"}</Text>
-          <Name key={title} dish={dish} />
-        </View>
-        <Elapsed seconds={(now) => spent(dish, now)} />
-      </View>
-      <NoteForm id={id} />
-      <View style={styles.actions}>
-        {cooking ? (
-          <Button label="Finish" kind="primary" onPress={() => setSheet("eaten")} />
-        ) : (
-          <Button label="Continue" icon="play" kind="primary" disabled={busy} onPress={() => run(() => change(everywhere, api.POST("/api/improvisations/{id}/continue", { params })))} />
-        )}
-        <Button
-          label={writing === "queued" ? "Writing…" : recipe_id === undefined ? "Write the recipe" : "Write it again"}
-          icon="sparkles"
-          kind={!cooking && recipe_id === undefined ? "primary" : undefined}
-          disabled={busy || writing === "queued" || !notes.some(({ kind }) => kind === "said")}
-          onPress={() => run(write)}
-        />
-        {recipe_id !== undefined && <Button label="Open the recipe" icon="cook" onPress={() => open("cook", recipe_id)} />}
-        {!cooking && <Button label={eaten.length > 0 ? "Change who ate it" : "Log the meal"} icon="macros" onPress={() => setSheet("eaten")} />}
-        <Button label="Split or merge" onPress={() => setSheet("split")} />
-        {dish.can_undo && <Button label="Undo" name="Undo the last change" icon="undo" disabled={busy} onPress={() => run(undo)} />}
-        <Button label="All recipes" onPress={() => open("cook")} />
-        <Button label="Delete" name="Delete improvisation" kind="danger" disabled={busy} onPress={() => run(remove)} />
-      </View>
+    <Card style={styles.header}>
+      {!folded && (
+        <>
+          <View style={[styles.row, styles.names]}>
+            <Text style={[styles.badge, !cooking && styles.paused]}>{cooking ? "IMPROVISATION · COOKING NOW" : "IMPROVISATION · PAUSED"}</Text>
+            <Name key={title} dish={dish} />
+          </View>
+          <NoteForm id={id} />
+        </>
+      )}
+      <ActionBar actions={actions} time={<Elapsed seconds={(now) => spent(dish, now)} paused={!cooking} />} />
       {writing === "failed" && <Note>Gemini could not write the recipe. Your notes are safe, so try it again later.</Note>}
       {sheet === "eaten" && <EatenSheet dish={dish} onClose={() => setSheet(undefined)} />}
       {sheet === "split" && <SplitSheet dish={dish} onClose={() => setSheet(undefined)} />}
@@ -124,22 +126,25 @@ function NoteForm({ id }: { id: number }) {
     });
   return (
     <View style={styles.row}>
-      <Field aria-label="What do you do or add?" placeholder="What do you do or add? 200 g of cream…" maxLength={1000} value={text} onChangeText={setText} onSubmitEditing={save} />
+      <Field aria-label="What do you do or add?" placeholder="What do you do or add? 200 g of cream…" maxLength={1000} value={text} onChangeText={setText} onSubmitEditing={save} style={styles.field} />
       <Button label="Note" name="Save note" kind="primary" disabled={busy || text.trim() === ""} onPress={save} />
     </View>
   );
 }
 
 function Log({ dish: { id, notes } }: { dish: Improvised }) {
+  const { panes } = useLayout();
   return (
-    <Card>
+    <Card style={panes ? styles.pane : undefined}>
       <CardHeader icon="list" title="What you did" />
-      {notes.length === 0 && <Note>Say or type what you do and what you add, in your words. Timers that you start are written down as well.</Note>}
-      <View role="list" aria-label="Notes">
-        {notes.toReversed().map((note) => (
-          <LogLine key={note.id} id={id} note={note} />
-        ))}
-      </View>
+      <Scroller>
+        {notes.length === 0 && <Note>Say or type what you do and what you add, in your words. Timers that you start are written down as well.</Note>}
+        <View role="list" aria-label="Notes">
+          {notes.toReversed().map((note) => (
+            <LogLine key={note.id} id={id} note={note} />
+          ))}
+        </View>
+      </Scroller>
     </Card>
   );
 }
@@ -170,15 +175,18 @@ function LogLine({ id, note }: { id: number; note: CookingNote }) {
 
 function InTheDish({ dish }: { dish: Improvised }) {
   const { ingredients, notes, nutrition, unknown } = dish;
+  const { panes } = useLayout();
   const waiting = notes.some(({ state }) => state === "pending");
   return (
-    <Card>
+    <Card style={panes ? styles.pane : undefined}>
       <CardHeader icon="scale" title="In the dish" />
-      {ingredients.length === 0 && <Note>{waiting ? "Looking at your notes…" : "Nothing yet"}</Note>}
-      {ingredients.map((item) => (
-        <Ingredient key={item.id} id={dish.id} item={item} />
-      ))}
-      {ingredients.length > 0 && <Text style={styles.time}>{kcalOf(nutrition.kcal, unknown)}</Text>}
+      <Scroller>
+        {ingredients.length === 0 && <Note>{waiting ? "Looking at your notes…" : "Nothing yet"}</Note>}
+        {ingredients.map((item) => (
+          <Ingredient key={item.id} id={dish.id} item={item} />
+        ))}
+        {ingredients.length > 0 && <Text style={[styles.time, styles.total]}>{kcalOf(nutrition.kcal, unknown)}</Text>}
+      </Scroller>
     </Card>
   );
 }
@@ -220,14 +228,18 @@ function Ingredient({ id, item }: { id: number; item: Improvised["ingredients"][
 const styles = StyleSheet.create({
   page: { gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  fill: { flex: 1, minWidth: 0, gap: 12 },
+  fill: { flex: 1, minWidth: 0 },
+  pane: { flex: 1, paddingTop: 6 },
+  total: { paddingTop: 8 },
+  header: { padding: 12 },
+  names: { flexWrap: "wrap", rowGap: 4 },
   side: { width: 330 },
   columns: { gap: 12 },
-  wide: { flexDirection: "row", alignItems: "flex-start" },
+  wide: { flex: 1, flexDirection: "row" },
   badge: { color: color.accent, fontSize: 13, fontWeight: "700", letterSpacing: 1 },
-  paused: { color: color.muted, fontSize: 13, fontWeight: "700", letterSpacing: 1 },
-  title: { flexBasis: "auto", fontSize: 22, fontWeight: "700" },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  paused: { color: color.muted },
+  field: { minHeight: 40 },
+  title: { minHeight: 40, flexBasis: 240, fontSize: 17, fontWeight: "700" },
   line: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48, paddingVertical: 4, borderTopWidth: 1, borderColor: color.border },
   wrap: { flexWrap: "wrap", justifyContent: "flex-end" },
   note: { minWidth: 150, gap: 2 },
