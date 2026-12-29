@@ -195,6 +195,11 @@ test("shows the fiber that is known, and says what is not", async ({ page, reque
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(fiber).toHaveText("Fiberunknown for 150 of 550 kcalat least 17 g");
   await page.getByRole("button", { name: "Edit Cookie" }).click();
+  await page.getByRole("textbox", { name: "Fiber g" }).fill("0"); // it has none, and somebody knows that now
+  await page.getByRole("button", { name: "Save food" }).click();
+  await expect(fiber).toHaveText("Fiber17 g");
+  await page.getByRole("button", { name: "Edit Cookie" }).click();
+  await expect(page.getByRole("textbox", { name: "Fiber g" })).toHaveValue("0");
   await page.getByRole("textbox", { name: "Fiber g" }).fill("1");
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(fiber).toHaveText("Fiber18 g");

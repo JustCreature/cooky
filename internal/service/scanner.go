@@ -157,11 +157,13 @@ func withFacts(seen, facts domain.ScanResult) domain.ScanResult {
 	}
 	seen.Draft.Image = cmp.Or(seen.Draft.Image, read.Image)
 	seen.Draft.LearnFiber(read) // volunteers often leave it out
-	if facts.Source == domain.SourceFacts && facts.Draft.Protein+facts.Draft.Fat+facts.Draft.Carbs <= mostPer100 {
+	if facts.Source == domain.SourceFacts && !seen.Draft.Overfull() {
 		seen.Origin = facts.Origin
 		return seen
 	}
-	seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = read.Kcal, read.Protein, read.Fat, read.Carbs // volunteers entered only the name, or nonsense
+	// Volunteers entered only the name, or nonsense.
+	seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = read.Kcal, read.Protein, read.Fat, read.Carbs
+	seen.Draft.Fiber, seen.Draft.FiberSource = read.Fiber, read.FiberSource
 	return seen
 }
 
@@ -400,7 +402,9 @@ func plausible(d domain.ProductDraft) domain.ProductDraft {
 	d.Kcal, d.Protein, d.Fat, d.Carbs = within(d.Kcal, 950), within(d.Protein, 100), within(d.Fat, 100), within(d.Carbs, 100)
 	if d.Fiber != nil {
 		fiber := within(*d.Fiber, 100)
-		d.Fiber = &fiber
+		if d.Fiber = &fiber; d.Overfull() {
+			d.Fiber = nil // nobody knows it
+		}
 	}
 	d.SettleFiber()
 	if d.GramsPerPiece != nil && (*d.GramsPerPiece < 0.1 || *d.GramsPerPiece > 10000) {

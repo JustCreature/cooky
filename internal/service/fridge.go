@@ -34,9 +34,6 @@ type Fridge struct {
 // samePurchase is how long after a check mark a photo or a scan of the product still belongs to the same purchase.
 const samePurchase = 30 * time.Minute
 
-// mostPer100 is how many grams of protein, fat and carbs 100 g can contain on a label, which has rounded numbers.
-const mostPer100 = 101
-
 // matchTime is how long someone who ticks something off may have to wait for Gemini.
 const matchTime = 6 * time.Second
 
@@ -301,8 +298,8 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (
 	if d.DefaultUnit == "pcs" && d.GramsPerPiece == nil {
 		return d, fmt.Errorf("%w: enter how much one piece weighs", domain.ErrInvalid)
 	}
-	if d.Protein+d.Fat+d.Carbs > mostPer100 {
-		return d, fmt.Errorf("%w: 100 g cannot contain more than 100 g of protein, fat and carbs", domain.ErrInvalid)
+	if d.Overfull() {
+		return d, fmt.Errorf("%w: 100 g cannot contain more than 100 g of protein, fat, carbs and fiber. The carbs are without the fiber", domain.ErrInvalid)
 	}
 	if d.Barcode != "" {
 		other, err := s.products.ByBarcode(ctx, d.Barcode)

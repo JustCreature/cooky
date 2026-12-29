@@ -1,5 +1,8 @@
 package domain
 
+// mostPer100 is how many grams of protein, fat, carbs and fiber 100 g can contain on a label, which has rounded numbers.
+const mostPer100 = 101
+
 // GivenMacros are values that somebody states: a person, a nutrition table or a model. Unlike Macros, they can leave the fiber out.
 type GivenMacros struct {
 	Kcal    float64  `json:"kcal" minimum:"0" maximum:"20000"`
@@ -64,12 +67,25 @@ func (d *ProductDraft) LearnFiber(from ProductDraft) {
 	}
 }
 
-// SettleFiber makes the source fit the value: without a source, somebody has typed it, and nothing has no source.
+// SettleFiber makes the source fit the value: without a source, somebody has typed it, and nothing has no source. An estimate is not more than what
+// the other values leave room for, because these are better known.
 func (d *ProductDraft) SettleFiber() {
 	switch {
 	case d.Fiber == nil:
 		d.FiberSource = ""
 	case d.FiberSource == "":
 		d.FiberSource = SourceManual
+	case d.FiberSource == SourceEstimate:
+		fiber := min(*d.Fiber, hundredths(max(0, mostPer100-d.Protein-d.Fat-d.Carbs)))
+		d.Fiber = &fiber
 	}
+}
+
+// Overfull reports whether the values are impossible. Often the carbs include the fiber then, as on American labels.
+func (d ProductDraft) Overfull() bool {
+	sum := d.Protein + d.Fat + d.Carbs
+	if d.Fiber != nil && d.FiberSource != SourceEstimate {
+		sum += *d.Fiber
+	}
+	return sum > mostPer100
 }

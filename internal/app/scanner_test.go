@@ -33,6 +33,9 @@ const (
 	sizelessCode = "4012345678932" // Open Food Facts knows the nutrition, but not how much is in the package
 	bareCode     = "4012345678949" // Open Food Facts has no picture of it
 	pictureCode  = "4012345678956" // Open Food Facts has a picture of it, but no nutrition
+	fiberCode    = "4012345678963" // Open Food Facts only knows its name and its fiber
+	nonsenseCode = "4012345678970" // Open Food Facts has impossible values
+	carbsCode    = "4012345678987" // Open Food Facts counts the fiber among the carbs
 	front        = "front"         // a photo that is red and has no barcode
 )
 
@@ -54,6 +57,12 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 	case sizelessCode:
 		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Frische Vollmilch","brands":"Weihenstephan","categories_tags":["en:dairies"],
 			"nutriments":{"energy-kcal_100g":64,"proteins_100g":3.4,"fat_100g":3.5,"carbohydrates_100g":4.7}}}`)
+	case fiberCode:
+		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Bran","nutriments":{"fiber_100g":40}}}`)
+	case nonsenseCode:
+		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Bran","nutriments":{"energy-kcal_100g":300,"proteins_100g":60,"fat_100g":50,"carbohydrates_100g":10,"fiber_100g":40}}}`)
+	case carbsCode:
+		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Bran","nutriments":{"energy-kcal_100g":300,"proteins_100g":15,"fat_100g":5,"carbohydrates_100g":65,"fiber_100g":40}}}`)
 	case mysteryCode:
 		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Oat drink","categories_tags":["en:dairies"],"nutriments":{}}}`)
 	default:

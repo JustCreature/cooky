@@ -57,8 +57,9 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
             onSave={(food) =>
               run(async () => {
                 const { name, macros } = food();
+                const known = !entry.fiber_unknown_kcal; // otherwise the field was empty, and a 0 in it is news
                 const typed = (["kcal", "carbs", "fat", "protein", "fiber"] as const).some(
-                  (key) => macros[key] !== undefined && macros[key] !== Math.round(entry[key] * 10) / 10,
+                  (key) => macros[key] !== undefined && (macros[key] !== Math.round(entry[key] * 10) / 10 || (key === "fiber" && !known)),
                 );
                 await save({ name, amount, macros: typed ? macros : undefined }); // the form shows rounded numbers
               })

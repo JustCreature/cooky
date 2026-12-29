@@ -72,6 +72,54 @@ func TestWhereFiberComesFrom(t *testing.T) {
 	expect("typed", k.known(t, "Knäckebrot").ProductDraft, "0 manual")
 }
 
+// When the other values of Open Food Facts are useless, the fiber belongs to the table that they come from instead.
+func TestTheFiberBelongsToTheOtherValues(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", down(500))
+	table := map[string]any{"kcal": 280, "protein": 15, "fat": 5, "carbs": 25, "fiber": 42}
+	for name, barcode := range map[string]string{"only a name": fiberCode, "impossible": nonsenseCode, "fiber among the carbs": carbsCode} {
+		k.log(t, map[string]any{"name": name, "amount": 50, "unit": "g", "barcode": barcode, "per_100g": table, "source": "label", "confidence": 90})
+		if p := k.known(t, name); p.Source != "label" || p.Carbs != 25 || fiber(p.ProductDraft) != "42 label" {
+			t.Errorf("%s: %s, %g g carbs, fiber %s, want the table", name, p.Source, p.Carbs, fiber(p.ProductDraft))
+		}
+	}
+	k.log(t, map[string]any{"name": "Without a table", "amount": 50, "unit": "g", "barcode": misoCode})
+	if got := fiber(k.known(t, "Without a table").ProductDraft); got != "4.9 off" {
+		t.Errorf("Open Food Facts = %s", got)
+	}
+}
+
+// 100 g of food have 100 g of everything together, and the carbs do not include the fiber.
+func TestImpossibleFiber(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.set("", down(500))
+	if d := scan(t, k, carbsCode).Draft; d.Carbs != 65 || fiber(d) != "unknown" {
+		t.Errorf("scanned = %g g carbs, fiber %s, want it to be unknown", d.Carbs, fiber(d))
+	}
+	bran := product("Bran", "have")
+	bran["protein_100g"], bran["fat_100g"], bran["carbs_100g"], bran["fiber_100g"] = 8.3, 2.1, 70.2, 40
+	if code, answer := k.send(t, http.MethodPost, "/api/fridge/products", bran); code != http.StatusUnprocessableEntity || !strings.Contains(string(answer), "without the fiber") {
+		t.Errorf("typed = %d %s, want 422", code, answer)
+	}
+	// What only a model has guessed is no reason to refuse what people know.
+	bran["fiber_source"] = "estimate"
+	if got := fiber(k.addProduct(t, bran).ProductDraft); got != "20.4 estimate" {
+		t.Errorf("estimated = %s, want what there is room for", got)
+	}
+	delete(bran, "fiber_100g")
+	delete(bran, "fiber_source")
+	bran["name"] = "Other bran"
+	other := k.addProduct(t, bran)
+	k.remote.gemini.set("", nil)
+	k.remote.gemini.when("by the names on their packages", fmt.Sprintf(`{"products":[{"id":%d,"info":"bran","fiber_100g":40}]}`, other.ID))
+	if err := k.app.Explain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := fiber(k.known(t, "Other bran").ProductDraft); got != "20.4 estimate" {
+		t.Errorf("estimated later = %s, want what there is room for", got)
+	}
+}
+
 // Most products came without fiber. Gemini estimates it in the background, together with what they are.
 func TestMissingFiberIsEstimated(t *testing.T) {
 	k := start(t)

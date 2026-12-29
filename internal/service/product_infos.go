@@ -119,7 +119,8 @@ func (s *ProductInfos) Explain(ctx context.Context) error {
 		return fmt.Errorf("gemini has explained none of %d products", len(products))
 	}
 	for _, p := range products { // also one without an answer, or it would be asked about forever
-		p.Info, p.Fiber = infos[p.ID].text, infos[p.ID].fiber
+		p.Info, p.Fiber, p.FiberSource = infos[p.ID].text, infos[p.ID].fiber, domain.SourceEstimate
+		p.SettleFiber()
 		if err := s.repo.SetInfo(ctx, p, language); err != nil {
 			return err
 		}
