@@ -180,10 +180,15 @@ func (c *Client) generate(ctx context.Context, model string, contents []*genai.C
 	return text, nil
 }
 
-// think asks with the level of the task. Every model supports other levels, and says so with an error.
+// think asks with the level of the task. Every model supports other levels, and says so with an error. A task without a level
+// has models that do not think.
 func (c *Client) think(ctx context.Context, model string, contents []*genai.Content, cfg genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
-	for _, level := range []genai.ThinkingLevel{c.task.Thinking, genai.ThinkingLevelLow} {
-		if level == "" || c.shared.refuses(model, level) {
+	levels := []genai.ThinkingLevel{c.task.Thinking, genai.ThinkingLevelLow}
+	if c.task.Thinking == "" {
+		levels = nil
+	}
+	for _, level := range levels {
+		if c.shared.refuses(model, level) {
 			continue
 		}
 		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: level}

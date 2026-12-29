@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -212,6 +213,25 @@ func TestEveryModelThinksAsMuchAsItCan(t *testing.T) {
 	})
 }
 
+func TestAModelThatOnlyWritesDownSpeechIsNotAskedToThink(t *testing.T) {
+	speech := func(w http.ResponseWriter, r *http.Request) {
+		if body, _ := io.ReadAll(r.Body); strings.Contains(string(body), "thinkingConfig") {
+			fails(400, "Invalid argument.", "")(w, r) // it does not always say why
+			return
+		}
+		says("two eggs")(w, r)
+	}
+	with(t, map[string]http.HandlerFunc{"speech": speech}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		client := g.For(gemini.Task{Models: []string{"speech"}, Patience: time.Second, Timeout: time.Minute})
+		if text, err := client.Transcribe(t.Context(), gemini.Attachment{MIME: "audio/wav", Data: []byte("sound")}); err != nil || text != "two eggs" {
+			t.Errorf("text = %q (%v)", text, err)
+		}
+		if got := fake.models(); got != "speech" {
+			t.Errorf("asked %s, want one request", got)
+		}
+	})
+}
+
 func TestOtherModelsHelpUnlessTheyWouldFailAsWell(t *testing.T) {
 	for name, c := range map[string]struct {
 		best  http.HandlerFunc
@@ -237,6 +257,26 @@ func TestSmallModelsChooseWhenTheDecisionModelCannot(t *testing.T) {
 		judge, options := gemini.NewJudge(g.For(task("decide")), g.For(task("small"))), map[string]string{"yes": "It is", "no": "It is not"}
 		picks, err := judge.Choose(t.Context(), "A lemon", map[string]gemini.Choice{"a": {Question: "Is it a fruit?", Options: options}, "b": {Question: "Is it sweet?", Options: options}})
 		if err != nil || len(picks) != 1 || picks["a"].Option != "yes" { // "maybe" was not offered
+			t.Errorf("picks = %v (%v)", picks, err)
+		}
+		if got := fake.models(); got != "decide small" {
+			t.Errorf("asked %s", got)
+		}
+	})
+}
+
+func TestADecisionThatWasNotOfferedIsNoAnswer(t *testing.T) {
+	decides := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": map[string]any{
+			"a": map[string]any{"type": "choice", "choice": "product9", "confidence": 0.9},
+			"z": map[string]any{"type": "choice", "choice": "product0", "confidence": 0.9},
+		}})
+	}
+	with(t, map[string]http.HandlerFunc{"decide": decides, "small": says(`{"a":"product0"}`)}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		judge := gemini.NewJudge(g.For(task("decide")), g.For(task("small")))
+		picks, err := judge.Choose(t.Context(), "Milk", map[string]gemini.Choice{"a": {Question: "What is it?", Options: map[string]string{"product0": "Milk", "none": "None"}}})
+		if err != nil || len(picks) != 1 || picks["a"].Option != "product0" {
 			t.Errorf("picks = %v (%v)", picks, err)
 		}
 		if got := fake.models(); got != "decide small" {
