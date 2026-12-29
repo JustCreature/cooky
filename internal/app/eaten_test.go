@@ -286,6 +286,55 @@ func TestPackagesOfTheFridgeLearnWhatIsMissing(t *testing.T) {
 	k.expectLevels(t, "nothing else was added", "Cheese have, 350 g; Paste have, 400 g; Tea out")
 }
 
+// The assistant often sends the id of what was on the shopping list together with a barcode.
+func TestThePlaceholderOfAShoppingListIsCheckedLikeANewProduct(t *testing.T) {
+	k := start(t)
+	k.need(t, "Paste")
+	k.buy(t, "Paste") // no nutrition, no barcode
+	paste := k.known(t, "Paste")
+	values := map[string]any{"kcal": 400, "protein": 10, "fat": 10, "carbs": 60}
+	for name, body := range map[string]map[string]any{
+		"no confidence":       {"source": "label", "per_100g": values},
+		"no barcode for them": {"source": "off", "per_100g": values, "confidence": 90},
+		"pieces of what":      {"source": "label", "per_100g": values, "confidence": 90, "unit": "pcs"},
+	} {
+		body["product_id"] = paste.ID
+		if code, answer := k.eatPackage(t, "Paste", "", false, body); code != 422 {
+			t.Errorf("%s = %d %s, want 422", name, code, answer)
+		}
+		if p := k.known(t, "Paste"); p.HasNutrition() {
+			t.Fatalf("%s: a refused request has changed the product: %+v", name, p)
+		}
+	}
+}
+
+func TestTheBarcodeOfAPackageGoesBeforeTheProductID(t *testing.T) {
+	k := start(t)
+	miso := measured("Misopaste (Arche)", "g", 300, 300)
+	miso["barcode"] = misoCode
+	k.addProduct(t, miso)
+	k.need(t, "Paste")
+	k.buy(t, "Paste")
+	paste := k.known(t, "Paste")
+	if code, answer := k.eatPackage(t, "Paste", misoCode, true, map[string]any{"product_id": paste.ID}); code != http.StatusCreated {
+		t.Fatalf("a barcode that another product has = %d %s", code, answer)
+	}
+	k.expectLevels(t, "the one with the barcode was eaten", "Misopaste (Arche) have, 200 g; Paste have")
+
+	oats := product("Oat drink", "have")
+	oats["barcode"], oats["source"] = mysteryCode, "shopping" // Open Food Facts only knew the name
+	other := k.addProduct(t, oats)
+	if code, answer := k.eatPackage(t, "Cookies", unknownCode, true, map[string]any{"product_id": other.ID}); code != http.StatusCreated {
+		t.Fatalf("another barcode than the one of the product = %d %s", code, answer)
+	}
+	if p := k.known(t, "Oat drink"); p.HasNutrition() || p.Barcode != mysteryCode {
+		t.Errorf("oat drink = %+v, want nothing from another barcode", p)
+	}
+	if p := k.known(t, "Cookies"); p.Barcode != unknownCode || p.Kcal != 400 {
+		t.Errorf("cookies = %+v, want a product of their own", p)
+	}
+}
+
 // Once, the assistant forgot the date of an entry. The stock was set in the meantime, and then the food was subtracted from it.
 func TestNothingIsChangedAfterARefusedCall(t *testing.T) {
 	k := start(t)

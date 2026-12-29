@@ -170,14 +170,18 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 	if _, err := eaten(n); err != nil {
 		return 0, err
 	}
-	fresh := n.ProductID == 0 // otherwise the fridge probably knows the values already
+	known, err := s.scanner.Known(ctx, n.ProductID, n.Barcode)
+	if err != nil {
+		return 0, err
+	}
+	fresh := known == nil || !known.HasNutrition() // otherwise the fridge knows the values already
 	if fresh && n.Unit != "g" && n.Unit != "ml" {
-		return 0, fmt.Errorf("%w: from a package that is not in the fridge, the amount must be in g or ml", domain.ErrInvalid)
+		return 0, fmt.Errorf("%w: from a package whose values the fridge does not know, the amount must be in g or ml", domain.ErrInvalid)
 	}
 	if fresh && n.Source == domain.SourceFacts && n.Barcode == "" {
 		return 0, fmt.Errorf("%w: values from Open Food Facts need the barcode, too", domain.ErrInvalid)
 	}
-	seen := domain.ScanResult{ProductID: n.ProductID, Draft: domain.ProductDraft{Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g"}}
+	seen := domain.ScanResult{Draft: domain.ProductDraft{Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g"}}
 	if n.Unit == "ml" {
 		seen.Draft.DefaultUnit = n.Unit
 	}
@@ -188,7 +192,7 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		seen.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
 		seen.Draft.Kcal, seen.Draft.Protein, seen.Draft.Fat, seen.Draft.Carbs = n.Per100.Kcal, n.Per100.Protein, n.Per100.Fat, n.Per100.Carbs
 	}
-	product, err := s.scanner.Package(ctx, seen)
+	product, err := s.scanner.Package(ctx, known, seen)
 	return product.ID, err
 }
 

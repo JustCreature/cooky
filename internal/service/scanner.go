@@ -82,23 +82,31 @@ func (s *Scanner) Barcode(ctx context.Context, barcode string) (domain.ScanResul
 	return found, err
 }
 
-// Package finds the product that somebody ate from a package, and makes sure that the fridge knows it. What the barcode says
-// goes before what was read from the nutrition table: first our own fridge, then Open Food Facts. The product is the one with the id
-// of seen, if it has one, and the source is empty when nobody has read a table.
-func (s *Scanner) Package(ctx context.Context, seen domain.ScanResult) (domain.Product, error) {
-	var known *domain.Product
-	var err error
-	if seen.ProductID != 0 {
-		known, err = found(s.products.Get(ctx, seen.ProductID))
-		if known == nil && err == nil {
-			err = domain.ErrNotFound
+// Known returns the product of the fridge that a package belongs to, or nil. Both the id and the barcode can be missing. The barcode
+// goes before the id: another barcode is another product, also when somebody thought of the entry of the shopping list.
+func (s *Scanner) Known(ctx context.Context, id int64, barcode string) (*domain.Product, error) {
+	if barcode != "" {
+		if owner, err := found(s.products.ByBarcode(ctx, barcode)); err != nil || owner != nil {
+			return owner, err
 		}
-	} else if seen.Draft.Barcode != "" {
-		known, err = found(s.products.ByBarcode(ctx, seen.Draft.Barcode))
 	}
+	if id == 0 {
+		return nil, nil
+	}
+	known, err := s.products.Get(ctx, id)
 	if err != nil {
-		return domain.Product{}, err
+		return nil, err
 	}
+	if barcode != "" && known.Barcode != "" && !known.HasNutrition() { // it would get the values of another product
+		return nil, nil
+	}
+	return &known, nil
+}
+
+// Package makes sure that the fridge knows the product that somebody ate from a package. Known is what Known has found. What the
+// barcode says goes before what was read from the nutrition table: first our own fridge, then Open Food Facts. The source is
+// empty when nobody has read a table.
+func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult) (domain.Product, error) {
 	if known != nil && known.HasNutrition() && (known.Barcode != "" || seen.Draft.Barcode == "") {
 		return *known, nil // nothing to learn
 	}
