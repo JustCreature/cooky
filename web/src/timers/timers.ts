@@ -29,9 +29,36 @@ export function tintOf(timer: KitchenTimer, now: number): string {
   return tints[timer.id % tints.length] ?? tints[0];
 }
 
-/** Countdowns of which so little is left that somebody wants to hear it now. */
-export const almostOver = (timers: KitchenTimer[], now: number) =>
-  timers.filter((timer) => timer.warn_seconds && timer.ends_at !== undefined && !isOver(timer, now) && counted(timer, now) <= timer.warn_seconds);
+/** What somebody wants to hear about a timer that runs, before it is over. */
+export interface Warning {
+  id: number;
+  name: string;
+  /** What they hear: how much is left then. */
+  seconds: number;
+  /** The moment for it, and the end of the timer, in milliseconds. */
+  at: number;
+  ends: number;
+}
+
+export function warningOf(id: number, name: string, ends_at: string | undefined, seconds = 0): Warning[] {
+  if (ends_at === undefined || seconds === 0) return [];
+  const ends = Date.parse(ends_at);
+  return [{ id, name, seconds, at: ends - seconds * 1000, ends }];
+}
+
+const soon = 1500; // milliseconds. The clock of a screen ticks once a second, so what has just started again can seem to be a moment before its warning
+
+/**
+ * Which warnings are due now, and which ones come later. Only what has waited for its moment is ever due. After a pause, with less time or
+ * after a reset, a timer can run with less time than that from the start, and then its warning is over. Mirrors WarnAt on the server.
+ */
+export function dueWarnings(warnings: Warning[], waiting: Warning[], now: number) {
+  const waited = warnings.filter(({ id, at }) => waiting.some((other) => other.id === id && other.at === at));
+  return {
+    due: waited.filter(({ at, ends }) => at <= now && now < ends),
+    later: warnings.filter((warning) => warning.at > now + soon || (warning.at > now && waited.includes(warning))),
+  };
+}
 
 /** 90 is "1 minute 30 seconds", in any language. */
 export function duration(seconds: number, language: string): string {

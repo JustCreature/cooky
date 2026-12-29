@@ -1,9 +1,10 @@
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { useCooking, useServerNow } from "../cooking/CookingContext";
-import { almostOver, elapsed, formatSeconds, overdue, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
+import { elapsed, formatSeconds, overdue, remaining, runningTimers, type Session, timerAlert } from "../cooking/timers";
 import { color, phoneWidth } from "../theme";
 import { useAlarm, useWarning } from "../timers/alarm";
+import { warningOf } from "../timers/timers";
 import { useBubbleSpace } from "../timers/TimersContext";
 import { Icon } from "../ui/Icon";
 import { open, useRoute } from "./tabs";
@@ -20,7 +21,7 @@ function Pill({ session }: { session: Session }) {
   const space = useBubbleSpace();
   const phone = useWindowDimensions().width < phoneWidth; // the title would push the tabs on top of each other
   useAlarm(overdue(session, now));
-  useWarning(almostOver(session, now).map(({ id, label, warn_sec }) => ({ id, name: label, left: warn_sec ?? 0 })));
+  useWarning(session.timers.flatMap(({ id, label, ends_at, warn_sec }) => warningOf(id, label, ends_at, warn_sec)), now);
   const [urgent] = runningTimers(session, now);
   const seconds = urgent ? remaining(urgent, now) : elapsed(session, now);
   // The cooking page shows its timers itself, and the bubble would cover their buttons.

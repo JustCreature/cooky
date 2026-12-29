@@ -210,7 +210,8 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			err = talk.Hear(sound)
 		case a := <-answered:
 			waiting--
-			err, unsaid = a.err, a.result
+			err = a.err
+			unsaid = strings.TrimSpace(unsaid + " " + a.result) // another call does not make them hear the result before it
 			reminder.Reset(unsaidTime)
 			hush() // now the model talks about the result
 		case <-reminder.C:

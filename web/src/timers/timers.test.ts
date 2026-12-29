@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { almostOver, counted, duration, isOver, type KitchenTimer, tintOf } from "./timers";
+import { counted, dueWarnings, duration, isOver, type KitchenTimer, tintOf, type Warning, warningOf } from "./timers";
 
 const start = Date.parse("2026-12-28T18:00:00Z");
 const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
@@ -29,10 +29,27 @@ test("timers next to each other look different, and the ones that are over look 
   expect(colors).not.toContain(late[0]);
 });
 
-test("somebody hears about a timer that is almost over, until it is over", () => {
-  const warned = { ...countdown, warn_seconds: 60 };
-  const heard = [59, 60, 119.7, 120].map((seconds) => almostOver([warned, countdown, stopwatch], start + seconds * 1000).length);
-  expect(heard).toEqual([0, 1, 1, 0]);
+// Every moment is when the screen looks at the timer, and when the timer ends by then: undefined in a pause.
+test.each<[string, number, [now: number, ends?: number][], number[]]>([
+  ["once, when a minute is left", 60, [[0, 120], [59, 120], [60, 120], [61, 120], [119, 120]], [60]],
+  ["although the clock of the screen goes back a bit", 60, [[0, 120], [60, 120], [59.9, 120], [60.9, 120]], [60]],
+  ["although the screen has slept", 60, [[0, 120], [80, 120]], [80]],
+  ["not when it is over by then", 60, [[0, 120], [121, 120]], []],
+  ["not again after a pause", 60, [[0, 120], [60, 120], [61], [300, 359], [301, 359]], [60]],
+  ["not again after a pause at that moment, with a clock that is behind", 60, [[0, 120], [60, 120], [60.2], [299.1, 360], [300.1, 360]], [60]],
+  ["after a pause before that", 60, [[0, 120], [30], [300, 390], [329, 390], [330, 390]], [330]],
+  ["not with so little time that it is too late", 60, [[0, 120], [30, 120], [31, 60], [32, 60]], []],
+  ["again with more time", 60, [[0, 120], [60, 120], [70, 180], [120, 180]], [60, 120]],
+  ["not when it was never longer than that", 200, [[0, 120], [1, 120], [2, 120]], []],
+  ["not without a wish", 0, [[0, 120], [60, 120], [119, 120]], []],
+])("somebody hears that a timer is almost over: %s", (_name, left, moments, want) => {
+  let waiting: Warning[] = [];
+  const heard = moments.filter(([now, ends]) => {
+    const { due, later } = dueWarnings(warningOf(1, "Eggs", ends === undefined ? undefined : at(ends), left), waiting, start + now * 1000);
+    waiting = later;
+    return due.length > 0;
+  });
+  expect(heard.map(([now]) => now)).toEqual(want);
 });
 
 test.each([

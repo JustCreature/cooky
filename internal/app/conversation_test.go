@@ -383,6 +383,7 @@ func TestWhenGeminiCannotTalk(t *testing.T) {
 }
 
 // Models repeat a call sometimes, and then two more minutes were four.
+// The silent answer to the second one, or the next result, was once enough to forget a result that nobody had heard.
 func TestTheSameCallTwiceIsDoneOnce(t *testing.T) {
 	k := start(t)
 	eggs := func(id, minutes string) string {
@@ -395,6 +396,9 @@ func TestTheSameCallTwiceIsDoneOnce(t *testing.T) {
 			if answer := gemini.hear("toolResponse"); !strings.Contains(answer, c[2]) {
 				t.Errorf("answer = %s, want %s", answer, c[2])
 			}
+		}
+		if reminder := gemini.hear("realtimeInput"); !strings.Contains(reminder, "Eggs: 7 minutes left. Eggs: 8 minutes left.") {
+			t.Errorf("reminder = %s", reminder)
 		}
 		gemini.send(goodbye)
 	})

@@ -41,10 +41,6 @@ export function overdue(session: Session, now: number): Timer[] {
   return session.timers.filter((timer) => (timer.status === "running" || timer.status === "paused") && remaining(timer, now) <= 0);
 }
 
-/** Timers of which so little is left that somebody wants to hear it now. */
-export const almostOver = (session: Session, now: number): Timer[] =>
-  session.timers.filter((timer) => timer.status === "running" && remaining(timer, now) > 0 && remaining(timer, now) <= (timer.warn_sec ?? 0));
-
 /** Text for the alert above the cooking pill, or undefined when nothing is due within two minutes. */
 export function timerAlert(session: Session, now: number): string | undefined {
   const [timer] = runningTimers(session, now);
