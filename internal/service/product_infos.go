@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
@@ -90,9 +91,13 @@ func (s *ProductInfos) Explain(ctx context.Context) error {
 	if err := s.quick.JSON(ctx, fmt.Sprintf(infoRules, language), string(raw), schema, &answer); err != nil {
 		return err
 	}
-	infos := map[int64]string{}
+	infos, explained := map[int64]string{}, false
 	for _, p := range answer.Products {
 		infos[p.ID] = shorten(p.Info, 200)
+		explained = explained || slices.ContainsFunc(products, func(asked domain.Product) bool { return asked.ID == p.ID })
+	}
+	if !explained && len(products) > 1 { // it can be about one product that Gemini has nothing to say, but not about all of them
+		return fmt.Errorf("gemini has explained none of %d products", len(products))
 	}
 	for _, p := range products { // also one without an answer, or it would be asked about forever
 		p.Info = infos[p.ID]

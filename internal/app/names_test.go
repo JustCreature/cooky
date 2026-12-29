@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
@@ -38,8 +40,16 @@ func TestProductsKeepTheirNameAndAreKnownInOtherWords(t *testing.T) {
 	if !strings.Contains(k.remote.gemini.askedAbout("by the names on their packages"), "simple name in German") {
 		t.Error("asked for the wrong language")
 	}
-	body := product("Marmorkuchen", "have")
+	body := product(cakeName, "low")
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", cake.ID), body)
+	if got := k.known(t, cakeName); got.Info != "Zitronenkuchen, Kuchen" {
+		t.Errorf("product = %+v, want the same words for the same name", got)
+	}
+	body = product("Marmorkuchen", "have")
 	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", cake.ID), body) // now it is something else
+	if got := k.known(t, "Marmorkuchen"); got.Info != "" {
+		t.Errorf("renamed product = %+v, want nothing about the lemon cake", got)
+	}
 	k.explain(t, cake.ID, "Marmorkuchen, Rührkuchen")
 	if got := k.known(t, "Marmorkuchen"); got.Info != "Marmorkuchen, Rührkuchen" {
 		t.Errorf("renamed product = %+v", got)
@@ -53,6 +63,74 @@ func TestProductsKeepTheirNameAndAreKnownInOtherWords(t *testing.T) {
 	var about string // it stays empty, so that somebody asks again
 	if err := k.conn.QueryRowContext(t.Context(), "SELECT info_about FROM fridge_products WHERE name = 'Magerquark'").Scan(&about); err != nil || about != "" {
 		t.Errorf("explained without an answer: %q, %v", about, err)
+	}
+}
+
+func TestAnEmptyAnswerDoesNotExplainManyProducts(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, product(cakeName, "have"))
+	k.addProduct(t, product("Magerquark", "have"))
+	const question = "by the names on their packages"
+	k.remote.gemini.when(question, `{"products":[]}`)
+	if err := k.app.Explain(t.Context()); err == nil {
+		t.Error("no error, although Gemini has explained nothing")
+	}
+	k.remote.gemini.when(question, `{"products":[{"id":1,"info":"lemon cake"}]}`)
+	if err := k.app.Explain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := k.known(t, cakeName); got.Info != "lemon cake" {
+		t.Errorf("product = %+v, want it to be explained later", got)
+	}
+	k.remote.gemini.set("", nil)
+	if err := k.app.Explain(t.Context()); err != nil || k.remote.gemini.questions() != 0 {
+		t.Errorf("the one without an answer is asked about forever: %d questions, %v", k.remote.gemini.questions(), err)
+	}
+}
+
+func TestAModelThatWantsNoNamesStillTalks(t *testing.T) {
+	k := start(t)
+	k.addProduct(t, product(ramen["title"].(string), "have")) // a product with the name of a recipe
+	call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	var setups []string
+	talks := talker(t, func(gemini *geminiLine) {
+		setups = append(setups, gemini.setup)
+		gemini.send(goodbye)
+	})
+	picky := true
+	k.remote.live = func(w http.ResponseWriter, r *http.Request) {
+		if !picky {
+			talks(w, r)
+			return
+		}
+		picky = false
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		line := &geminiLine{t: t, conn: conn}
+		setups = append(setups, line.hear("setup"))
+		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseInvalidFramePayloadData, "Request contains an invalid argument."))
+	}
+	for range 2 {
+		conn, _ := k.converse(t, false, k.URL)
+		if got := happenings(t, conn); got != "ready\nend" {
+			t.Errorf("events = %s, want a conversation", got)
+		}
+	}
+	if len(setups) != 3 {
+		t.Fatalf("%d connections, want one more for the first conversation only", len(setups))
+	}
+	_, names, _ := strings.Cut(setups[0], `"customVocabulary":[`)
+	if names, _, _ = strings.Cut(names, "]"); names != `"Jay","`+ramen["title"].(string)+`"` {
+		t.Errorf("vocabulary = %s, want every name once", names)
+	}
+	for _, setup := range setups[1:] {
+		if strings.Contains(setup, "customVocabulary") || !strings.Contains(setup, "models/talker") {
+			t.Errorf("setup = %.300s, want the same model without the names", setup)
+		}
 	}
 }
 

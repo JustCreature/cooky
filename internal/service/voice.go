@@ -289,6 +289,17 @@ func (s *Voice) words(ctx context.Context) (text string, names []string, err err
 	return b.String(), names, nil
 }
 
+// distinct leaves out empty names and those that are there already: a dish can be a product and a recipe.
+func distinct(names []string) []string {
+	seen := map[string]bool{"": true}
+	return slices.DeleteFunc(names, func(name string) bool {
+		key := nameKey(name)
+		known := seen[key]
+		seen[key] = true
+		return known
+	})
+}
+
 // inWords is a product as the app writes it, with what it is.
 func inWords(p domain.Product) string {
 	if p.Info == "" {

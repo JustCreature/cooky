@@ -33,7 +33,7 @@ type Gemini struct {
 	mu      sync.Mutex
 	closed  map[string]time.Time // models without quota, and when they have some again
 	slow    map[string]rest      // overloaded models, which are asked last for a while
-	refused map[string]bool      // "model level" that the model does not support
+	refused map[string]bool      // "model level" or "model vocabulary" that the model does not support
 	hurry   time.Duration        // the least patience of all kinds of questions: who answers faster than that is fast enough for everybody
 }
 
@@ -200,7 +200,7 @@ func (c *Client) think(ctx context.Context, model string, contents []*genai.Cont
 		levels = nil
 	}
 	for _, level := range levels {
-		if c.shared.refuses(model, level) {
+		if c.shared.refuses(model, string(level)) {
 			continue
 		}
 		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: level}
@@ -208,7 +208,7 @@ func (c *Client) think(ctx context.Context, model string, contents []*genai.Cont
 		if !aboutThinking(err) {
 			return res, err
 		}
-		c.shared.refuse(model, level)
+		c.shared.refuse(model, string(level))
 	}
 	cfg.ThinkingConfig = nil
 	return c.shared.api.Models.GenerateContent(ctx, model, contents, &cfg)
@@ -219,14 +219,14 @@ func aboutThinking(err error) bool {
 	return errors.As(err, &api) && api.Code == 400 && strings.Contains(strings.ToLower(api.Message), "thinking")
 }
 
-func (g *Gemini) refuses(model string, level genai.ThinkingLevel) bool {
+func (g *Gemini) refuses(model, what string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.refused[model+" "+string(level)]
+	return g.refused[model+" "+what]
 }
 
-func (g *Gemini) refuse(model string, level genai.ThinkingLevel) {
+func (g *Gemini) refuse(model, what string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.refused[model+" "+string(level)] = true
+	g.refused[model+" "+what] = true
 }

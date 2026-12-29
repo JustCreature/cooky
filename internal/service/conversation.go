@@ -95,7 +95,7 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 		situation += "\n\nYou have talked with them a moment ago:\n" + s.last.text
 	}
 	s.mu.Unlock()
-	talk, err := model.Talk(ctx, rules+"\n\n"+situation+words, kitchenTools(), append(names, name))
+	talk, err := model.Talk(ctx, rules+"\n\n"+situation+words, kitchenTools(), distinct(append([]string{name}, names...)))
 	if errors.Is(err, domain.ErrUnavailable) {
 		return screen.Show(domain.VoiceEvent{Type: domain.VoiceUnavailable})
 	}
