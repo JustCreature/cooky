@@ -101,7 +101,7 @@ func first[T any](ctx context.Context, c *Client, ask func(context.Context, stri
 						c.shared.tooSlow(model, waited)
 					}
 				}
-				c.shared.fastEnough(a.model)
+				c.shared.answered(a.model, time.Since(since[a.model]), c.task.Patience)
 				return a.value, nil
 			}
 			if hopeless(a.err) {
@@ -155,10 +155,20 @@ func (g *Gemini) tooSlow(model string, waited time.Duration) {
 	g.slow[model] = r
 }
 
-func (g *Gemini) fastEnough(model string) {
+// answered ends the rest of a model that is fast again. One that has only been fast enough for a patient question is asked first by those
+// that have as much patience, and the others still ask it last.
+func (g *Gemini) answered(model string, took, patience time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.slow, model)
+	r, resting := g.slow[model]
+	switch {
+	case !resting:
+	case took < g.hurry || !time.Now().Before(r.until):
+		delete(g.slow, model)
+	default:
+		r.waited = min(took, patience-1) // it can also win after the patience was over, when the others are even slower
+		g.slow[model] = r
+	}
 }
 
 // failed remembers when the model has quota again, and says how long to wait for a second try, or 0.

@@ -1,8 +1,10 @@
 package config
 
 import (
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -75,5 +77,24 @@ func TestOwnModelsGoBeforeThePlan(t *testing.T) {
 	t.Setenv("GEMINI_STRONG_MODELS", "new")
 	if cfg, err = Load(); err != nil || cfg.Gemini.Strong[0] != "new" {
 		t.Errorf("models = %+v (%v), want the new name before the old one", cfg.Gemini, err)
+	}
+}
+
+// People copy the lists from there.
+func TestTheExampleShowsTheModelsOfBothPlans(t *testing.T) {
+	example, err := os.ReadFile("../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, plan := range []string{"free", "paid"} {
+		file, err := plans.ReadFile("gemini-" + plan + ".env")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(file)) {
+			if strings.HasPrefix(line, "GEMINI_") && !strings.Contains(string(example), "\n# "+line) {
+				t.Errorf(".env.example does not have this list of the %s plan: %s", plan, line)
+			}
+		}
 	}
 }
