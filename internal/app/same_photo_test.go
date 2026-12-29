@@ -133,6 +133,7 @@ func TestFilesWithManyTexts(t *testing.T) {
 		"together.json":  []byte(`{"description":"Alex and Kim","texts":["We moved in"]}`),
 		// None of these are for us, and none of them stops the others.
 		"Album/IMG_1.jpg.json": []byte(`{"title":"IMG_1.jpg"}`), "half.json": []byte(`{"texts":["We`), "list.json": []byte(`["a text"]`), "numbers.json": []byte(`{"texts":[1,2]}`),
+		"mixed.json": []byte(`{"texts":["Only half of this file is right",3]}`),
 	})
 	stop := k.runJobs(t)
 	first := `2023-05-06 Alex: 2023-05-06 The cat ate the cake (Notes of alex)
@@ -162,6 +163,22 @@ someday nobody: We moved in (Alex and Kim)`
 	lines := append(strings.Split(first, "\n"), "someday Alex: The cat is fine (Notes of alex)", "someday nobody: The end")
 	slices.Sort(lines)
 	k.expectMemories(t, "only the new text", strings.Join(lines, "\n"))
+}
+
+func TestANameWithoutLettersIsInNoText(t *testing.T) {
+	k := start(t)
+	for person, name := range map[string]string{"person1": "🦊", "person2": "Kim"} {
+		call[any](t, k, http.MethodPut, "/api/household/"+person+"/name", map[string]any{"name": name})
+	}
+	k.library(t, map[string][]byte{
+		"Kim/diary.json": []byte(`{"texts":["I found a cactus"]}`),
+		"trip.json":      []byte(`{"description":"Kim's notes","texts":["We missed the train"]}`),
+		"🦊/den.json":     []byte(`{"texts":["It rained"]}`),
+	})
+	k.runJobs(t)
+	k.expectMemories(t, "the texts", `someday Kim: I found a cactus
+someday Kim: We missed the train (Kim's notes)
+someday 🦊: It rained`)
 }
 
 func TestMemoriesFromTelegramKnowWhoseTheyAre(t *testing.T) {

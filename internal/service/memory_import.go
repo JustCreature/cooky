@@ -229,6 +229,10 @@ func (r *memoryImport) importTexts(ctx context.Context, name string, info fs.Fil
 	var file textFile
 	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &file); err != nil {
 		slog.WarnContext(ctx, `memory file skipped, it must look like {"description": "...", "texts": ["...", "..."]}`, "file", name, "err", err)
+		if r.now().Sub(info.ModTime()) >= importPause { // otherwise it may still be copied, so the next round looks again
+			r.texts[name] = version
+		}
+		return nil // also when only one of the texts is broken: the log says that the file was skipped
 	}
 	person := cmp.Or(personIn(file.Description, r.people), r.owner(name))
 	for i, text := range file.Texts {
@@ -278,6 +282,9 @@ func personIn(text string, people []domain.Profile) (person string) {
 	for _, p := range people {
 		for _, name := range []string{p.DisplayName, p.Person} {
 			name = strings.TrimSpace(words(name))
+			if name == "" { // only an emoji, for example, which would be in every text
+				continue
+			}
 			if !strings.Contains(words(text), " "+name+" ") && !strings.Contains(words(text), " "+name+"s ") {
 				continue
 			}
