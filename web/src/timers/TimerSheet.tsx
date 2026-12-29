@@ -8,6 +8,7 @@ import { Button, Field, Note, NumberField } from "../ui/controls";
 import { readAmount } from "../ui/numbers";
 import { Pills } from "../ui/Pills";
 import { Sheet } from "../ui/Sheet";
+import { emptied } from "../ui/typed";
 import { useBusy } from "../ui/useBusy";
 import { counted, countsDown, isOver, isPaused, type KitchenTimer, tintOf } from "./timers";
 import { extendTimer, removeTimer, runTimer, startTimer, useTimers } from "./TimersContext";
@@ -44,10 +45,10 @@ function NewTimer() {
     }
     const warning = Math.round((readAmount(warn, "Warn at minute") ?? 0) * 60) || undefined;
     await startTimer(name, length, waits, warning);
-    setName("");
-    setMinutes("");
-    setSeconds("");
-    setWarn("");
+    setName(emptied(name));
+    setMinutes(emptied(minutes));
+    setSeconds(emptied(seconds));
+    setWarn(emptied(warn));
   };
   const pick = (value: string) => {
     setMinutes(value);

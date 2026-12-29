@@ -10,6 +10,7 @@ import { useKept } from "../../ui/kept";
 import { Pills } from "../../ui/Pills";
 import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError } from "../../ui/toast";
+import { emptied } from "../../ui/typed";
 import { useBusy } from "../../ui/useBusy";
 import { DropList } from "./DropList";
 import { ReelPlayer } from "./ReelPlayer";
@@ -76,7 +77,7 @@ function AddLink({ onAdded }: { onAdded: (drop: Drop) => void }) {
     setBusy(true);
     change("media", api.POST("/api/media", { body: { url: url.trim() } }))
       .then((drop) => {
-        setUrl("");
+        setUrl(emptied(url));
         onAdded(drop);
       })
       .catch(showError)
