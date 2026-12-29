@@ -37,7 +37,8 @@ type Pick struct {
 	Confidence float64 // from 0 to 1
 }
 
-// Choose answers all questions, which have IDs like the options. The situation is what all of them are about.
+// Choose answers all questions, which have IDs like the options. The situation is what all of them are about. Every pick is one
+// of the options, and a question can stay without one.
 func (j *Judge) Choose(ctx context.Context, situation string, questions map[string]Choice) (map[string]Pick, error) {
 	picks, err := first(ctx, j.decide, func(ctx context.Context, model string) (map[string]Pick, error) {
 		return j.decide.decide(ctx, model, situation, questions)
@@ -64,9 +65,11 @@ func (c *Client) decide(ctx context.Context, model, situation string, questions 
 	}
 	picks := map[string]Pick{}
 	for id, a := range res.CreateDecisionResponse.GetAnswers() {
-		picks[id] = Pick{a.ChoiceAnswer.GetChoice(), a.ChoiceAnswer.GetConfidence()}
+		if _, known := questions[id].Options[a.ChoiceAnswer.GetChoice()]; known {
+			picks[id] = Pick{a.ChoiceAnswer.GetChoice(), a.ChoiceAnswer.GetConfidence()}
+		}
 	}
-	if len(picks) < len(questions) {
+	if len(picks) < len(questions) { // another model can do better
 		return nil, errEmpty
 	}
 	slog.InfoContext(ctx, "gemini decided", "model", model, "questions", len(questions))
