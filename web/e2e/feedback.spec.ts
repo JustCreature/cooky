@@ -59,6 +59,24 @@ test("shows what has become of feedback", async ({ page, request }) => {
   await expect(item.getByRole("button", { name: "Open the pull request" })).toHaveCount(0);
 });
 
+test("keeps what was done last in sight, however old it is", async ({ page, request }) => {
+  await request.post("/api/feedback", { data: { text: "The oldest wish" } });
+  for (let n = 1; n <= 10; n++) {
+    await request.post("/api/feedback", { data: { text: `Newer wish ${n}` } });
+  }
+  const all: { id: number; text: string }[] = await (await request.get("/api/feedback")).json();
+  for (const { id } of all.filter(({ text }) => text.startsWith("Newer wish"))) {
+    await request.patch(`/api/feedback/${id}`, { data: { addressed: true } });
+  }
+  await page.goto("/");
+  await page.getByRole("button", { name: "Feedback" }).click();
+  const sheet = page.getByRole("dialog", { name: "Feedback" });
+  page.once("dialog", (question) => void question.accept(""));
+  await sheet.getByRole("group", { name: "The oldest wish" }).getByRole("button", { name: "Done" }).click();
+  await sheet.getByRole("group", { name: "The oldest wish" }).getByRole("button", { name: "Reopen" }).click();
+  await expect(sheet.getByRole("group", { name: "The oldest wish" }).getByRole("button", { name: "Done" })).toBeVisible();
+});
+
 test("keeps the text when it cannot be stored", async ({ page }) => {
   await page.route("**/api/feedback", (route) => route.fulfill({ status: 500, json: { detail: "The disk is full" } }));
   await page.goto("/");
