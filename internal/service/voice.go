@@ -314,6 +314,22 @@ func (s *Voice) control(ctx context.Context, timers []domain.Timer, now time.Tim
 		return l.say("All steps are done. Enjoy your meal!"), nil, nil
 	}
 	running, paused := soonest(timers, domain.TimerRunning, now), soonest(timers, domain.TimerPaused, now)
+	if meant := meantStep(timers, wish.Timer, now); meant != nil && wish.Kind != voiceNext && wish.Kind != voiceRepeat {
+		switch current, running, paused = meant, nil, nil; meant.Status {
+		case domain.TimerRunning:
+			running = meant
+		case domain.TimerPaused:
+			if paused = meant; wish.Kind == voiceStop {
+				return l.say("Paused: %s, %s.", meant.Label, l.timeLeft(meant.Remaining(now))), nil, nil
+			}
+		case domain.TimerDone:
+			return l.say("%s is done.", meant.Label), nil, nil
+		case domain.TimerIdle:
+			if wish.Kind == voiceStop {
+				return l.say("%s has not started yet.", meant.Label), nil, nil
+			}
+		}
+	}
 	timer := cmp.Or(running, paused, current)
 	switch wish.Kind {
 	case voiceNext:

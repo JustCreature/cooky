@@ -179,6 +179,49 @@ func TestVoiceTellsTimersAndStepsApart(t *testing.T) {
 	})
 }
 
+// People say which one they mean, and another one must not end instead.
+func TestVoiceNeverTakesAnotherTimerThanTheOneThatWasSaid(t *testing.T) {
+	k := start(t)
+	k.hears("One minute for the boiled eggs", "timer", "Boiled eggs", 1, 0)
+	k.hears("Nine minutes for the fried eggs", "timer", "Fried eggs", 9, 0)
+	k.hears("Stop the potatoes", "stop", "potatoes", 0, 0)
+	k.hears("Two more minutes for the pasta", "adjust", "pasta", 2, 0)
+	k.hears("Two more minutes for the eggs", "adjust", "eggs", 2, 0)
+	k.hears("Stop the timer", "stop", "Timer", 0, 0)
+	k.hears("Stop the eggs", "stop", "eggs", 0, 0)
+	k.conversation(t, "en", []voiceLine{
+		{"One minute for the boiled eggs", "Started: Boiled eggs, 1 minute left.", 0},
+		{"Stop the potatoes", "Which one: Boiled eggs?", 0},
+		{"Nine minutes for the fried eggs", "Started: Fried eggs, 9 minutes left.", 0},
+		{"Stop the potatoes", "Which one: Boiled eggs, Fried eggs?", 2 * time.Minute}, // although one of them is over
+		{"Two more minutes for the pasta", "Which one: Boiled eggs, Fried eggs?", 0},
+		{"Two more minutes for the eggs", "Which one: Boiled eggs, Fried eggs?", 0},
+		{"Stop the timer", "Boiled eggs is done.", 0}, // that is no name
+		{"One minute for the boiled eggs", "Started: Boiled eggs, 1 minute left.", 0},
+		{"Stop the eggs", "Fried eggs is done. Boiled eggs is done.", 10 * time.Minute},
+	})
+	k.expectTimers(t, "at the end", "")
+}
+
+func TestVoiceTakesTheStepThatWasSaid(t *testing.T) {
+	k := start(t)
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.hears("Stop the noodles", "stop", "noodles", 0, 0)
+	k.hears("How long do the noodles need", "left", "noodles", 0, 0)
+	k.hears("Start the noodles", "start", "noodles", 0, 0)
+	k.hears("Stop the broth", "stop", "broth", 0, 0)
+	k.conversation(t, "en", []voiceLine{
+		{"next step", "Step 2: Simmer broth. Add stock and miso.", 0},
+		{"start", "Started: Simmer broth, 12 minutes left.", 0},
+		{"Stop the noodles", "Cook noodles has not started yet.", 0},
+		{"How long do the noodles need", "Cook noodles has not started yet.", 0},
+		{"Start the noodles", "Started: Cook noodles, 3 minutes left.", 0},
+		{"Stop the broth", "Paused: Simmer broth, 11 minutes left.", time.Minute},
+		{"Stop the broth", "Paused: Simmer broth, 11 minutes left.", time.Minute}, // and the noodles go on
+		{"how long is left", "Cook noodles: 1 minute left.", 0},
+	})
+}
+
 func TestTheAssistantUsesTimers(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)

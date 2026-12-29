@@ -39,9 +39,10 @@ func (s *Voice) ownTimer(ctx context.Context, steps []domain.Timer, wish voiceWi
 		return "", false, err
 	}
 	step := cmp.Or(soonest(steps, domain.TimerRunning, now), soonest(steps, domain.TimerPaused, now))
+	said, known := saysName(wish.Timer), false
 	if meant := named(timers, wish.Timer); len(meant) > 0 {
-		timers, step = meant, nil
-	} else if slices.ContainsFunc(steps, func(t domain.Timer) bool { return soundsLike(t.Label, wish.Timer) }) {
+		timers, step, said, known = meant, nil, true, true
+	} else if meantStep(steps, wish.Timer, now) != nil {
 		return "", false, nil
 	}
 
@@ -57,12 +58,14 @@ func (s *Voice) ownTimer(ctx context.Context, steps []domain.Timer, wish voiceWi
 	}
 	// Without a name, people mean what is over: "stop" is for all of those, and "two more minutes" for the only one.
 	over := slices.DeleteFunc(slices.Clone(timers), func(t domain.KitchenTimer) bool { return !t.Over(now) })
+	allOver := len(over) == len(timers)
 	switch {
-	case len(over) == 1, len(over) > 1 && wish.Kind == voiceStop:
+	case !said && (len(over) == 1 || len(over) > 1 && wish.Kind == voiceStop):
 		timers, step = over, nil
-	case len(over) == 0 && step != nil && step.Remaining(now) <= 0:
+	case !said && len(over) == 0 && step != nil && step.Remaining(now) <= 0:
 		return "", false, nil
-	case len(timers) > 1 || step != nil:
+	case known && allOver && wish.Kind == voiceStop:
+	case len(timers) > 1, step != nil, said && !known: // never do something with another one than people have said
 		names := make([]string, 0, len(timers)+1)
 		for _, t := range timers {
 			names = append(names, t.Name)
@@ -125,6 +128,25 @@ func named(timers []domain.KitchenTimer, name string) []domain.KitchenTimer {
 		}
 	}
 	return similar
+}
+
+// saysName reports whether somebody has said which timer they mean, and not only "the timer".
+func saysName(said string) bool {
+	return !slices.Contains([]string{"", "timer", "the timer", "der timer", "den timer"}, plainWords(said))
+}
+
+// meantStep returns the step whose name somebody has said, or nil. Of several, it is the one that needs somebody first.
+func meantStep(steps []domain.Timer, name string, now time.Time) *domain.Timer {
+	similar := slices.DeleteFunc(slices.Clone(steps), func(t domain.Timer) bool { return !soundsLike(t.Label, name) })
+	if meant := cmp.Or(soonest(similar, domain.TimerRunning, now), soonest(similar, domain.TimerPaused, now)); meant != nil {
+		return meant
+	}
+	for i, t := range similar {
+		if t.Status == domain.TimerIdle || i == len(similar)-1 {
+			return &similar[i]
+		}
+	}
+	return nil
 }
 
 func soundsLike(name, said string) bool {
