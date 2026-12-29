@@ -263,7 +263,7 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 				continue
 			}
 			// There is nothing earlier. The plan is still good, and the same question again only costs time and quota.
-			if len(plan.Calls) == 0 {
+			if len(plan.Calls) == 0 && strings.TrimSpace(plan.Reply) == "" {
 				conversation = append(conversation, domain.ChatMessage{Role: domain.ChatUser, Text: "There are no earlier photos or messages. Answer with what you have."})
 				continue
 			}

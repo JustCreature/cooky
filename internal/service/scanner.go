@@ -106,15 +106,16 @@ func (s *Scanner) Known(ctx context.Context, id int64, barcode string) (*domain.
 
 // Package makes sure that the fridge knows the product that somebody ate from a package. Known is what Known has found. What the
 // barcode says goes before what was read from the nutrition table: first our own fridge, then Open Food Facts. The source is
-// empty when nobody has read a table. The grams are what was eaten. After an error, the picture of seen still belongs to the caller.
-func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64) (domain.Product, error) {
+// empty when nobody has read a table. The grams are what was eaten, and check can refuse the product before anything is stored. After an
+// error, the picture of seen still belongs to the caller.
+func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64, check func(domain.ProductDraft) error) (domain.Product, error) {
 	if known != nil && known.HasNutrition() && (known.Barcode != "" || seen.Draft.Barcode == "") {
 		if seen.Draft.Image == "" || known.Image != "" {
 			s.uploads.Remove(ctx, seen.Draft.Image)
 			return *known, nil // nothing to learn
 		}
 		picture := domain.ScanResult{Draft: domain.ProductDraft{Image: seen.Draft.Image}, Origin: domain.Origin{Source: domain.SourceShopping}}
-		return s.fridge.Remember(ctx, known, picture, grams)
+		return s.fridge.Remember(ctx, known, picture, grams, check)
 	}
 	photo := seen.Draft.Image
 	if seen.Draft.Barcode != "" {
@@ -129,7 +130,7 @@ func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domai
 	var product domain.Product
 	err := fmt.Errorf("%w: nobody knows the values of this barcode, so per_100g from the nutrition table is needed", domain.ErrInvalid)
 	if seen.Source != "" || known != nil && known.HasNutrition() {
-		product, err = s.fridge.Remember(ctx, known, seen, grams)
+		product, err = s.fridge.Remember(ctx, known, seen, grams, check)
 	}
 	if seen.Draft.Image != photo { // Open Food Facts has a better one
 		switch {

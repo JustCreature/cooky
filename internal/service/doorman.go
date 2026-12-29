@@ -124,8 +124,10 @@ func (d *doorman) Next() (gemini.Moment, error) {
 			d.meant, d.heard = forKitchen, ""
 		case late && wishOf(d.held.Calls) != "":
 			d.meant, d.heard = d.whoIsMeant(wishOf(d.held.Calls)), ""
-		case d.heard == "", late && !d.held.Finished:
+		case late && !d.held.Finished:
 			return nothing, nil
+		case late: // no words will come any more
+			d.meant, d.heard = d.whoIsAnswered(d.held.Said), ""
 		default:
 			d.meant = d.whoIsMeant(d.heard)
 		}
@@ -168,14 +170,28 @@ func wishOf(calls []gemini.Call) string {
 	return ""
 }
 
-// whoIsMeant asks the judge about what was said. When nobody can tell, the model has decided it by answering.
+// whoIsMeant asks the judge about what was said.
 func (d *doorman) whoIsMeant(heard string) verdict {
+	return d.judged(fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)))
+}
+
+// whoIsAnswered asks the judge about a sentence of which only the answer is known. Without an answer in words, nobody can say that the
+// assistant was meant.
+func (d *doorman) whoIsAnswered(answer string) verdict {
+	if strings.TrimSpace(answer) == "" {
+		return private
+	}
+	return d.judged(fmt.Sprintf("Now somebody says something, but the words are missing. The assistant would answer: %q. Who was meant?", lastOf(strings.TrimSpace(answer), mostHeard)))
+}
+
+// judged lets the judge answer a question. When nobody can tell, the model has decided it by answering.
+func (d *doorman) judged(question string) verdict {
 	situation := someoneTalks + "\n" + d.situation
 	if d.context != "" {
 		situation += "\n\nThey have talked with it a moment ago:" + d.context
 	}
 	picks, err := d.judge.Choose(d.ctx, situation, map[string]gemini.Choice{"meant": {
-		Question: fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)),
+		Question: question,
 		Options: map[string]string{
 			"assistant": "The assistant: a question or an order that it can fulfil, or a report about what they ate, bought or ran out of, which it writes down",
 			"other":     "The other person, somebody on the phone, or nobody: private talk, a request that needs hands, a radio",

@@ -291,3 +291,12 @@ func TestTheAssistantHearsThatThereIsNothingEarlierToSee(t *testing.T) {
 		t.Error("the second question does not say that there is nothing to see")
 	}
 }
+
+// A model that wants to look at earlier photos often has the answer already, and there are none.
+func TestAnAnswerIsNotAskedForTwice(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.operate(`{"calls":[],"final":false,"look":true,"read_messages":0,"reply":"Eight minutes."}`, plan(t, "Asked again.", 0))
+	k.remote.telegram.receive(partnerA, "How long do eggs take?")
+	k.waitForMessage(t, "to 101: Eight minutes.")
+}

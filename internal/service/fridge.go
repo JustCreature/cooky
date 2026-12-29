@@ -133,7 +133,7 @@ func (s *Fridge) replacedChecks(ctx context.Context, id int64) error {
 // Remember makes sure that the fridge knows a product that somebody ate from its package, so that people find it and can buy it again.
 // A new one has the packages that these grams came from, and is out when nobody knows what a package holds. One that is there keeps its stock
 // and its name, and learns the rest. Known is nil when only the name may match.
-func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64) (domain.Product, error) {
+func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64, check func(domain.ProductDraft) error) (domain.Product, error) {
 	s.adding.Lock()
 	defer s.adding.Unlock()
 	d := seen.Draft
@@ -155,6 +155,9 @@ func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domai
 		if opened := draft.Opened(grams); bought && opened > 0 {
 			draft.Measure(opened)
 		}
+		if err := check(draft); err != nil {
+			return *known, err
+		}
 		if err := s.UpdateProduct(ctx, known.ID, draft, origin, seen.PackageName); err != nil {
 			return *known, err
 		}
@@ -166,6 +169,9 @@ func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domai
 	d.StockStatus = domain.StockOut
 	d.Measure(d.Opened(grams))
 	d, err := s.checked(ctx, d, 0)
+	if err == nil {
+		err = check(d)
+	}
 	if err != nil {
 		return domain.Product{}, err
 	}

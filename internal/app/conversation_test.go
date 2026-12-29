@@ -314,6 +314,27 @@ func TestAnOrderWhoseWordsNeverCome(t *testing.T) {
 	}
 }
 
+// The same with an answer: it was never heard, or judged by the private talk before it.
+func TestAnAnswerWhoseWordsNeverCome(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.pick("not make calls", "private talk")
+	k.remote.gemini.pick("your mother", "private talk")
+	k.remote.gemini.pick("Eight minutes", "an order")
+	k.remote.gemini.pick("at the end", "an order")
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(said("I do not make calls."), finished, said("Eight "), said("minutes."), finished,
+			heard("Did you call your mother?"), said("I do not make calls."), finished,
+			heard("And your mother?")) // the model stays silent
+		time.Sleep(2600 * time.Millisecond) // long enough for another sentence
+		gemini.send(said("Salt it at the end."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	want := "ready\nsaid Eight minutes.\nsound 6\nfinished\nsaid Salt it at the end.\nsound 3\nfinished\nend"
+	if got := happenings(t, conn); got != want {
+		t.Errorf("events =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestWorkGoesOnAfterHangingUp(t *testing.T) {
 	k := start(t)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
