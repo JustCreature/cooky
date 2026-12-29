@@ -34,6 +34,7 @@ type Gemini struct {
 	closed  map[string]time.Time // models without quota, and when they have some again
 	slow    map[string]rest      // overloaded models, which are asked last for a while
 	refused map[string]bool      // "model level" that the model does not support
+	hurry   time.Duration        // the least patience of all kinds of questions: who answers faster than that is fast enough for everybody
 }
 
 // Connect prepares the connection. Without a key every question returns domain.ErrUnavailable, so the rest of the app
@@ -76,6 +77,11 @@ type Client struct {
 
 // For returns a client for one kind of question.
 func (g *Gemini) For(task Task) *Client {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.hurry == 0 || task.Patience > 0 && task.Patience < g.hurry {
+		g.hurry = task.Patience
+	}
 	return &Client{shared: g, task: task}
 }
 

@@ -315,10 +315,15 @@ func TestOnlyPatientQuestionsAskAModelThatIsABitSlow(t *testing.T) {
 	with(t, map[string]http.HandlerFunc{"best": takes(5*time.Second, says("best"))}, func(t *testing.T, fake *google, g *gemini.Gemini) {
 		expect(t, g.For(hurried("best", "good")), "good")
 		expect(t, g.For(hurried("best", "good")), "good")
-		expect(t, g.For(task("best", "good")), "best") // which waits for 8 seconds
-		if got := fake.models(); got != "best good good best" {
+		expect(t, g.For(task("best", "good")), "best")    // which waits for 8 seconds
+		expect(t, g.For(hurried("best", "good")), "good") // 5 seconds are still too long for this one
+		expect(t, g.For(task("best", "good")), "best")
+		if got := fake.models(); got != "best good good best good best" {
 			t.Errorf("asked %s", got)
 		}
+		fake.behave = nil // now it is fast for everybody
+		expect(t, g.For(task("best", "good")), "best")
+		expect(t, g.For(hurried("best", "good")), "best")
 	})
 }
 

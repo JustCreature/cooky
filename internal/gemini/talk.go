@@ -70,7 +70,7 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool) (*
 	for _, t := range c.turns() {
 		session, err := c.connect(ctx, t.model, cfg)
 		if err == nil {
-			c.shared.fastEnough(t.model)
+			c.shared.answered(t.model, 0, c.task.Patience) // connecting shows that it works again
 			slog.InfoContext(ctx, "gemini talks", "model", t.model)
 			return &Talk{session: session}, nil
 		}
