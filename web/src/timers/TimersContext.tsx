@@ -17,6 +17,12 @@ export const useTimers = () => useContext(TimersContext);
 /** The height of the bubble with the timers, which floats above the bottom bar. Whatever else floats there is higher by that. */
 export const useBubbleSpace = () => (useTimers().length > 0 ? 68 : 0);
 
+/** How much of the screen that bubble covers from below. What fills the whole screen, such as a dialog, ends above that. */
+export function useCovered() {
+  const height = useBubbleSpace();
+  return height > 0 ? 88 + height : 0;
+}
+
 /** Without seconds, it is a stopwatch. A countdown can wait until somebody starts it. */
 export const startTimer = (name: string, seconds?: number, waits?: boolean, warn_seconds?: number) =>
   change("timers", api.POST("/api/timers", { body: { name: name.trim() || undefined, seconds, waits, warn_seconds } }));

@@ -52,7 +52,8 @@ export function Improvisation({ id }: { id: number }) {
 function Header({ dish }: { dish: Improvised }) {
   const { id, title, cooking_since, writing, recipe_id, notes, eaten } = dish;
   const [sheet, setSheet] = useState<"eaten" | "split">();
-  const [folded] = useFolded();
+  const details = useFolded(id);
+  const [folded] = details;
   const [busy, run] = useBusy();
   const params = { path: { id } };
   const cooking = cooking_since !== undefined;
@@ -96,7 +97,7 @@ function Header({ dish }: { dish: Improvised }) {
           <NoteForm id={id} />
         </>
       )}
-      <ActionBar actions={actions} time={<Elapsed seconds={(now) => spent(dish, now)} paused={!cooking} />} />
+      <ActionBar details={details} actions={actions} time={<Elapsed seconds={(now) => spent(dish, now)} paused={!cooking} />} />
       {writing === "failed" && <Note>Gemini could not write the recipe. Your notes are safe, so try it again later.</Note>}
       {sheet === "eaten" && <EatenSheet dish={dish} onClose={() => setSheet(undefined)} />}
       {sheet === "split" && <SplitSheet dish={dish} onClose={() => setSheet(undefined)} />}

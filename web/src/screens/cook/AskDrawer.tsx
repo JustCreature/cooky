@@ -4,7 +4,7 @@ import { type DimensionValue, Modal, Pressable, ScrollView, type ScrollViewInsta
 import { api, type Schemas, unwrap } from "../../api/client";
 import { color, radius } from "../../theme";
 import { Button, Field } from "../../ui/controls";
-import { useBubbleSpace } from "../../timers/TimersContext";
+import { useCovered } from "../../timers/TimersContext";
 import { showError } from "../../ui/toast";
 
 type Message = Schemas["ChatMessage"];
@@ -22,7 +22,7 @@ export function AskDrawer({ recipe, visible, onClose }: AskDrawerProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const timers = useBubbleSpace(); // they are on top of it
+  const covered = useCovered();
   const log = useRef<ScrollViewInstance>(null);
 
   const ask = async (question: string) => {
@@ -50,7 +50,7 @@ export function AskDrawer({ recipe, visible, onClose }: AskDrawerProps) {
     <Modal visible={visible} transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable aria-label="Close chat" onPress={onClose} style={styles.outside} />
-        <View role="complementary" aria-label="Ask Gemini" style={[styles.drawer, timers > 0 && { paddingBottom: 88 + timers }]}>
+        <View role="complementary" aria-label="Ask Gemini" style={[styles.drawer, covered > 0 && { paddingBottom: covered }]}>
           <View style={styles.header}>
             <View style={styles.fill}>
               <Text role="heading" style={styles.title}>Ask Gemini</Text>
