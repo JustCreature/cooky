@@ -150,6 +150,11 @@ func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domai
 	}
 	if known != nil {
 		draft, origin := informed(*known, d, seen.Origin)
+		// Ticked off on the shopping list, when nobody knew what a package holds. Now it is known, and this is the first one opened.
+		bought := !known.HasNutrition() && known.Package == nil && known.Quantity == nil && known.StockStatus == domain.StockHave
+		if opened := draft.Opened(grams); bought && opened > 0 {
+			draft.Measure(opened)
+		}
 		if err := s.UpdateProduct(ctx, known.ID, draft, origin, seen.PackageName); err != nil {
 			return *known, err
 		}

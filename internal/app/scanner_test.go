@@ -32,6 +32,7 @@ const (
 	unknownCode  = "4012345678925"
 	sizelessCode = "4012345678932" // Open Food Facts knows the nutrition, but not how much is in the package
 	bareCode     = "4012345678949" // Open Food Facts has no picture of it
+	pictureCode  = "4012345678956" // Open Food Facts has a picture of it, but no nutrition
 	front        = "front"         // a photo that is red and has no barcode
 )
 
@@ -43,6 +44,8 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 		size = `"product_quantity":"300","product_quantity_unit":"g",`
 	}
 	switch strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v2/product/"), ".json") {
+	case pictureCode:
+		_, _ = fmt.Fprintf(w, `{"status":1,"product":{"product_name":"Oat milk","image_front_url":%q,"nutriments":{}}}`, picture)
 	case bareCode:
 		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Crackers",`+size+`"nutriments":{"energy-kcal_100g":440,"proteins_100g":10,"fat_100g":12,"carbohydrates_100g":70}}}`)
 	case misoCode:
