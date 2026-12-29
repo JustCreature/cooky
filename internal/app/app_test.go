@@ -98,14 +98,17 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // start also lets the test run in parallel: every kitchen has its own server, database and fakes.
-func start(t *testing.T) kitchen {
+// The files are in its data folder before it starts.
+func start(t *testing.T, files ...file) kitchen {
 	t.Helper()
 	t.Parallel()
-	return startAlone(t)
+	return startAlone(t, files...)
 }
 
+type file struct{ name, content string }
+
 // startAlone is for tests that change something global. They run before all parallel tests continue.
-func startAlone(t *testing.T) kitchen {
+func startAlone(t *testing.T, files ...file) kitchen {
 	t.Helper()
 	fake := &remote{photo: photo(t, "")}
 	external := httptest.NewServer(fake)
@@ -117,6 +120,11 @@ func startAlone(t *testing.T) kitchen {
 		t.Fatal(err)
 	}
 	cfg.DataDir, cfg.WeatherURL, cfg.PhotosURL = t.TempDir(), external.URL, external.URL
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(cfg.DataDir, f.name), []byte(f.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	conn, err := repo.Open(t.Context(), cfg.DBPath())
 	if err != nil {
 		t.Fatal(err)

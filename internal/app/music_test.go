@@ -32,6 +32,7 @@ type spotifyFake struct {
 	volume    int
 	track     int
 	requests  int
+	wait      func() // before a request to the player is answered
 }
 
 func (f *spotifyFake) set(change func(*spotifyFake)) {
@@ -81,6 +82,12 @@ func (f *spotifyFake) owner(kind, token string) string {
 }
 
 func (f *spotifyFake) player(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	wait := f.wait
+	f.mu.Unlock()
+	if wait != nil {
+		wait()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	person := f.owner("access", strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
@@ -377,6 +384,75 @@ func TestSpotifyAccountsMustBeRegistered(t *testing.T) {
 	k.remote.spotify.set(func(f *spotifyFake) { f.stranger = "" })
 	call[any](t, k, http.MethodPost, "/api/music/control/play", nil)
 	eventually(t, "no more problem", func() bool { return k.music(t).Problem == "" })
+}
+
+// Before a household could have several accounts, the file had only the tokens of one.
+func TestSpotifySignInOfAnOlderVersion(t *testing.T) {
+	k := start(t, file{"spotify.json", `{"access_token":"access-Alex-1","refresh_token":"refresh-Alex-1","expires":"2026-12-25T10:00:00Z"}`})
+	k.remote.spotify.set(func(f *spotifyFake) { f.tokens, f.newest, f.track, f.speaker = 1, map[string]int{"Alex": 1}, 1, "tv" })
+	if m := k.music(t); !m.Connected || k.accounts(t) != "Spotify account*" {
+		t.Errorf("music = %+v, want the account to stay connected", m)
+	}
+	call[any](t, k, http.MethodPost, "/api/music/control/play", nil)
+	k.runJobs(t)
+	eventually(t, "the name of the account", func() bool { return k.accounts(t) == "Alex*" })
+	k.arrive(t, "sam", "/")
+	call[any](t, k, http.MethodPut, "/api/music/account", map[string]any{"id": "id-Alex"})
+	k.arrive(t, "good", "/")
+	if got := k.accounts(t); got != "Alex* Sam" {
+		t.Errorf("accounts = %s, want the same one after signing in again", got)
+	}
+}
+
+func TestSpotifyProblemBelongsToOneAccount(t *testing.T) {
+	k := start(t) // without runJobs, nobody asks what plays: a command or signing in has to be enough
+	k.connectMusic(t)
+	refuse := func(person string) {
+		t.Helper()
+		k.remote.spotify.set(func(f *spotifyFake) { f.stranger = "Alex" })
+		k.send(t, http.MethodPost, "/api/music/control/play", nil)
+		if k.music(t).Problem == "" {
+			t.Error("no problem, although Spotify refuses the account")
+		}
+		k.remote.spotify.set(func(f *spotifyFake) { f.stranger = person })
+	}
+	refuse("")
+	call[any](t, k, http.MethodPost, "/api/music/control/play", nil)
+	if problem := k.music(t).Problem; problem != "" {
+		t.Errorf("after a command that worked: %s", problem)
+	}
+	refuse("")
+	call[any](t, k, http.MethodGet, "/api/music/speakers", nil)
+	if problem := k.music(t).Problem; problem != "" {
+		t.Errorf("after the speakers: %s", problem)
+	}
+	refuse("")
+	k.arrive(t, "good", "/")
+	if problem := k.music(t).Problem; problem != "" {
+		t.Errorf("after signing in again: %s", problem)
+	}
+
+	// Somebody chooses another account while Spotify still thinks about the first one.
+	k.arrive(t, "sam", "/")
+	call[any](t, k, http.MethodPut, "/api/music/account", map[string]any{"id": "id-Alex"})
+	asked, answer := make(chan struct{}), make(chan struct{})
+	k.remote.spotify.set(func(f *spotifyFake) {
+		f.stranger = "Alex"
+		f.wait = func() { close(asked); <-answer }
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		k.send(t, http.MethodPost, "/api/music/control/play", nil)
+	}()
+	<-asked
+	k.remote.spotify.set(func(f *spotifyFake) { f.wait = nil })
+	call[any](t, k, http.MethodPut, "/api/music/account", map[string]any{"id": "id-Sam"})
+	close(answer)
+	<-done
+	if m := k.music(t); m.Problem != "" || k.accounts(t) != "Alex Sam*" {
+		t.Errorf("music = %+v, want no problem for Sam", m)
+	}
 }
 
 func TestSpotifyLimitIsKept(t *testing.T) {

@@ -76,7 +76,11 @@ func (s *Music) FinishLogin(ctx context.Context, state, code, refusal string) er
 		s.spotify.CancelLogin(state)
 		return nil
 	}
-	return s.changed(s.spotify.FinishLogin(ctx, state, code))
+	err := s.changed(s.spotify.FinishLogin(ctx, state, code))
+	if err == nil {
+		s.update(func(m *domain.Music) { m.Problem = "" }) // signing in fails for an account that Spotify refuses
+	}
+	return err
 }
 
 // UseAccount lets another account play that has signed in before.
@@ -132,28 +136,32 @@ func (s *Music) Command(ctx context.Context, command string) error {
 	case MusicPrevious:
 		run = s.spotify.Previous
 	}
-	return s.do(run(ctx), after)
+	return s.do(func() error { return run(ctx) }, after)
 }
 
 // SetVolume changes the volume of the active speaker.
 func (s *Music) SetVolume(ctx context.Context, percent int) error {
-	return s.do(s.spotify.SetVolume(ctx, percent), func(m *domain.Music) { m.Speaker.Volume = percent })
+	return s.do(func() error { return s.spotify.SetVolume(ctx, percent) }, func(m *domain.Music) { m.Speaker.Volume = percent })
 }
 
 // Speakers lists the devices that are online.
 func (s *Music) Speakers(ctx context.Context) ([]domain.Speaker, error) {
-	speakers, err := s.spotify.Speakers(ctx)
-	return speakers, s.check(err)
+	var speakers []domain.Speaker
+	err := s.ask(func() (err error) {
+		speakers, err = s.spotify.Speakers(ctx)
+		return err
+	})
+	return speakers, err
 }
 
 // MoveTo continues the music on another speaker.
 func (s *Music) MoveTo(ctx context.Context, speaker string) error {
-	return s.do(s.spotify.MoveTo(ctx, speaker), func(*domain.Music) {})
+	return s.do(func() error { return s.spotify.MoveTo(ctx, speaker) }, func(*domain.Music) {})
 }
 
 // do shows the expected result at once and lets Spotify confirm it a moment later.
-func (s *Music) do(err error, after func(*domain.Music)) error {
-	if s.check(err) != nil {
+func (s *Music) do(command func() error, after func(*domain.Music)) error {
+	if err := s.ask(command); err != nil {
 		return err
 	}
 	s.update(after)
@@ -161,13 +169,25 @@ func (s *Music) do(err error, after func(*domain.Music)) error {
 	return nil
 }
 
-func (s *Music) check(err error) error {
+// ask sends something to Spotify, and remembers whether it accepts the account.
+func (s *Music) ask(send func() error) error {
+	account := active(s.State())
+	err := send()
+	problem := ""
 	switch {
 	case errors.Is(err, spotify.ErrSignedOut):
 		s.takeAccounts()
+		return err
 	case errors.Is(err, spotify.ErrUnknownAccount): // removed from the dashboard since the sign-in
-		s.update(func(m *domain.Music) { m.Problem = "Spotify refuses this account" })
+		problem = "Spotify refuses this account"
+	case err != nil:
+		return err
 	}
+	s.update(func(m *domain.Music) {
+		if active(*m) == account { // nobody has chosen another one meanwhile
+			m.Problem = problem
+		}
+	})
 	return err
 }
 
@@ -180,6 +200,10 @@ func (s *Music) refreshSoon() {
 
 // Run keeps the state up to date until ctx ends.
 func (s *Music) Run(ctx context.Context) {
+	if err := s.spotify.Identify(ctx); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "the owner of the spotify account stays unknown until the next start", "err", err)
+	}
+	s.takeAccounts()
 	var next time.Time // when Spotify may be asked again
 	for {
 		if s.hub.Watched() && s.State().Connected && !time.Now().Before(next) {
@@ -203,8 +227,11 @@ func (s *Music) Run(ctx context.Context) {
 // refresh asks Spotify what plays and returns how long to wait until the next time.
 func (s *Music) refresh(ctx context.Context) time.Duration {
 	account := active(s.State())
-	now, err := s.spotify.Playback(ctx)
-	if s.check(err) != nil {
+	var now spotify.Playback
+	if err := s.ask(func() (err error) {
+		now, err = s.spotify.Playback(ctx)
+		return err
+	}); err != nil {
 		var limit *spotify.LimitError
 		if errors.As(err, &limit) {
 			slog.WarnContext(ctx, "spotify limit reached", "wait", limit.Wait)
