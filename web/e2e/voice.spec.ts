@@ -99,7 +99,7 @@ test("the assistant talks and listens on all tabs until somebody turns it off", 
   await page.waitForTimeout(500);
   expect(server.calls).toEqual([""]);
   await talk(true);
-  await expect.poll(() => server.calls).toEqual(["", "?always=true"]);
+  await expect.poll(() => server.calls).toEqual(["", "?always=true&page=%23fridge"]);
   await expect.poll(() => server.heard).toBeGreaterThan(1);
   await expect.poll(() => server.told).toBeGreaterThan(0); // so that nobody hangs up meanwhile
   server.send("ready");
@@ -144,7 +144,7 @@ test("the assistant is still on after a reload", async ({ page }) => {
   await page.getByRole("tab", { name: "Cook" }).click();
   await expect(assistant).toHaveText(/Listening/);
   await talk(true);
-  await expect.poll(() => server.calls).toEqual(["", "?always=true"]);
+  await expect.poll(() => server.calls).toEqual(["", "?always=true&page=%23cook"]);
   await assistant.click();
   await page.reload();
   await expect(assistant).not.toBeChecked();
