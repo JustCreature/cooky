@@ -1,11 +1,15 @@
 import createClient from "openapi-fetch";
 
+import { place } from "../shell/tabs";
 import type { components, paths } from "./schema";
 import { live } from "./useLive";
 
 export type Schemas = components["schemas"];
 
 export const api = createClient<paths>({ baseUrl: window.location.origin });
+
+// The journal of the server says where somebody has changed something.
+api.use({ onRequest: ({ request }) => request.headers.set("X-Page", place()) });
 
 interface Result<T> {
   data?: T;

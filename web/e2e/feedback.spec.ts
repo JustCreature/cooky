@@ -2,8 +2,12 @@ import { expect, test } from "@playwright/test";
 
 test("stores feedback that was typed and said", async ({ page }) => {
   const stored: unknown[] = [];
+  const pages: (string | undefined)[] = []; // for the journal of the server
   await page.route("**/api/feedback", async (route) => {
-    if (route.request().method() === "POST") stored.push(route.request().postDataJSON());
+    if (route.request().method() === "POST") {
+      stored.push(route.request().postDataJSON());
+      pages.push(route.request().headers()["x-page"]);
+    }
     await route.continue();
   });
   await page.goto("/#macros");
@@ -39,6 +43,7 @@ test("stores feedback that was typed and said", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("Stored, thank you");
   await expect(form).toBeHidden();
   expect(stored).toEqual([{ text: "The numbers are small. The colors are hard to read.", page: "#macros" }]);
+  expect(pages).toEqual(["#macros"]);
 });
 
 test("shows what has become of feedback", async ({ page, request }) => {

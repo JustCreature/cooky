@@ -1,4 +1,5 @@
 import type { Schemas } from "../api/client";
+import { place } from "../shell/tabs";
 import { soundContext } from "./microphone";
 
 export type VoiceEvent = Schemas["VoiceEvent"];
@@ -62,6 +63,7 @@ export function converse(always: boolean, onEvent: (event: VoiceEvent) => void):
   let told = 0;
   const address = new URL("/api/voice/live", window.location.href.replace(/^http/, "ws"));
   if (always) address.searchParams.set("always", "true");
+  if (place()) address.searchParams.set("page", place());
   const socket = new WebSocket(address);
   socket.binaryType = "arraybuffer";
 
