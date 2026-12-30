@@ -175,6 +175,9 @@ you have. It remembers that name for the next time. A package with another barco
 A product can also have a quantity, in grams, millilitres or pieces. Enter it in the product form ("500 g", "1.5 l", "6"), or tell the bot
 "300 g rice left". Without one, *Have / Low / Out* works as before.
 
+**Pieces, grams or packages:** a product can know the size of its package, the pieces in it, and what one piece weighs. Two of them give the third: 400 g with 4 patties are
+100 g each. Then you can enter any of them in the diary, in a recipe or while cooking: "2 pieces" shows "= 200 g, 406 kcal" before you save. Without a weight, the app offers only what it can calculate.
+
 - **Cooking** takes away what you used when you finish the dish. Correct the amounts under *Used products* before that. At a quarter of
   a package the product becomes *Low*, at zero *Out*. Abandoned dishes take nothing.
 - **Eating** something from the fridge takes it out when you log it in the diary, on the screen or with "I ate 100 g of the cheese". Remove the
