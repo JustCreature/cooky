@@ -53,7 +53,7 @@ function structured(schema, question) {
   if (schema.properties.steps && !schema.properties.ingredients) return written;
   if (schema.properties.heard) return { heard: "It is too salty", kind: "answer", text: "Add some water.", minutes: 0, language: "en" };
   if (schema.properties.goods) return { name: "Dairy", goods: "milk, cheese", found: true };
-  if (schema.properties.found) return estimate;
+  if (schema.properties.found) return question === "What is this product?" ? { ...estimate, found: false } : estimate; // nothing can be read on the photos
   if (schema.properties.story) return { story: "Remember the goose?" };
   if (schema.properties.writing) return { text: "A menu at the sea", writing: "Fish 12", date: "" };
   if (Object.keys(schema.properties).join() === "text") return { text: "The colors are hard to read." };
