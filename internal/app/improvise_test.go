@@ -450,15 +450,15 @@ func TestACorrectionOfAnImprovisedDish(t *testing.T) {
 	}
 	part := partID(t, k.entries(t)[0], "Onions")
 
-	correct(http.StatusNoContent, map[string]any{"id": part, "grams": 100})
+	correct(http.StatusOK, map[string]any{"id": part, "grams": 100})
 	k.expectParts(t, "a product that is gone", "person1 50% 72: Onions 50/100 g", "person2 50% 72: Onions 50/100 g")
 	k.expectImprovisations(t, "a product that is gone", "Onions, paused 0m: Onions 100 g")
-	correct(http.StatusNoContent, map[string]any{"product_id": tofu.ID, "grams": 200}, map[string]any{"product_id": tofu.ID, "grams": 100},
+	correct(http.StatusOK, map[string]any{"product_id": tofu.ID, "grams": 200}, map[string]any{"product_id": tofu.ID, "grams": 100},
 		map[string]any{"id": part, "grams": 0}, map[string]any{"id": part, "grams": 150})
 	k.expectParts(t, "the last word counts", "person1 50% 180: Onions 75/150 g, Tofu 50/100 g", "person2 50% 180: Onions 75/150 g, Tofu 50/100 g")
 	k.expectImprovisations(t, "the last word counts", "Onions, paused 0m: Onions 150 g, Tofu 100 g")
 	k.expectLevels(t, "the last word counts", "Tofu have, 300 g")
-	correct(http.StatusNoContent, map[string]any{"product_id": tofu.ID, "grams": 0}, map[string]any{"product_id": tofu.ID, "grams": 50})
+	correct(http.StatusOK, map[string]any{"product_id": tofu.ID, "grams": 0}, map[string]any{"product_id": tofu.ID, "grams": 50})
 	correct(http.StatusUnprocessableEntity, map[string]any{"grams": 1})
 	correct(http.StatusNotFound, map[string]any{"id": 999, "grams": 1})
 	correct(http.StatusNotFound, map[string]any{"product_id": 999, "grams": 1})
@@ -469,7 +469,7 @@ func TestACorrectionOfAnImprovisedDish(t *testing.T) {
 	k.edit(t, id, map[string]any{"ingredients": []map[string]any{{"id": k.improvisation(t, id).Ingredients[0].ID, "amount": 100}}})
 	k.expectParts(t, "the product is back", "person1 50% 108: Onions 50/100 g, Tofu 25/50 g", "person2 50% 108: Onions 50/100 g, Tofu 25/50 g")
 	k.expectLevels(t, "the product is back", "Onions have, 1 kg; Tofu have, 350 g")
-	correct(http.StatusNoContent, map[string]any{"id": part, "grams": 0})
+	correct(http.StatusOK, map[string]any{"id": part, "grams": 0})
 	k.expectImprovisations(t, "without onions", "Onions, paused 0m: Tofu 50 g")
 }
 

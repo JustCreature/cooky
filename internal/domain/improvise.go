@@ -115,9 +115,12 @@ func (r Recipe) Corrected(amounts []PartAmount, parts []DishPart, products []Pro
 			return nil, nil, err
 		}
 		if at >= 0 {
-			a.ID, a.ProductID = parts[at].ID, 0
+			a.ID = parts[at].ID
 			if p := parts[at].ProductID; p != nil {
 				a.ProductID = *p
+			} else if a.ProductID != 0 { // now they say which product it was
+				changes = append(changes, r.holdsGone(parts[at], 0)...)
+				a.ID = 0
 			}
 		}
 		same := func(b PartAmount) bool { return a.ID == b.ID && a.ProductID == b.ProductID }
@@ -158,13 +161,19 @@ func (r Recipe) holds(p Product, grams float64) (changes []IngredientChange) {
 	return changes
 }
 
-// holdsGone is the same for a part whose product is gone. Nobody knows any more what a piece of it weighs, so the amount changes in proportion.
+// holdsGone is the same for a part whose product is gone, or that never had one. Nobody knows what a piece of it weighs, so the amount changes in
+// proportion, or it is in grams from now on.
 func (r Recipe) holdsGone(p DishPart, grams float64) (changes []IngredientChange) {
 	for _, i := range r.Ingredients {
-		if i.ProductID == nil && strings.EqualFold(i.Name, p.Name) && p.InDish > 0 {
-			amount := hundredths(i.Amount * grams / p.InDish)
-			changes = append(changes, IngredientChange{ID: i.ID, Remove: grams < crumb, Amount: &amount})
+		if i.ProductID != nil || !strings.EqualFold(i.Name, p.Name) {
+			continue
 		}
+		change := IngredientChange{ID: i.ID, Remove: grams < crumb, Amount: &grams, Unit: "g"}
+		if p.InDish > 0 {
+			amount := hundredths(i.Amount * grams / p.InDish)
+			change.Amount, change.Unit = &amount, ""
+		}
+		changes = append(changes, change)
 	}
 	return changes
 }
@@ -180,10 +189,11 @@ func (i Ingredient) Back(parts []DishPart) *DishPart {
 	return nil
 }
 
-// Differences is what has to change about a dish so that it has only these contents. What was a product that is gone stays in there.
+// Differences is what has to change about a dish so that it has only these contents. What was a product that is gone stays in there, and so does what
+// nobody can weigh.
 func Differences(parts []DishPart, contents []PartAmount) []PartAmount {
 	for _, p := range parts {
-		if p.ProductID != nil && !slices.ContainsFunc(contents, func(a PartAmount) bool { return a.ProductID == *p.ProductID }) {
+		if p.ProductID != nil && p.Missing != MissingWeight && !slices.ContainsFunc(contents, func(a PartAmount) bool { return a.ProductID == *p.ProductID }) {
 			contents = append(contents, PartAmount{ID: p.ID})
 		}
 	}
@@ -260,6 +270,9 @@ func (d EatenDish) weight() (grams float64) {
 	}
 	return grams
 }
+
+// AsWritten reports whether two parts are the same food in the same amount of a recipe.
+func (p DishPart) AsWritten(other DishPart) bool { return p.Same(other) && p.Amount == other.Amount }
 
 // Same reports whether two parts are the same food.
 func (p DishPart) Same(other DishPart) bool {

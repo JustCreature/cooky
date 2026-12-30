@@ -47,8 +47,12 @@ type logInput struct {
 	Body domain.NewEntry
 }
 
-type entryOutput struct {
-	Body domain.MacroEntry
+type loggedOutput struct {
+	Body domain.LoggedEntry
+}
+
+type receiptOutput struct {
+	Body domain.Receipt
 }
 
 type dishInput struct {
@@ -96,34 +100,37 @@ func registerMacros(api huma.API, svc *service.Macros) {
 
 	register(api, huma.Operation{
 		OperationID: "log-food", Method: http.MethodPost, Path: "/api/macros/diary", Tags: tags,
-		Summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and what the fridge has left", DefaultStatus: http.StatusCreated,
+		Summary: "Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, which takes its ingredients out unless it was cooked in the app, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and a receipt: what is missing in them, what has left the fridge, and entries that could be duplicates", DefaultStatus: http.StatusCreated,
 		Errors: []int{http.StatusNotFound},
-	}, func(ctx context.Context, in *logInput) (*entryOutput, error) {
+	}, func(ctx context.Context, in *logInput) (*loggedOutput, error) {
 		entry, err := svc.Log(ctx, in.Body)
-		return &entryOutput{Body: entry}, err
+		return &loggedOutput{Body: entry}, err
 	})
 
 	register(api, huma.Operation{
 		OperationID: "correct-diary-entry", Method: http.MethodPatch, Path: "/api/macros/diary/{id}", Tags: tags,
-		Summary: "Correct a diary entry: its portion, what this person ate of the parts of a dish, calories and nutrients, name, meal, person or day", DefaultStatus: http.StatusNoContent,
-		Errors: []int{http.StatusNotFound},
-	}, func(ctx context.Context, in *correctInput) (*struct{}, error) {
-		return nil, svc.Correct(ctx, in.ID, in.Body)
+		Summary: "Correct a diary entry: its portion, what this person ate of the parts of a dish, calories and nutrients, name, meal, person or day. Returns a receipt with the entry as it is now",
+		Errors:  []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *correctInput) (*receiptOutput, error) {
+		receipt, err := svc.Correct(ctx, in.ID, in.Body)
+		return &receiptOutput{Body: receipt}, err
 	})
 
 	register(api, huma.Operation{
 		OperationID: "correct-dish", Method: http.MethodPatch, Path: "/api/macros/dishes/{id}", Tags: tags,
-		Summary: "Correct what went into a dish after it was cooked, for everybody who ate from it, and in the fridge. The recipe stays as it is", DefaultStatus: http.StatusNoContent,
-		Errors: []int{http.StatusNotFound},
-	}, func(ctx context.Context, in *dishInput) (*struct{}, error) {
-		return nil, svc.CorrectDish(ctx, in.ID, in.Body)
+		Summary: "Correct what went into a dish, for everybody who ate from it, and in the fridge, or say how many grams it was of something whose weight nobody knows. The recipe stays as it is. Returns a receipt with the entries of everybody as they are now",
+		Errors:  []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *dishInput) (*receiptOutput, error) {
+		receipt, err := svc.CorrectDish(ctx, in.ID, in.Body)
+		return &receiptOutput{Body: receipt}, err
 	})
 
 	register(api, huma.Operation{
 		OperationID: "delete-diary-entry", Method: http.MethodDelete, Path: "/api/macros/diary/{id}", Tags: tags,
-		Summary: "Remove a diary entry, and put back what it took out of the fridge", Errors: []int{http.StatusNotFound},
-	}, func(ctx context.Context, in *idInput) (*struct{}, error) {
-		return nil, svc.Remove(ctx, in.ID)
+		Summary: "Remove a diary entry, and put back what it took out of the fridge, also the ingredients of a recipe that nobody has cooked in the app, when this was the last entry of the dish. Returns a receipt", Errors: []int{http.StatusNotFound},
+	}, func(ctx context.Context, in *idInput) (*receiptOutput, error) {
+		receipt, err := svc.Remove(ctx, in.ID)
+		return &receiptOutput{Body: receipt}, err
 	})
 
 	register(api, huma.Operation{

@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -55,9 +56,9 @@ func entries(ctx context.Context, db querier, where string, arg any) ([]domain.M
 	found, err := collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
 		return e, rows.Scan(all(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, macroFields(&e.Macros), &e.Source, &e.Confidence,
-			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.Portion, &e.RecipeID)...)
+			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.TypedOver, &e.Portion, &e.OnlyLog, &e.RecipeID)...)
 	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), `+macroColumns+`, source, confidence,
-		product_id, eaten_grams, taken_grams, dish_id, portion,
+		product_id, eaten_grams, taken_grams, dish_id, typed_over, portion, coalesce((SELECT is_logged FROM dishes WHERE id = dish_id), 0),
 		(SELECT coalesce(i.written_id, d.recipe_id) FROM dishes d LEFT JOIN improvisations i ON i.recipe_id = d.recipe_id WHERE d.id = macro_logs.dish_id)
 		FROM macro_logs WHERE `+where, arg)
 	for i := range found {
@@ -70,24 +71,102 @@ func entries(ctx context.Context, db querier, where string, arg any) ([]domain.M
 	return found, err
 }
 
+// change changes the diary in one transaction. The work returns the entries that have changed, as they are then, or the one that it has removed.
+func (r *Macros) change(ctx context.Context, removed bool, work func(*sql.Tx) ([]domain.MacroEntry, error)) (domain.Receipt, []domain.MacroEntry, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Receipt{}, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	before, err := allProducts(ctx, tx)
+	if err != nil {
+		return domain.Receipt{}, nil, err
+	}
+	changed, err := work(tx)
+	if err != nil {
+		return domain.Receipt{}, nil, err
+	}
+	receipt, err := write(ctx, tx, before, changed, removed)
+	if err != nil {
+		return domain.Receipt{}, nil, err
+	}
+	return receipt, changed, tx.Commit()
+}
+
+// write writes a receipt for these entries, which are all of one dish or only one. Before is what the fridge had.
+func write(ctx context.Context, q querier, before []domain.Product, changed []domain.MacroEntry, removed bool) (domain.Receipt, error) {
+	var receipt domain.Receipt
+	products, err := allProducts(ctx, q)
+	if err != nil {
+		return receipt, err
+	}
+	receipt.Fridge = domain.Moved(before, products)
+	var day []domain.MacroEntry
+	for i, e := range changed {
+		if i > 0 && e.Date == changed[i-1].Date {
+			continue
+		}
+		others, err := entries(ctx, q, "log_date = ? ORDER BY id", e.Date)
+		if err != nil {
+			return receipt, err
+		}
+		day = append(day, others...)
+	}
+	receipt.List(changed, removed, day)
+	if len(changed) == 0 || changed[0].DishID == nil {
+		return receipt, nil
+	}
+	e := changed[0]
+	var left bool
+	if err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM dishes WHERE id = ?)", *e.DishID).Scan(&left); err != nil || !left {
+		return receipt, err
+	}
+	receipt.Dish = &domain.DishState{ID: *e.DishID, RecipeID: e.RecipeID, Cooked: !e.OnlyLog, Parts: len(e.Parts), Differs: []domain.Difference{}}
+	if e.RecipeID != nil {
+		recipe, err := getRecipe(ctx, q, *e.RecipeID)
+		if err != nil {
+			return receipt, err
+		}
+		receipt.Dish.Differs = domain.Differs(e.Parts, recipe.Parts(products))
+	}
+	return receipt, nil
+}
+
+// Receipt writes a receipt for a dish that has changed together with its improvisation.
+func (r *Macros) Receipt(ctx context.Context, dish int64, before []domain.Product) (domain.Receipt, error) {
+	changed, err := entries(ctx, r.db, eatersOf, dish)
+	if err != nil {
+		return domain.Receipt{}, err
+	}
+	return write(ctx, r.db, before, changed, false)
+}
+
 // Correct changes an entry, and takes the difference out of the fridge or puts it back.
-func (r *Macros) Correct(ctx context.Context, id int64, change func(*domain.MacroEntry) error) error {
-	return r.edit(ctx, id, func(tx *sql.Tx, e domain.MacroEntry) error {
+func (r *Macros) Correct(ctx context.Context, id int64, change func(*domain.MacroEntry) error) (domain.Receipt, error) {
+	receipt, _, err := r.change(ctx, false, func(tx *sql.Tx) ([]domain.MacroEntry, error) {
+		e, err := oneEntry(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
 		before := e.Eaten
 		if err := change(&e); err != nil {
-			return err
+			return nil, err
 		}
 		if err := moveStock(ctx, tx, &e, before); err != nil {
-			return err
+			return nil, err
 		}
-		return updateEntry(ctx, tx, e)
+		if err := updateEntry(ctx, tx, e); err != nil {
+			return nil, err
+		}
+		return entries(ctx, tx, "id = ?", id)
 	})
+	return receipt, err
 }
 
 func updateEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) error {
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE macro_logs SET log_date = ?, person = ?, meal_type = ?, entry_name = ?, grams_or_portion = ?,
-		kcal = ?, protein = ?, fat = ?, carbs = ?, fiber = ?, fiber_estimated = ?, fiber_unknown_kcal = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ?, dish_id = ?, portion = ? WHERE id = ?`,
-		all(e.Date, e.Person, e.Meal, e.Name, e.Amount, macroValues(e.Macros), e.Source, e.Confidence, e.Eaten, e.Taken, e.DishID, e.Portion, e.ID)...)); err != nil {
+		kcal = ?, protein = ?, fat = ?, carbs = ?, fiber = ?, fiber_estimated = ?, fiber_unknown_kcal = ?, source = ?, confidence = ?, eaten_grams = ?, taken_grams = ?, dish_id = ?, typed_over = ?, portion = ? WHERE id = ?`,
+		all(e.Date, e.Person, e.Meal, e.Name, e.Amount, macroValues(e.Macros), e.Source, e.Confidence, e.Eaten, e.Taken, e.DishID, e.TypedOver, e.Portion, e.ID)...)); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM eaten_parts WHERE log_id = ?", e.ID); err != nil {
@@ -113,24 +192,15 @@ func (r *Macros) Improvised(ctx context.Context, dish int64) (id int64, parts []
 	return id, parts, err
 }
 
-// edit reads an entry and changes it in one transaction.
-func (r *Macros) edit(ctx context.Context, id int64, change func(*sql.Tx, domain.MacroEntry) error) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
+func oneEntry(ctx context.Context, tx *sql.Tx, id int64) (domain.MacroEntry, error) {
 	found, err := entries(ctx, tx, "id = ?", id)
 	if err != nil {
-		return err
+		return domain.MacroEntry{}, err
 	}
 	if len(found) == 0 {
-		return domain.ErrNotFound
+		return domain.MacroEntry{}, domain.ErrNotFound
 	}
-	if err := change(tx, found[0]); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return found[0], nil
 }
 
 // moveStock takes what somebody ate out of the fridge, or puts it back, when the entry was about another amount before.
@@ -175,21 +245,28 @@ func (r *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal
 	return days, nil
 }
 
-// Add stores a diary entry, takes the food out of the fridge if it comes from there, and returns the id.
-func (r *Macros) Add(ctx context.Context, e domain.MacroEntry) (int64, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+// Add stores a diary entry, and takes the food out of the fridge if it comes from there.
+func (r *Macros) Add(ctx context.Context, e domain.MacroEntry) (domain.LoggedEntry, error) {
+	return r.add(ctx, func(tx *sql.Tx) (int64, error) {
+		if err := moveStock(ctx, tx, &e, 0); err != nil {
+			return 0, err
+		}
+		return insertEntry(ctx, tx, e)
+	})
+}
+
+func (r *Macros) add(ctx context.Context, work func(*sql.Tx) (id int64, err error)) (domain.LoggedEntry, error) {
+	receipt, added, err := r.change(ctx, false, func(tx *sql.Tx) ([]domain.MacroEntry, error) {
+		id, err := work(tx)
+		if err != nil {
+			return nil, err
+		}
+		return entries(ctx, tx, "id = ?", id)
+	})
 	if err != nil {
-		return 0, err
+		return domain.LoggedEntry{}, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := moveStock(ctx, tx, &e, 0); err != nil {
-		return 0, err
-	}
-	id, err := insertEntry(ctx, tx, e)
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+	return domain.LoggedEntry{MacroEntry: added[0], Receipt: receipt}, nil
 }
 
 func insertEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) (id int64, err error) {
@@ -204,14 +281,25 @@ func insertEntry(ctx context.Context, tx *sql.Tx, e domain.MacroEntry) (id int64
 	return id, nil
 }
 
-// Delete removes a diary entry, and puts back what it took out of the fridge.
-func (r *Macros) Delete(ctx context.Context, id int64) error {
-	return r.edit(ctx, id, func(tx *sql.Tx, e domain.MacroEntry) error {
-		before := e.Eaten
-		e.Eaten = 0
-		if err := moveStock(ctx, tx, &e, before); err != nil {
-			return err
+// Delete removes a diary entry, and puts back what it took out of the fridge. A dish that was only logged goes with its last entry.
+func (r *Macros) Delete(ctx context.Context, id int64) (domain.Receipt, error) {
+	receipt, _, err := r.change(ctx, true, func(tx *sql.Tx) ([]domain.MacroEntry, error) {
+		gone, err := oneEntry(ctx, tx, id)
+		if err != nil {
+			return nil, err
 		}
-		return mustAffect(tx.ExecContext(ctx, "DELETE FROM macro_logs WHERE id = ?", id))
+		e := gone
+		e.Eaten = 0
+		if err := moveStock(ctx, tx, &e, gone.Eaten); err != nil {
+			return nil, err
+		}
+		if err := mustAffect(tx.ExecContext(ctx, "DELETE FROM macro_logs WHERE id = ?", id)); err != nil {
+			return nil, err
+		}
+		if dish := cmp.Or(gone.DishID, gone.TypedOver); dish != nil {
+			err = forgetDish(ctx, tx, *dish)
+		}
+		return []domain.MacroEntry{gone}, err
 	})
+	return receipt, err
 }

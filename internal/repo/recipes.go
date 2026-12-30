@@ -10,8 +10,8 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// The last two columns are true when an ingredient adds calories that the fridge knows (the same rules as nutrition()
-// in the service), and when every ingredient with an amount is at home. "To taste" lines do not count.
+// The last two columns are true when an ingredient adds calories that the fridge knows (the same rules as Ingredient.part
+// in the domain), and when every ingredient with an amount is at home. "To taste" lines do not count.
 // atHome is the same rule as ProductDraft.Lacks: a known quantity decides, otherwise the level does. What nobody can convert is NULL.
 const atHome = `coalesce(p.quantity >= round(CASE i.unit WHEN p.default_unit THEN i.amount WHEN 'pack' THEN i.amount * p.package_quantity ELSE
 	i.amount * CASE i.unit WHEN 'tbsp' THEN 15 WHEN 'tsp' THEN 5 WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END

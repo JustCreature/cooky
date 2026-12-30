@@ -1,0 +1,361 @@
+package app_test
+
+import (
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// toldBy describes a receipt: "person1 50% 60 | Ketchup -30 g, have, 470 g | missing Burger Buns 1 pcs weight | differs Ketchup 40 g not 30 g | similar 3".
+func toldBy(r domain.Receipt) string {
+	var entries, fridge, missing, differs, similar []string
+	for _, e := range r.Entries {
+		entries = append(entries, fmt.Sprintf("%s %s %.0f", e.Person, e.Amount, e.Kcal))
+	}
+	if r.Removed != nil {
+		entries = append(entries, "without "+r.Removed.Person+" "+r.Removed.Name)
+	}
+	for _, m := range r.Fridge {
+		moved := "-" + m.Taken
+		if m.Returned != "" {
+			moved = "+" + m.Returned
+		}
+		fridge = append(fridge, m.Name+" "+moved+", "+m.Left)
+	}
+	for _, m := range r.Missing {
+		missing = append(missing, m.Name+" "+m.Amount+" "+m.Reason)
+	}
+	if r.Dish != nil {
+		for _, d := range r.Dish.Differs {
+			differs = append(differs, fmt.Sprintf("%s %s not %s", d.Name, d.Dish, d.Recipe))
+		}
+	}
+	for _, e := range r.Similar {
+		similar = append(similar, fmt.Sprintf("%d", e.ID))
+	}
+	text := strings.Join(entries, ", ")
+	for _, more := range []struct {
+		name string
+		all  []string
+	}{{"", fridge}, {"missing ", missing}, {"differs ", differs}, {"similar ", similar}} {
+		if len(more.all) > 0 {
+			text += " | " + more.name + strings.Join(more.all, ", ")
+		}
+	}
+	return text
+}
+
+func expectReceipt(t *testing.T, when string, r domain.Receipt, want string) {
+	t.Helper()
+	if got := toldBy(r); got != want {
+		t.Errorf("%s:\n%s\nwant\n%s", when, got, want)
+	}
+}
+
+// eat logs a part of a recipe for dinner.
+func (k kitchen) eat(t *testing.T, recipe domain.Recipe, person string, percent float64) domain.LoggedEntry {
+	t.Helper()
+	return call[domain.LoggedEntry](t, k, http.MethodPost, "/api/macros/diary",
+		map[string]any{"date": today, "person": person, "meal": "dinner", "recipe_id": recipe.ID, "percent": percent})
+}
+
+func (k kitchen) change(t *testing.T, method, path string, id int64, body any) domain.Receipt {
+	t.Helper()
+	return call[domain.Receipt](t, k, method, fmt.Sprintf("/api/macros/%s/%d", path, id), body)
+}
+
+func parts(changes ...map[string]any) map[string]any { return map[string]any{"parts": changes} }
+
+// burgers need a bun and a patty of which nobody knows the weight, pickles that are not in the fridge, and two sauces. Every product has 144 kcal per 100 g.
+func burgers(t *testing.T) (kitchen, domain.Recipe) {
+	t.Helper()
+	k := start(t)
+	for _, name := range []string{"Burger Buns", "Patties", "Ketchup", "Mayo"} {
+		k.addProduct(t, measured(name, "g", 500, 0))
+	}
+	need := func(name string, amount float64, unit string) map[string]any {
+		return map[string]any{"name": name, "amount": amount, "unit": unit, "store_category": "other"}
+	}
+	return k, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", map[string]any{
+		"title": "Burger", "servings": 2, "est_total_sec": 600, "steps": ramen["steps"],
+		"ingredients": []map[string]any{need("Burger Buns", 1, "pcs"), need("Ketchup", 30, "g"), need("Patties", 1, "pcs"), need("Mayo", 20, "g"), need("Pickles", 2, "pcs"), need("Salt", 0, "g")},
+	})
+}
+
+const burgerFridge = "Burger Buns have, 500 g; Ketchup have, 500 g; Mayo have, 500 g; Patties have, 500 g"
+
+// The app once refused a burger, because it "did not know the nutrition of any ingredient", and then logged one of nothing but sauce, without a word.
+func TestADishSaysWhatIsMissing(t *testing.T) {
+	k, burger := burgers(t)
+	if got := lacking(burger.Nutrition.Missing); got != "Burger Buns weight, Patties weight, Pickles product" {
+		t.Errorf("the recipe lacks %s", got)
+	}
+	first := k.eat(t, burger, "person1", 50)
+	expectReceipt(t, "logged", first.Receipt, "person1 50% 36 | Ketchup -30 g, have, 470 g, Mayo -20 g, have, 480 g | missing Burger Buns 1 pcs weight, Patties 1 pcs weight, Pickles 2 pcs product")
+	if why := first.Missing[0].Why; why != "the weight of one piece of Burger Buns is not known" || first.Dish.Parts != 5 || first.Dish.Cooked || len(first.Parts) != 5 || first.Kcal != 36 {
+		t.Errorf("logged = %q, %+v", why, first)
+	}
+	if e := k.entries(t)[0]; e.Parts[2].Name != "Burger Buns" || e.Parts[2].Missing != "weight" || e.Parts[2].Amount != "1 pcs" || e.Parts[2].Kcal != 0 {
+		t.Errorf("the diary has %+v", e.Parts)
+	}
+
+	// People weigh a bun and say so in the diary.
+	dish := *first.DishID
+	k.eat(t, burger, "person2", 50)
+	bun, pickles := partID(t, first.MacroEntry, "Burger Buns"), partID(t, first.MacroEntry, "Pickles")
+	if code, answer := k.send(t, http.MethodPatch, fmt.Sprintf("/api/macros/diary/%d", first.ID), parts(map[string]any{"id": bun, "grams": 50})); code != 422 || !strings.Contains(string(answer), "the weight of one piece of Burger Buns is not known") {
+		t.Errorf("a part of what nobody knows = %d %s", code, answer)
+	}
+	expectReceipt(t, "one had it without a bun", k.change(t, http.MethodPatch, "diary", first.ID, parts(map[string]any{"id": bun, "grams": 0})),
+		"person1 50% 36 | missing Patties 1 pcs weight, Pickles 2 pcs product")
+	expectReceipt(t, "weighed", k.change(t, http.MethodPatch, "dishes", dish, parts(map[string]any{"id": bun, "grams": 100})),
+		"person1 50% 36, person2 50% 108 | Burger Buns -100 g, have, 400 g | missing Patties 1 pcs weight, Pickles 2 pcs product")
+	expectReceipt(t, "not in the fridge, but weighed", k.change(t, http.MethodPatch, "dishes", dish, parts(map[string]any{"id": pickles, "grams": 30})),
+		"person1 50% 36, person2 50% 108 | missing Patties 1 pcs weight, Pickles 2 pcs product")
+	jar := k.addProduct(t, measured("Pickled cucumbers", "g", 200, 0))
+	expectReceipt(t, "it was this product", k.change(t, http.MethodPatch, "dishes", dish, parts(map[string]any{"id": pickles, "product_id": jar.ID, "grams": 50})),
+		"person1 50% 72, person2 50% 144 | Pickled cucumbers -50 g, have, 150 g | missing Patties 1 pcs weight | differs Pickles  not 2 pcs, Pickled cucumbers 2 pcs not ")
+	expectReceipt(t, "no patty", k.change(t, http.MethodPatch, "dishes", dish, parts(map[string]any{"product_id": k.known(t, "Patties").ID, "grams": 0})),
+		"person1 50% 72, person2 50% 144 | differs Patties  not 1 pcs, Pickles  not 2 pcs, Pickled cucumbers 2 pcs not ")
+	if code, answer := k.send(t, http.MethodPatch, fmt.Sprintf("/api/macros/dishes/%d", dish), parts(map[string]any{"id": bun, "product_id": jar.ID, "grams": 1})); code != 422 {
+		t.Errorf("a bun that is a cucumber = %d %s", code, answer)
+	}
+}
+
+// Whoever enters the weight of a piece after dinner need not correct the dinner, too.
+func TestTheDishOfTodayLearnsWhatWasMissing(t *testing.T) {
+	k, burger := burgers(t)
+	k.eat(t, burger, "person1", 100)
+	learn := func(name string, change map[string]any) {
+		t.Helper()
+		p := k.known(t, name)
+		body := measured(name, "g", *p.Quantity, 0)
+		for key, value := range change {
+			body[key] = value
+		}
+		call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", p.ID), body)
+	}
+	learn("Burger Buns", map[string]any{"grams_per_piece": 100})
+	k.expectParts(t, "the weight of a bun", "person1 100% 216: Ketchup 30/30 g, Mayo 20/20 g, Burger Buns 100/100 g, Patties 0/0 g, Pickles 0/0 g")
+	learn("Patties", map[string]any{"grams_per_piece": 150, "quantity": 300}) // and there are two left
+	k.addProduct(t, measured("Pickles", "g", 200, 0))                         // what is there now was not in the burger
+	k.expectParts(t, "nobody knows what a pickle weighs", "person1 100% 432: Ketchup 30/30 g, Mayo 20/20 g, Burger Buns 100/100 g, Patties 150/150 g, Pickles 0/0 g")
+	learn("Pickles", map[string]any{"grams_per_piece": 10})
+	k.expectParts(t, "all of it", "person1 100% 461: Ketchup 30/30 g, Mayo 20/20 g, Burger Buns 100/100 g, Patties 150/150 g, Pickles 20/20 g")
+	k.expectLevels(t, "all of it", "Burger Buns have, 400 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 300 g; Pickles have, 180 g")
+	expectReceipt(t, "removed", k.change(t, http.MethodDelete, "diary", k.entries(t)[0].ID, nil),
+		"without person1 Burger | Burger Buns +100 g, have, 500 g, Ketchup +30 g, have, 500 g, Mayo +20 g, have, 500 g, Pickles +20 g, have, 200 g")
+}
+
+func TestADishFromLastWeekStaysAsItWas(t *testing.T) {
+	k, burger := burgers(t)
+	k.eat(t, burger, "person1", 100)
+	k.clock.Advance(7 * 24 * time.Hour)
+	bun := measured("Burger Buns", "g", 500, 0)
+	bun["grams_per_piece"] = 100
+	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", k.known(t, "Burger Buns").ID), bun)
+	k.expectParts(t, "a week later", "person1 100% 72: Ketchup 30/30 g, Mayo 20/20 g, Burger Buns 0/0 g, Patties 0/0 g, Pickles 0/0 g")
+	k.expectLevels(t, "a week later", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
+}
+
+// People once changed a recipe, deleted what they had logged and logged it again, four times, and always got the first dish.
+func TestALoggedDishGoesWithItsLastEntry(t *testing.T) {
+	k, burger := burgers(t)
+	k.eat(t, burger, "person1", 50)
+	second := k.eat(t, burger, "person2", 50)
+	expectReceipt(t, "from the same dish", second.Receipt, "person2 50% 36 | missing Burger Buns 1 pcs weight, Patties 1 pcs weight, Pickles 2 pcs product")
+	k.expectLevels(t, "once for both", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
+
+	both := k.entries(t)
+	k.edit(t, burger.ID, map[string]any{"ingredients": []map[string]any{
+		{"id": burger.Ingredients[0].ID, "amount": 100, "unit": "g"}, {"id": burger.Ingredients[1].ID, "amount": 40}, {"id": burger.Ingredients[2].ID, "remove": true}, {"id": burger.Ingredients[4].ID, "remove": true},
+	}})
+	gone := k.change(t, http.MethodDelete, "diary", both[0].ID, nil)
+	expectReceipt(t, "one still eats from it", gone, "without person1 Burger | differs Burger Buns 1 pcs not 100 g, Ketchup 30 g not 40 g, Patties 1 pcs not , Pickles 2 pcs not ")
+	third := k.eat(t, burger, "person1", 50)
+	if *third.DishID != *both[1].DishID {
+		t.Error("somebody still eats from the first dish, so it is the same one")
+	}
+	k.change(t, http.MethodDelete, "diary", third.ID, nil)
+	expectReceipt(t, "nobody eats from it", k.change(t, http.MethodDelete, "diary", both[1].ID, nil), "without person2 Burger | Ketchup +30 g, have, 500 g, Mayo +20 g, have, 500 g")
+	expectReceipt(t, "as the recipe is now", k.eat(t, burger, "person1", 100).Receipt, "person1 100% 230 | Burger Buns -100 g, have, 400 g, Ketchup -40 g, have, 460 g, Mayo -20 g, have, 480 g")
+
+	// Whoever types other values has still eaten this food.
+	only := k.entries(t)[0]
+	k.correct(t, only.ID, map[string]any{"macros": map[string]any{"kcal": 700, "protein": 1, "fat": 1, "carbs": 1}})
+	k.expectLevels(t, "typed", "Burger Buns have, 400 g; Ketchup have, 460 g; Mayo have, 480 g; Patties have, 500 g")
+	k.change(t, http.MethodDelete, "diary", k.eat(t, burger, "person2", 10).ID, nil)
+	k.expectLevels(t, "the other one ate nothing", "Burger Buns have, 400 g; Ketchup have, 460 g; Mayo have, 480 g; Patties have, 500 g")
+	k.change(t, http.MethodDelete, "diary", only.ID, nil)
+	k.expectLevels(t, "nobody ate anything", burgerFridge)
+}
+
+func TestWhatWasCookedIsGoneAlsoWithoutADiary(t *testing.T) {
+	k, burger := burgers(t)
+	k.cook(t, burger)
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "person1_percent": 100}})
+	k.expectParts(t, "cooked", "person1 100% 72: Ketchup 30/30 g, Mayo 20/20 g, Burger Buns 0/0 g, Patties 0/0 g, Pickles 0/0 g")
+	const fridge = "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g"
+	expectReceipt(t, "nobody ate it", k.change(t, http.MethodDelete, "diary", k.entries(t)[0].ID, nil), "without person1 Burger")
+	k.expectLevels(t, "cooked", fridge)
+	again := k.eat(t, burger, "person1", 50)
+	expectReceipt(t, "logged after all", again.Receipt, "person1 50% 36 | missing Burger Buns 1 pcs weight, Patties 1 pcs weight, Pickles 2 pcs product")
+	if k.expectLevels(t, "logged after all", fridge); !again.Dish.Cooked {
+		t.Error("it was cooked")
+	}
+
+	id := k.improvise(t, "Dip")
+	k.edit(t, id, map[string]any{"ingredients": []map[string]any{{"name": "Mayo", "amount": 100, "unit": "g"}, {"name": "Patties", "amount": 2, "unit": "pcs"}, {"name": "Chives", "amount": 1, "unit": "pcs"}}})
+	k.ate(t, id, 100)
+	dip := k.entries(t)[1]
+	if got := toldBy(k.change(t, http.MethodPatch, "diary", dip.ID, map[string]any{"meal": "snack"})); got != "person1 100% 144 | missing Patties 2 pcs weight, Chives 1 pcs product" {
+		t.Errorf("improvised = %s", got)
+	}
+	k.change(t, http.MethodPatch, "dishes", *dip.DishID, parts(map[string]any{"id": partID(t, dip, "Patties"), "grams": 200}, map[string]any{"id": partID(t, dip, "Chives"), "grams": 0}))
+	k.expectImprovisations(t, "corrected in the diary", "Dip, paused 0m: Mayo 100 g, Patties 200 g")
+	k.change(t, http.MethodDelete, "diary", dip.ID, nil)
+	k.expectLevels(t, "improvised", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 380 g; Patties have, 300 g")
+	if i := k.improvisation(t, id); len(i.Eaten) != 0 || len(k.ate(t, id, 50).Eaten) != 2 {
+		t.Errorf("an improvisation keeps its dish: %+v", i)
+	}
+	k.expectLevels(t, "eaten again", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 380 g; Patties have, 300 g")
+}
+
+// Somebody tells the assistant what they eat, and somebody else taps on "Finish" in the app. That is one dinner.
+func TestLoggedAndCookedOnTheSameDayIsOneDish(t *testing.T) {
+	const once = "Burger Buns have, 400 g; Ketchup have, 460 g; Mayo have, 480 g; Patties have, 500 g"
+	for name, tc := range map[string]struct {
+		meal any
+		sum  float64
+		want []string
+	}{
+		"only finished": {nil, 161, []string{
+			"person1 60% 138: Ketchup 24/40 g, Mayo 12/20 g, Burger Buns 60/100 g", "person1 10% 23: Ketchup 4/40 g, Mayo 2/20 g, Burger Buns 10/100 g",
+		}},
+		"finished with a meal": {map[string]any{"date": today, "meal": "dinner", "person1_percent": 50}, 253, []string{
+			"person1 10% 23: Ketchup 4/40 g, Mayo 2/20 g, Burger Buns 10/100 g",
+			"person1 50% 115: Ketchup 20/40 g, Mayo 10/20 g, Burger Buns 50/100 g", "person2 50% 115: Ketchup 20/40 g, Mayo 10/20 g, Burger Buns 50/100 g",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k, burger := burgers(t)
+			k.edit(t, burger.ID, map[string]any{"ingredients": []map[string]any{{"id": burger.Ingredients[2].ID, "remove": true}, {"id": burger.Ingredients[4].ID, "remove": true}}})
+			first := k.eat(t, burger, "person1", 60)
+			k.log(t, map[string]any{"recipe_id": burger.ID, "percent": 10}) // before that, at lunch
+			k.change(t, http.MethodPatch, "dishes", *first.DishID, parts(map[string]any{"product_id": k.known(t, "Burger Buns").ID, "grams": 100}))
+			k.cook(t, burger)
+			ketchup := k.active(t).Session.Used[0]
+			call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/cooking/used/%d", ketchup.ID), map[string]any{"grams": 40, "only_this_time": true})
+			body := map[string]any{"outcome": "completed"}
+			if tc.meal != nil {
+				body["meal"] = tc.meal
+			}
+			call[any](t, k, http.MethodPost, "/api/cooking/finish", body)
+			k.expectParts(t, "as it was cooked", tc.want...)
+			var sum float64
+			for _, day := range call[[]domain.DayTotal](t, k, http.MethodGet, "/api/macros/totals?from="+today+"&to="+today, nil) {
+				sum += day.Kcal
+			}
+			if math.Round(sum) != tc.sum {
+				t.Errorf("the day has %.0f kcal, want %.0f", sum, tc.sum)
+			}
+			k.expectLevels(t, "taken once", once)
+			for _, e := range k.entries(t) {
+				k.change(t, http.MethodDelete, "diary", e.ID, nil)
+			}
+			k.expectLevels(t, "cooked, so it is gone", once)
+		})
+	}
+
+	k, burger := burgers(t)
+	k.cook(t, burger)
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"})
+	k.expectLevels(t, "cooked first", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
+	k.eat(t, burger, "person1", 50)
+	k.expectLevels(t, "logged later", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
+}
+
+func TestWhatWasEatenIsNoLongerPlanned(t *testing.T) {
+	k, burger := burgers(t)
+	k.plan(t, burger, true)
+	if k.needs(t) == "" {
+		t.Fatal("nothing to buy")
+	}
+	first := k.eat(t, burger, "person1", 50)
+	if !first.Dish.Unplanned || k.saved(t, burger.ID).IsPlanned || k.needs(t) != "" {
+		t.Errorf("still planned: %+v, to buy: %s", first.Dish, k.needs(t))
+	}
+	k.plan(t, burger, true) // for tomorrow
+	if second := k.eat(t, burger, "person2", 50); second.Dish.Unplanned || !k.saved(t, burger.ID).IsPlanned {
+		t.Error("the other one ate the same burger, and not the one of tomorrow")
+	}
+}
+
+func TestReceiptsOfFoodThatIsNoDish(t *testing.T) {
+	k := start(t)
+	cheese := k.addProduct(t, measured("Cheese", "g", 500, 400))
+	eat := func(more map[string]any) domain.LoggedEntry {
+		t.Helper()
+		body := map[string]any{"date": today, "person": "person1", "meal": "lunch", "product_id": cheese.ID, "amount": 100}
+		for key, value := range more {
+			body[key] = value
+		}
+		return call[domain.LoggedEntry](t, k, http.MethodPost, "/api/macros/diary", body)
+	}
+	first := eat(nil)
+	expectReceipt(t, "eaten", first.Receipt, "person1 100 g 144 | Cheese -100 g, have, 400 g")
+	if first.Left != "have, 400 g" || first.Dish != nil || first.Name != "Cheese" {
+		t.Errorf("first = %+v", first)
+	}
+	eat(map[string]any{"person": "person2"})
+	eat(map[string]any{"meal": "dinner"})
+	expectReceipt(t, "logged twice", eat(nil).Receipt, fmt.Sprintf("person1 100 g 144 | Cheese -100 g, low, 100 g | similar %d", first.ID))
+	expectReceipt(t, "more of it", k.change(t, http.MethodPatch, "diary", first.ID, map[string]any{"times": 1.5}), "person1 150 g 216 | Cheese -50 g, low, 50 g | similar 4")
+	expectReceipt(t, "another day", k.change(t, http.MethodPatch, "diary", first.ID, map[string]any{"date": "2026-12-24"}), "person1 150 g 216")
+	expectReceipt(t, "removed", k.change(t, http.MethodDelete, "diary", 4, nil), "without person1 Cheese | Cheese +100 g, have, 150 g")
+}
+
+// An improvisation follows what people say about its dish in the diary, also about what nobody can weigh.
+func TestMissingPartsOfAnImprovisation(t *testing.T) {
+	k, _ := burgers(t)
+	cook := func(title string, needs ...map[string]any) int64 {
+		t.Helper()
+		id := k.improvise(t, title)
+		k.edit(t, id, map[string]any{"ingredients": needs})
+		k.ate(t, id, 100)
+		return id
+	}
+	id := cook("Toast", map[string]any{"name": "Mayo", "amount": 100, "unit": "g"}, map[string]any{"name": "Burger Buns", "amount": 1, "unit": "pcs"}, map[string]any{"name": "Chives", "amount": 1, "unit": "pcs"})
+	toast := k.entries(t)[0]
+	expectReceipt(t, "chives are in no fridge", k.change(t, http.MethodPatch, "dishes", *toast.DishID, parts(map[string]any{"id": partID(t, toast, "Chives"), "grams": 5})),
+		"person1 100% 144 | missing Burger Buns 1 pcs weight, Chives 5 g product")
+	k.expectImprovisations(t, "chives are in no fridge", "Toast, paused 0m: Mayo 100 g, Burger Buns 1 pcs, Chives 5 g")
+	expectReceipt(t, "it was ketchup", k.change(t, http.MethodPatch, "dishes", *toast.DishID, parts(map[string]any{"id": partID(t, k.entries(t)[0], "Chives"), "product_id": k.known(t, "Ketchup").ID, "grams": 100})),
+		"person1 100% 288 | Ketchup -100 g, have, 400 g | missing Burger Buns 1 pcs weight")
+
+	side := cook("Bread", map[string]any{"name": "Burger Buns", "amount": 50, "unit": "g"})
+	call[any](t, k, http.MethodPost, improvised(id, "merge"), map[string]any{"other_id": side})
+	k.expectImprovisations(t, "merged", "Toast, paused 0m: Mayo 100 g, Burger Buns 1 pcs, Ketchup 100 g, Burger Buns 50 g")
+	merged := k.entries(t)[0]
+	expectReceipt(t, "one of the buns is still unknown", k.change(t, http.MethodPatch, "diary", merged.ID, map[string]any{"meal": "snack"}), "person1 100% 360 | missing Burger Buns 1 pcs weight")
+	k.expectLevels(t, "merged", "Burger Buns have, 450 g; Ketchup have, 400 g; Mayo have, 400 g; Patties have, 500 g")
+}
+
+// They tell the assistant what they eat, and finish cooking in the app after midnight.
+func TestFinishedAfterMidnightIsStillTheSameDish(t *testing.T) {
+	k, burger := burgers(t)
+	k.cook(t, burger)
+	k.eat(t, burger, "person1", 50)
+	k.clock.Advance(12 * time.Hour)
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"})
+	k.expectLevels(t, "taken once", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
+	if second := k.eat(t, burger, "person2", 50); !second.Dish.Cooked || second.Dish.ID != *k.entries(t)[0].DishID {
+		t.Errorf("another dish: %+v", second.Dish)
+	}
+	k.expectLevels(t, "the other one ate, too", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
+}

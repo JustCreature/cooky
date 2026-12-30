@@ -236,6 +236,25 @@ func TestOldDishesGetTheirParts(t *testing.T) {
 	}
 }
 
+// Before migration 028, nobody knew which dishes were only logged. Their food is gone, so they count as cooked.
+func TestOldDishesCountAsCooked(t *testing.T) {
+	conn := open(t, oldDatabase(t, 26, `
+		INSERT INTO dishes (id, cooked_on) VALUES (4, '2026-12-25');
+		INSERT INTO dish_parts (dish_id, name, grams, kcal, protein, fat, carbs, source, confidence) VALUES (4, 'Noodles', 200, 700, 20, 2, 140, 'off', 95), (4, 'Miso', 20, 0, 0, 0, 0, 'shopping', NULL);
+		INSERT INTO macro_logs (id, log_date, person, entry_name, dish_id, portion, kcal, protein, fat, carbs) VALUES (1, '2026-12-25', 'person1', 'Ramen', 4, 1, 700, 20, 2, 140);`))
+	macros := repo.NewMacros(conn)
+	receipt, err := macros.Correct(t.Context(), 1, func(*domain.MacroEntry) error { return nil })
+	if err != nil || !receipt.Dish.Cooked || len(receipt.Missing) != 1 || receipt.Missing[0].Name != "Miso" || receipt.Missing[0].Reason != "nutrition" {
+		t.Errorf("an old dish = %+v, %v", receipt, err)
+	}
+	if _, err := macros.Delete(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, conn, "SELECT count(*) FROM dishes"); n != 1 {
+		t.Errorf("%d dishes without a diary entry, want 1", n)
+	}
+}
+
 // Nobody knows the fiber of what was eaten before migration 025.
 func TestOldFoodHasUnknownFiber(t *testing.T) {
 	conn := open(t, oldDatabase(t, 24, `

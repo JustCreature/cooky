@@ -92,7 +92,7 @@ func (s *Improviser) Get(ctx context.Context, id int64) (domain.Improvisation, e
 		if item.Amount == 0 {
 			amounts = append(amounts, item.Name)
 		}
-		if item.Amount == 0 || slices.Contains(draft.Nutrition.Missing, item.Name) {
+		if item.Amount == 0 || slices.ContainsFunc(draft.Nutrition.Missing, func(m domain.Missing) bool { return m.Name == item.Name }) {
 			i.Unknown = append(i.Unknown, item.Name)
 		}
 	}
