@@ -39,8 +39,10 @@ breakfast, 50/50" goes into the diary with the values from the barcode or the nu
 "What is that?" gets an answer. It can also look at what you sent in the last half hour, so "you should have added that" works. When it does
 not know what photos are for, it asks. Only links of YouTube videos and Instagram reels go to the Media tab. Videos can have up to 14 MB.
 
-A barcode always goes before the nutrition table: the bot looks it up in your fridge, then in Open Food Facts, and uses the table only when
-neither knows it. What you ate from a package is subtracted from the fridge, if the fridge knows how much there was. A package that it did not know
+The barcode says which product it is, and the nutrition table on the package what is in it. When Open Food Facts says something else than the table, the table counts, and the app shows that it is
+less sure. Values that you have typed always stay.
+
+What you ate from a package is subtracted from the fridge, if the fridge knows how much there was. A package that it did not know
 is there afterwards with the rest, for example 340 ml after two large glasses of milk, or as *Out* when nobody knows what a package holds. The bot
 says what is left, so that you can correct it. Dishes without a package, like a döner, are only in the diary.
 
@@ -49,7 +51,7 @@ Products show the picture from Open Food Facts. When it has none, they show your
 After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
 messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up
 barcodes in Open Food Facts, lets Gemini read the table or estimate, and puts everything into the fridge. For half an hour after a
-purchase, photos need no text. `/fridge` as the caption always works.
+purchase, photos need no text. `/fridge` as the caption always works. Say how many you bought: "add 2 packages". When a photo does not show how much is in a package, or how many pieces, the bot asks.
 
 ## The picture of the day
 
@@ -145,7 +147,7 @@ you had, and *Open recipe* goes to its recipe, which none of this changes. The a
 
 The cards show only carbs, fat and protein. The fiber is in the details: open a product, something in the diary, or a dish. The assistant also knows that of a whole day.
 
-It comes from Open Food Facts, or from the nutrition table on the package. Many of them leave it out: then Gemini estimates what this food typically has, and the product
+It comes from the nutrition table on the package, or from Open Food Facts. Many of them leave it out: then Gemini estimates what this food typically has, and the product
 says "estimated". Type a better value into the product, and it stays.
 
 What nobody knows never counts as 0: then a dish says "at least 18 g", and for how many calories the fiber is unknown. That is also the case for everything that you ate before the app
