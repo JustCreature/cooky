@@ -96,6 +96,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	timers := service.NewTimers(timersRepo, hub, now)
 	improviser := service.NewImproviser(repo.NewImprovisations(db), timersRepo, recipes, fridge, settings, quick, writing, hub, cfg.Zone, now, cfg.NotePause)
 	timers.Did = improviser.TimerDid
+	clock := service.NewTimekeeper(cooking, recipes, improviser, timers)
 	media := service.NewMedia(repo.NewMedia(db),
 		&youtube.Client{HTTP: client, BaseURL: cfg.YouTubeURL, ThumbnailsURL: cfg.YTImageURL},
 		&ytdlp.Client{Command: cfg.YTDLP}, uploads, cfg.MediaDir(), hub)
@@ -117,7 +118,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Improviser: improviser, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Journal: book, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, clock, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Journal: book, Web: web,
 	})
 
 	var notify func(context.Context, string) error

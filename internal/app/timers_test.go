@@ -162,6 +162,44 @@ func TestVoiceStartsAndStopsTimers(t *testing.T) {
 	})
 }
 
+// "Stop all timers" and "stop the 3 minutes timer" did nothing but ask which one.
+func TestVoiceMeansAllTimersOrOneByItsTime(t *testing.T) {
+	k := start(t)
+	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
+	k.timer(t, 2, "start", 0)
+	for name, minutes := range map[string]int{"Eggs": 10, "Tea": 3, "Rice": 15} {
+		k.startTimer(t, name, 60*minutes)
+	}
+	k.hears("Stop the 3 minutes timer", "stop", "3 minutes", 0, 0)
+	k.hears("Pause the one with ten", "pause", "", 10, 0)
+	k.hears("Stop the 7 minutes timer", "stop", "", 7, 0)
+	k.hears("Pause all of them", "pause", "all", 0, 0)
+	k.hears("Go on with all of them", "start", "all timers", 0, 0)
+	k.hears("Stop all timers", "stop", "", 0, 0)
+	k.hears("Stopp alle Timer", "stop", "", 0, 0)
+	k.clock.Advance(20 * time.Second)
+	k.conversation(t, "en", []voiceLine{
+		{"Stop the 3 minutes timer", "Stopped: Tea, 2 minutes 40 seconds left.", 0},
+		{"Pause the one with ten", "Paused: Eggs, 9 minutes 40 seconds left.", 0},
+		{"Stop the 7 minutes timer", "Which one: Eggs, Rice, Simmer broth?", 0},
+	})
+	if got := k.say(t, "Pause all of them"); !strings.Contains(got, "Paused: Rice, 14 minutes") || !strings.Contains(got, "Paused: Simmer broth, 11 minutes") || strings.Contains(got, "Eggs") {
+		t.Errorf("all paused: %q", got)
+	}
+	if got := k.say(t, "Go on with all of them"); strings.Count(got, "Started: ") != 3 {
+		t.Errorf("all started: %q", got)
+	}
+	if got := k.say(t, "Stop all timers"); !strings.Contains(got, "Stopped: Eggs") || !strings.Contains(got, "Stopped: Rice") || !strings.Contains(got, "Paused: Simmer broth") {
+		t.Errorf("all stopped: %q", got)
+	}
+	k.expectTimers(t, "after all", "")
+	k.startTimer(t, "Bread", 3600)
+	k.conversation(t, "en", []voiceLine{{"Stop the 7 minutes timer", "Which one: Bread, Simmer broth?", 0}}) // never another one
+	k.startTimer(t, "Milk", 60)
+	k.say(t, "Stop all timers")
+	k.conversation(t, "en", []voiceLine{{"Stopp alle Timer", "No timer is running.", 0}})
+}
+
 // The broth of the recipe and the eggs on the side both have a timer.
 func TestVoiceTellsTimersAndStepsApart(t *testing.T) {
 	k := start(t)
