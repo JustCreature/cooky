@@ -214,8 +214,8 @@ func TestPackagesThatSomebodyAteAreInTheFridge(t *testing.T) {
 		}
 	}
 	const unknown, half = "4006381333931", 50
-	eat("Miso", misoCode, true, map[string]any{"percent": half}) // both on the photos: the barcode counts
-	eat("Miso", misoCode, true, map[string]any{"percent": half, "person": "person2"})
+	eat("Miso", misoCode, false, map[string]any{"percent": half})
+	eat("Miso", misoCode, false, map[string]any{"percent": half, "person": "person2"})
 	eat("Cookies", unknown, true, map[string]any{"category": "bakery"}) // nobody knows this barcode
 	eat("Oat milk", mysteryCode, true, map[string]any{"unit": "ml"})    // Open Food Facts has only its name
 	eat("Chips", "", true, nil)
@@ -229,7 +229,7 @@ func TestPackagesThatSomebodyAteAreInTheFridge(t *testing.T) {
 	if miso.Barcode != misoCode || miso.Source != "off" || miso.Kcal != 198 || miso.Package == nil || *miso.Package != 300 || miso.Image == "" {
 		t.Errorf("miso = %+v, want everything from Open Food Facts", miso)
 	}
-	if cookies.Barcode != unknown || cookies.Source != "label" || sure(cookies.Origin) != 90 || cookies.Kcal != 400 || cookies.Category != "bakery" {
+	if cookies.Barcode != unknown || cookies.Source != "label" || sure(cookies.Origin) != 95 || cookies.Kcal != 400 || cookies.Category != "bakery" {
 		t.Errorf("cookies = %+v, want the values of the table and the barcode", cookies)
 	}
 	if oats.Barcode != mysteryCode || oats.Source != "label" || oats.Category != "dairy" || oats.DefaultUnit != "ml" {
@@ -386,7 +386,7 @@ func TestPackagesOfTheFridgeLearnWhatIsMissing(t *testing.T) {
 	paste := k.known(t, "Paste")
 	call[any](t, k, http.MethodPatch, fmt.Sprintf("/api/fridge/products/%d/stock", paste.ID), map[string]any{"quantity": 500})
 	typed := k.addProduct(t, measured("Cheese", "g", 500, 400))
-	if code, answer := k.eatPackage(t, "Miso (Arche)", misoCode, true, map[string]any{"product_id": paste.ID}); code != http.StatusCreated {
+	if code, answer := k.eatPackage(t, "Miso (Arche)", misoCode, false, map[string]any{"product_id": paste.ID}); code != http.StatusCreated {
 		t.Fatalf("paste = %d %s", code, answer)
 	}
 	if code, answer := k.eatPackage(t, "Cheese", "", true, nil); code != http.StatusCreated {

@@ -179,14 +179,10 @@ func TestTheAssistantAsksBeforeItDeletes(t *testing.T) {
 func TestCorrectionsByVoice(t *testing.T) {
 	k := start(t)
 	tofu := k.addProduct(t, product("Tofu", "have"))
-	body, err := json.Marshal(tofu.ProductDraft)
-	if err != nil {
-		t.Fatal(err)
-	}
 	const app = `{"heard":"The tofu has 150 calories","kind":"app","text":"","minutes":0,"language":"en"}`
 	k.remote.gemini.when("You are the voice assistant", app)
 	k.operate(plan(t, "Done. The tofu has 150 calories now.", 0, // no further question, because the call succeeds
-		fmt.Sprintf("PUT /api/fridge/products/%d %s", tofu.ID, strings.Replace(string(body), `"kcal_100g":144`, `"kcal_100g":150`, 1))))
+		fmt.Sprintf(`PATCH /api/fridge/products/%d {"kcal_100g":150}`, tofu.ID)))
 	reply := call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "The tofu has 150 calories"})
 	if reply.Text != "Done. The tofu has 150 calories now." || reply.Language != "en" {
 		t.Errorf("reply = %+v", reply)

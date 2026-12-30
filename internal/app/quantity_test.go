@@ -170,11 +170,11 @@ func TestAPhotoReplacesWhatTheCheckMarkCounted(t *testing.T) {
 	k.waitForMessage(t, "Bought: Milk")
 	k.expectLevels(t, "one package", "Milk have, 1.5 l")
 
-	twice := func(quantity int) string {
-		return strings.Replace(milk, `"photo":1`, fmt.Sprintf(`"photo":0,"package_quantity":1000,"quantity":%d`, quantity), 1)
+	twice := func(packages int) string {
+		return strings.Replace(on(milk, "0", -1), `"number"`, fmt.Sprintf(`"size":"1 l","packages":%d,"number"`, packages), 1)
 	}
 	k.remote.gemini.pick("The purchase: Frische Vollmilch", "Milk")
-	k.remote.gemini.when(groceriesOf, `{"products":[`+twice(2000)+`,`+twice(1000)+`]}`) // the same milk from two sides
+	k.remote.gemini.when(groceriesOf, `{"products":[`+twice(2)+`,`+twice(1)+`]}`) // the same milk from two sides
 	k.photograph(t, "", "", "", "")
 	k.waitForMessage(t, "• Milk (2.5 l): ")
 	k.expectLevels(t, "the photos show two", "Milk have, 2.5 l")
@@ -280,11 +280,10 @@ func TestPhotosWithABlurredBarcodeKeepTheirQuantity(t *testing.T) {
 		p["barcode"] = "4008400401621"
 		return p
 	}())
-	seen := func(barcode string, size, quantity int) string {
-		return strings.NewReplacer(`"barcode":""`, `"barcode":"`+barcode+`"`, `"photo":1`,
-			fmt.Sprintf(`"photo":0,"package_quantity":%d,"quantity":%d`, size, quantity)).Replace(milk)
+	seen := func(barcode, size string) string {
+		return strings.NewReplacer(`"barcode":""`, `"barcode":"`+barcode+`","size":"`+size+`","packages":2`).Replace(on(milk, "0", -1))
 	}
-	k.remote.gemini.when(groceriesOf, `{"products":[`+seen(misoCode, 300, 600)+`,`+seen("4008400401621", 1000, 2000)+`]}`)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+seen(misoCode, "300 g")+`,`+seen("4008400401621", "1 l")+`]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "", "")
 	k.waitForMessage(t, "Hafer Barista (2 l)")
@@ -302,7 +301,7 @@ func TestTheSamePackageInAnotherUnitCountsOnce(t *testing.T) {
 	k.addProduct(t, eggs)
 	seen := func(unit string, quantity int) string {
 		return strings.NewReplacer("Frische Vollmilch (Weihenstephan)", "Eggs", `"default_unit":"ml"`, `"default_unit":"`+unit+`"`, `"grams_per_piece":0`, `"grams_per_piece":60`,
-			`"photo":1`, fmt.Sprintf(`"photo":0,"package_quantity":0,"quantity":%d`, quantity)).Replace(milk)
+			`"number"`, fmt.Sprintf(`"loose":"%d %s","number"`, quantity, unit)).Replace(on(milk, "0", -1))
 	}
 	k.remote.gemini.when(groceriesOf, `{"products":[`+seen("g", 600)+`,`+seen("pcs", 10)+`]}`)
 	k.runJobs(t)

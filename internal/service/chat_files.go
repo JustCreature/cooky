@@ -31,6 +31,7 @@ type fileProduct struct {
 	Per100  *domain.Macros `json:"per_100g,omitempty"`
 	Unit    string         `json:"default_unit,omitempty"`
 	Package *float64       `json:"whole_package,omitempty"` // in this unit
+	Pieces  *float64       `json:"pieces_per_package,omitempty"`
 }
 
 // attach turns files into what Gemini can see. Photos become smaller, but stay large enough to read small print. It also returns
@@ -86,7 +87,7 @@ func (s *Operator) product(ctx context.Context, barcode string) *fileProduct {
 		}
 		return nil
 	}
-	product := &fileProduct{ProductID: found.ProductID, Name: found.Draft.Name, Unit: found.Draft.DefaultUnit, Package: found.Draft.Package}
+	product := &fileProduct{ProductID: found.ProductID, Name: found.Draft.Name, Unit: found.Draft.DefaultUnit, Package: found.Draft.Package, Pieces: found.Draft.Pieces}
 	if found.ProductID == 0 {
 		s.scanner.uploads.Remove(ctx, found.Draft.Image) // nobody has bought it
 	}

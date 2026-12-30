@@ -46,13 +46,42 @@ func TestFactsOrigin(t *testing.T) {
 		draft domain.ProductDraft
 		sure  int
 	}{
-		"oats":                    {domain.ProductDraft{Kcal: 372, Protein: 13.5, Fat: 7, Carbs: 58.7}, 95}, // 10 g fibre
-		"water":                   {domain.ProductDraft{}, 95},
+		"oats":                    {domain.ProductDraft{Kcal: 372, Protein: 13.5, Fat: 7, Carbs: 58.7}, 85}, // 10 g fibre
+		"water":                   {domain.ProductDraft{}, 85},
 		"kJ typed as kcal":        {domain.ProductDraft{Kcal: 1556, Protein: 13.5, Fat: 7, Carbs: 58.7}, 60},
 		"only the energy entered": {domain.ProductDraft{Kcal: 372}, 60},
 	} {
 		if got := domain.FactsOrigin(c.draft); *got.Confidence != c.sure || got.Source != domain.SourceFacts {
 			t.Errorf("%s: %s %d, want %d", name, got.Source, *got.Confidence, c.sure)
 		}
+	}
+}
+
+func TestLabelOrigin(t *testing.T) {
+	patties := domain.ProductDraft{Kcal: 203, Protein: 15.5, Fat: 10.4, Carbs: 11.6}
+	rounded := domain.ProductDraft{Kcal: 210, Protein: 16, Fat: 10, Carbs: 12.1}
+	other := domain.ProductDraft{Kcal: 240, Protein: 13, Fat: 14, Carbs: 15}
+	broken := domain.ProductDraft{Kcal: 203, Protein: 15.5, Fat: 1, Carbs: 1.6}
+	for name, c := range map[string]struct {
+		label domain.ProductDraft
+		read  int
+		facts *domain.ProductDraft
+		want  int
+	}{
+		"only the label":             {patties, 90, nil, 95},
+		"both agree":                 {patties, 90, &rounded, 98},
+		"they differ":                {patties, 97, &other, 80},
+		"blurred":                    {patties, 70, &rounded, 70},
+		"a digit was read wrong":     {broken, 97, nil, 60},
+		"and the database is better": {broken, 97, &patties, 60},
+	} {
+		got := domain.LabelOrigin(c.label, c.read, c.facts)
+		if *got.Confidence != c.want || got.Rank() == 3 != (c.want >= 80) {
+			t.Errorf("%s: %d%% with rank %d, want %d%%", name, *got.Confidence, got.Rank(), c.want)
+		}
+	}
+	tiny := domain.ProductDraft{Kcal: 2, Carbs: 0.1}
+	if !tiny.Agrees(domain.ProductDraft{Kcal: 5, Protein: 0.4, Carbs: 0.5}) || tiny.Agrees(domain.ProductDraft{Kcal: 12}) {
+		t.Error("tiny values are not compared like rounded ones")
 	}
 }

@@ -105,7 +105,7 @@ func (b *Bot) sortFiles(ctx context.Context, t *turn) (string, error) {
 	link, _ := service.FindLink(caption)
 	switch {
 	case command == "/fridge":
-		return b.putAway(ctx, chatID, files)
+		return b.putAway(ctx, chatID, "", files, nil)
 	case command == "/media" && link == "":
 		return onlyLinks, nil
 	case command == "/cook":
@@ -116,7 +116,7 @@ func (b *Bot) sortFiles(ctx context.Context, t *turn) (string, error) {
 		b.settle(files)
 		return b.addLink(ctx, t.message, caption)
 	case caption == "" && !video && b.now().Before(b.change(chatID, func(*shared) {}).shopping):
-		return b.putAway(ctx, chatID, files)
+		return b.putAway(ctx, chatID, "", files, nil)
 	}
 	history, err := b.operator.History(ctx, chatID)
 	if err != nil {
@@ -130,7 +130,7 @@ func (b *Bot) sortFiles(ctx context.Context, t *turn) (string, error) {
 	case domain.IntentShopping:
 		return b.updateShopping(ctx, chatID, caption, files)
 	case domain.IntentGroceries:
-		return b.putAway(ctx, chatID, files)
+		return b.putAway(ctx, chatID, "", files, nil)
 	case domain.IntentRecipe:
 		return b.cook(ctx, t, cmp.Or(intent.Text, caption), files)
 	}
@@ -172,7 +172,7 @@ func (b *Bot) updateShopping(ctx context.Context, chatID int64, text string, fil
 		b.shopped(chatID)
 		return summary(update) + "\n\nSend me photos of what you bought, and I add the nutrition.", nil
 	}
-	report, err := b.putAway(ctx, chatID, files)
+	report, err := b.putAway(ctx, chatID, text, files, update.Counted)
 	if err != nil {
 		return "", err
 	}
@@ -182,21 +182,23 @@ func (b *Bot) updateShopping(ctx context.Context, chatID int64, text string, fil
 	return summary(update) + "\n\n" + report, nil
 }
 
-// putAway puts the groceries on some photos into the fridge.
-func (b *Bot) putAway(ctx context.Context, chatID int64, files []*chatFile) (string, error) {
-	pictures := make([][]byte, 0, len(files))
-	for _, f := range files {
-		if f.Video != nil {
-			return "", fmt.Errorf("%w: I can read groceries only from photos, not from a video", domain.ErrInvalid)
+// putAway puts the groceries on some photos into the fridge. The text is what somebody has said about them, next to the captions.
+// Counted is what the fridge already has because of that text, or nil.
+func (b *Bot) putAway(ctx context.Context, chatID int64, text string, files []*chatFile, counted map[int64]float64) (string, error) {
+	if slices.ContainsFunc(files, func(f *chatFile) bool { return f.Video != nil }) {
+		return "", fmt.Errorf("%w: I can read groceries only from photos, not from a video", domain.ErrInvalid)
+	}
+	pictures, err := b.download(ctx, files)
+	if err != nil {
+		return "", err
+	}
+	for i := range pictures {
+		if _, pictures[i].Text = splitCommand(pictures[i].Text); pictures[i].Text == text {
+			pictures[i].Text = "" // once is enough
 		}
-		picture, err := b.read(ctx, f.Photo[len(f.Photo)-1])
-		if err != nil {
-			return "", err
-		}
-		pictures = append(pictures, picture)
 	}
 	b.shopped(chatID)
-	done, err := b.groceries.PutAway(ctx, pictures)
+	done, err := b.groceries.PutAway(ctx, text, pictures, counted)
 	if errors.Is(err, domain.ErrUnavailable) {
 		err = fmt.Errorf("%w. Send /fridge to try these photos again", err)
 	}
@@ -224,15 +226,25 @@ func describeGroceries(done domain.Groceries) string {
 		s.WriteString("✅ Checked off the list: " + strings.Join(done.Bought, ", ") + "\n")
 	}
 	s.WriteString("Calories are per 100 g or 100 ml. Is something wrong? Tell me, or tap the product on the Fridge tab.")
+	switch { // one question at a time, and the answer goes to the assistant like any message
+	case len(done.Doubtful) > 0:
+		fmt.Fprintf(&s, "\n\nThe photos seem to show %s as well, but I am not sure, so it is not in the fridge. Did you buy it?", strings.Join(done.Doubtful, ", "))
+	case len(done.Uncounted) > 0:
+		fmt.Fprintf(&s, "\n\nHow many pieces are in a package of %s?", strings.Join(done.Uncounted, ", and of "))
+	}
 	return s.String()
 }
 
-// amountOf is a product with how much of it there is now, such as "Milk (1.5 l)".
+// amountOf is a product with how much of it there is now, such as "Milk (1.5 l)" or "Wraps (640 g, 16 pcs)".
 func amountOf(p domain.Product) string {
 	if p.Quantity == nil {
 		return p.Name
 	}
-	return p.Name + " (" + domain.FormatAmount(*p.Quantity, p.DefaultUnit) + ")"
+	amount := domain.FormatAmount(*p.Quantity, p.DefaultUnit)
+	if p.DefaultUnit != "pcs" && p.GramsPerPiece != nil {
+		amount += ", " + domain.FormatAmount(*p.Quantity / *p.GramsPerPiece, "pcs")
+	}
+	return p.Name + " (" + amount + ")"
 }
 
 func describeOrigin(o domain.Origin) string {

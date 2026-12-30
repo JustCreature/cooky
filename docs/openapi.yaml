@@ -1394,7 +1394,7 @@ components:
           minimum: 0
           type: number
         barcode:
-          description: Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode
+          description: Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and compares it with per_100g. A nutrition table goes before the database
           pattern: ^[0-9]{8,14}$
           type: string
         category:
@@ -1864,6 +1864,106 @@ components:
         - fat_100g
         - carbs_100g
       type: object
+    ProductChange:
+      additionalProperties: false
+      properties:
+        barcode:
+          pattern: ^[0-9]{8,14}$
+          type: string
+        carbs_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        confidence:
+          description: Only of new nutrition values that nobody has typed
+          format: int64
+          maximum: 100
+          minimum: 0
+          type: integer
+        default_unit:
+          description: The quantity and the package are converted
+          enum:
+            - g
+            - ml
+            - pcs
+          type: string
+        fat_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        fiber_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        grams_per_piece:
+          format: double
+          maximum: 10000
+          minimum: 0.1
+          type: number
+        image:
+          description: Name of an uploaded picture
+          pattern: ^[0-9a-f]{32}\.jpg$
+          type: string
+        kcal_100g:
+          format: double
+          maximum: 950
+          minimum: 0
+          type: number
+        name:
+          maxLength: 120
+          type: string
+        package_quantity:
+          description: What one package holds, in default_unit
+          exclusiveMinimum: 0
+          format: double
+          maximum: 1000000
+          type: number
+        pieces_per_package:
+          description: How many pieces are in a package. With its size, the app knows what one weighs
+          exclusiveMinimum: 0
+          format: double
+          maximum: 100000
+          type: number
+        protein_100g:
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        quantity:
+          description: How much is at home now, in default_unit
+          format: double
+          maximum: 1000000
+          minimum: 0
+          type: number
+        source:
+          default: manual
+          description: Only of new nutrition values
+          enum:
+            - manual
+            - "off"
+            - label
+            - estimate
+          type: string
+        stock_status:
+          enum:
+            - have
+            - low
+            - out
+          type: string
+      type: object
     ProductDraft:
       additionalProperties: false
       properties:
@@ -2192,6 +2292,9 @@ components:
     ScanResult:
       additionalProperties: false
       properties:
+        ask_pieces:
+          description: "People count this food, but nobody knows how many pieces are in a package: ask them"
+          type: boolean
         confidence:
           description: How reliable the nutrition is, in percent. Missing when nobody knows
           format: int64
@@ -3654,6 +3757,55 @@ paths:
       summary: Delete a product; recipes keep their ingredients
       tags:
         - Fridge
+    patch:
+      operationId: change-product
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductChange"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: "Correct a product, only with what changes: its name, quantity, package, pieces in a package, nutrition per 100 g, or anything else. The rest stays as it is"
+      tags:
+        - Fridge
     put:
       operationId: update-product
       parameters:
@@ -3696,7 +3848,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: Change the details of a product, also its quantity at home and the size of its package
+      summary: Replace all details of a product with those of a form. What is missing is gone, so use PATCH to correct something
       tags:
         - Fridge
   /api/fridge/products/{id}/stock:
@@ -3741,7 +3893,7 @@ paths:
         - Fridge
   /api/fridge/scan:
     post:
-      description: Returns a suggestion with one package more and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
+      description: Returns a suggestion with one package more and saves nothing. Compares the label, which Gemini reads, with the barcode in Open Food Facts.
       operationId: scan-photo
       requestBody:
         content:

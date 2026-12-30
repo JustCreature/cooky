@@ -147,7 +147,7 @@ func TestFactsReplaceAnEstimateOfTheSameProduct(t *testing.T) {
 	k.addProduct(t, guess)
 	facts := product("tofu", "have")
 	facts["source"] = "off" // without a rating, which the server adds
-	if got := k.addProduct(t, facts); got.Kcal != 144 || got.Source != "off" || sure(got.Origin) != 95 {
+	if got := k.addProduct(t, facts); got.Kcal != 144 || got.Source != "off" || sure(got.Origin) != 85 {
 		t.Errorf("tofu = %+v, want the facts", got)
 	}
 }

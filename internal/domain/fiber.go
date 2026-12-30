@@ -43,7 +43,8 @@ func (m Macros) Corrected(g GivenMacros) Macros {
 	return typed
 }
 
-// fiberRank says how good a source of fiber is. What is on a package goes before an estimate, and what a person has typed before everything.
+// fiberRank says how good a source of fiber is. What is on a package goes before the database, both before an estimate, and what a
+// person has typed before everything.
 func (d ProductDraft) fiberRank() int {
 	if d.Fiber == nil {
 		return 0
@@ -51,9 +52,9 @@ func (d ProductDraft) fiberRank() int {
 	switch d.FiberSource {
 	case SourceEstimate:
 		return 1
-	case SourceLabel:
-		return 2
 	case SourceFacts:
+		return 2
+	case SourceLabel:
 		return 3
 	default:
 		return 4

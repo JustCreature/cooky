@@ -65,4 +65,6 @@ type Intent struct {
 type ShoppingUpdate struct {
 	Bought, Added, Stock []string
 	Left                 []string // on the list after the change
+
+	Counted map[int64]float64 // how much of these products it has put into the fridge, without the check marks. A photo of the same purchase may know better
 }

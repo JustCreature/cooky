@@ -227,7 +227,7 @@ func TestTheJournalSaysWhyNothingCameOfAConversation(t *testing.T) {
 func TestTheJournalOfAChat(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
-	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+strings.Replace(tomatoes, `"photos":[0]`, `"photos":[1]`, 1)+`]}`)
 	k.photograph(t, "/fridge", "", misoCode, "")
 	k.waitForMessage(t, "In the fridge now")
 
@@ -250,7 +250,7 @@ func TestTheJournalOfAChat(t *testing.T) {
 	for _, want := range []string{
 		"\n18:42:00  message person=person1 “[2 photos] /fridge”\n18:42:00    photo photo=" + today + "/… barcode=" + misoCode + "\n",
 		"    open food facts barcode=" + misoCode + ` answer={"status":1,"product":{`,
-		"    gemini task=looking purpose=These photos show groceries that a household has just bought model=first … answer={\"products\":[",
+		"    gemini task=looking purpose=These photos show what a household has just bought, and \"text\" is what they wrot… model=first … answer={\"products\":[",
 		`    stored product={"id":2,"name":"Tomaten"`,
 		"    reply “🧺 In the fridge now:",
 		"\n18:42:00  message person=person2 “throw the miso away and get milk”\n",

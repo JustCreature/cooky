@@ -23,7 +23,7 @@ func (k kitchen) seen() string {
 
 // ate is a call that logs some grams of food with 400 kcal per 100 g.
 func ate(person, name string, grams int, rest string) string {
-	return fmt.Sprintf(`POST /api/macros/diary {"date":"%s","person":"%s","meal":"breakfast","name":"%s","amount":%d,"per_100g":{"kcal":400,"protein":10,"fat":10,"carbs":10},"source":"label","confidence":95%s}`,
+	return fmt.Sprintf(`POST /api/macros/diary {"date":"%s","person":"%s","meal":"breakfast","name":"%s","amount":%d,"per_100g":{"kcal":400,"protein":10,"fat":10,"carbs":60},"source":"label","confidence":95%s}`,
 		today, person, name, grams, rest)
 }
 
@@ -50,7 +50,7 @@ func TestPhotosOfABreakfastGoToTheDiary(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"number":1,"kind":"photo"`, "drank a latte", // what was sent
-		`"number":2,"kind":"photo","at":"2026-12-25 `, `"barcode":"` + misoCode + `","product":{"name":"Misopaste (Arche)","source":"off","confidence":95,"per_100g":{"kcal":198`,
+		`"number":2,"kind":"photo","at":"2026-12-25 `, `"barcode":"` + misoCode + `","product":{"name":"Misopaste (Arche)","source":"off","confidence":85,"per_100g":{"kcal":198`,
 	} {
 		if !strings.Contains(asked, want) {
 			t.Errorf("the assistant was not told %s", want)
@@ -91,14 +91,14 @@ func TestTheFridgeShowsTheFrontOfAPackage(t *testing.T) {
 	}
 
 	// After shopping, the barcode says everything, but its side of the package is not a nice picture.
-	k.remote.gemini.when(groceriesOf, `{"products":[],"pictures":[{"number":0,"photo":1},{"number":4,"photo":9}]}`)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+on(strings.Replace(tomatoes, "Tomaten", "Crackers", 1), "2,0,9", 0)+`]}`)
 	k.photograph(t, "/fridge", "9", bareCode, "", front)
 	k.waitForMessage(t, "In the fridge now")
 	if !k.isRed(t, "Crackers") {
 		t.Error("the picture is not the front of the package")
 	}
-	if asked := k.remote.gemini.askedAbout(groceriesOf); !strings.Contains(strings.ReplaceAll(asked, `\`, ""), `"recognised":[{"number":0,"name":"Crackers"}]`) {
-		t.Error("Gemini was not told which products need a picture")
+	if asked := k.remote.gemini.askedAbout(groceriesOf); !strings.Contains(strings.ReplaceAll(asked, `\`, ""), `"recognised":[{"number":0,"barcode":"`+bareCode+`","name":"Crackers"}]`) {
+		t.Error("Gemini was not told which products are recognised")
 	}
 }
 

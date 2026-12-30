@@ -42,6 +42,11 @@ type updateProductInput struct {
 	}
 }
 
+type changeProductInput struct {
+	ID   int64 `path:"id"`
+	Body domain.ProductChange
+}
+
 type stockInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
@@ -96,8 +101,17 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 	})
 
 	register(api, huma.Operation{
+		OperationID: "change-product", Method: http.MethodPatch, Path: "/api/fridge/products/{id}", Tags: tags,
+		Summary: "Correct a product, only with what changes: its name, quantity, package, pieces in a package, nutrition per 100 g, or anything else. The rest stays as it is",
+		Errors:  []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *changeProductInput) (*productOutput, error) {
+		product, err := svc.ChangeProduct(ctx, in.ID, in.Body)
+		return &productOutput{Body: product}, err
+	})
+
+	register(api, huma.Operation{
 		OperationID: "update-product", Method: http.MethodPut, Path: "/api/fridge/products/{id}", Tags: tags,
-		Summary: "Change the details of a product, also its quantity at home and the size of its package", DefaultStatus: http.StatusNoContent,
+		Summary: "Replace all details of a product with those of a form. What is missing is gone, so use PATCH to correct something", DefaultStatus: http.StatusNoContent,
 		Errors: []int{http.StatusNotFound, http.StatusConflict},
 	}, func(ctx context.Context, in *updateProductInput) (*struct{}, error) {
 		save := svc.UpdateProduct

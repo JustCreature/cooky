@@ -256,14 +256,15 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change the details of a product, also its quantity at home and the size of its package */
+        /** Replace all details of a product with those of a form. What is missing is gone, so use PATCH to correct something */
         put: operations["update-product"];
         post?: never;
         /** Delete a product; recipes keep their ingredients */
         delete: operations["delete-product"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Correct a product, only with what changes: its name, quantity, package, pieces in a package, nutrition per 100 g, or anything else. The rest stays as it is */
+        patch: operations["change-product"];
         trace?: never;
     };
     "/api/fridge/products/{id}/stock": {
@@ -294,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Recognise a product on a photo of its barcode or nutrition table
-         * @description Returns a suggestion with one package more and saves nothing. Uses Open Food Facts first and Gemini when that is not enough.
+         * @description Returns a suggestion with one package more and saves nothing. Compares the label, which Gemini reads, with the barcode in Open Food Facts.
          */
         post: operations["scan-photo"];
         delete?: never;
@@ -2260,7 +2261,7 @@ export interface components {
              * @description With product_id or per_100g. Together with percent, the amount that people share
              */
             amount?: number;
-            /** @description Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode */
+            /** @description Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and compares it with per_100g. A nutrition table goes before the database */
             barcode?: string;
             /**
              * @description Of a package, for the fridge
@@ -2515,6 +2516,59 @@ export interface components {
             /** @enum {string} */
             stock_status: "have" | "low" | "out";
         };
+        ProductChange: {
+            barcode?: string;
+            /** Format: double */
+            carbs_100g?: number;
+            /** @enum {string} */
+            category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /**
+             * Format: int64
+             * @description Only of new nutrition values that nobody has typed
+             */
+            confidence?: number;
+            /**
+             * @description The quantity and the package are converted
+             * @enum {string}
+             */
+            default_unit?: "g" | "ml" | "pcs";
+            /** Format: double */
+            fat_100g?: number;
+            /** Format: double */
+            fiber_100g?: number;
+            /** Format: double */
+            grams_per_piece?: number;
+            /** @description Name of an uploaded picture */
+            image?: string;
+            /** Format: double */
+            kcal_100g?: number;
+            name?: string;
+            /**
+             * Format: double
+             * @description What one package holds, in default_unit
+             */
+            package_quantity?: number;
+            /**
+             * Format: double
+             * @description How many pieces are in a package. With its size, the app knows what one weighs
+             */
+            pieces_per_package?: number;
+            /** Format: double */
+            protein_100g?: number;
+            /**
+             * Format: double
+             * @description How much is at home now, in default_unit
+             */
+            quantity?: number;
+            /**
+             * @description Only of new nutrition values
+             * @default manual
+             * @enum {string}
+             */
+            source: "manual" | "off" | "label" | "estimate";
+            /** @enum {string} */
+            stock_status?: "have" | "low" | "out";
+        };
         ProductDraft: {
             barcode?: string;
             /** Format: double */
@@ -2661,6 +2715,8 @@ export interface components {
             stops: components["schemas"]["Stop"][];
         };
         ScanResult: {
+            /** @description People count this food, but nobody knows how many pieces are in a package: ask them */
+            ask_pieces?: boolean;
             /**
              * Format: int64
              * @description How reliable the nutrition is, in percent. Missing when nobody knows
@@ -3927,6 +3983,68 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "change-product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Product"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

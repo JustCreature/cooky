@@ -29,7 +29,7 @@ Never guess: leave a field empty when the message says nothing about it.
 
 // UpdateShopping applies a report such as "bought everything except lemon" to the shopping list and the fridge.
 func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.ShoppingUpdate, error) {
-	var done domain.ShoppingUpdate
+	done := domain.ShoppingUpdate{Counted: map[int64]float64{}}
 	list, err := s.stillNeeded(ctx)
 	if err != nil {
 		return done, err
@@ -117,7 +117,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	}
 	for _, p := range products {
 		if amount, ok := restock[p.ID]; ok && buy(p.Name) {
-			if err := s.fridge.Restock(ctx, p.ID, amount); err != nil {
+			if done.Counted[p.ID], err = s.fridge.Restock(ctx, p.ID, amount); err != nil {
 				return done, err
 			}
 		}
@@ -145,9 +145,11 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		if !buy(draft.Name) {
 			continue
 		}
-		if _, err := s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping}); err != nil {
+		product, err := s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping})
+		if err != nil {
 			return done, err
 		}
+		done.Counted[product.ID] = draft.Left()
 	}
 	for _, item := range plan.Add {
 		name := plausible(domain.ProductDraft{Name: item.Name, Category: item.Category})
