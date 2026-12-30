@@ -246,3 +246,15 @@ func TestOldFoodHasUnknownFiber(t *testing.T) {
 		t.Errorf("old food = %q, %v", got, err)
 	}
 }
+
+func TestOldPackagesOfPiecesSayHowManyThereAre(t *testing.T) {
+	conn := open(t, oldDatabase(t, 26, `
+		INSERT INTO fridge_products (name, default_unit, grams_per_piece, package_quantity) VALUES ('Eggs', 'pcs', 60, 10), ('Lemons', 'pcs', 85, NULL), ('Rice', 'g', NULL, 1000);`))
+	products, err := repo.NewProducts(conn).List(t.Context())
+	if err != nil || len(products) != 3 {
+		t.Fatalf("products = %+v, %v", products, err)
+	}
+	if eggs := products[0]; eggs.Pieces == nil || *eggs.Pieces != 10 || products[1].Pieces != nil || products[2].Pieces != nil {
+		t.Errorf("products = %+v, want 10 eggs in a package, and nothing about the others", products)
+	}
+}

@@ -60,12 +60,12 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 		return domain.Product{}, err
 	}
 	if known := findSame(products, d); known != nil {
-		if d, err = s.checked(ctx, d, known.ID); err != nil {
+		if d, err = s.checked(ctx, d, known); err != nil {
 			return domain.Product{}, err
 		}
 		return s.restock(ctx, *known, d, rated(d, o))
 	}
-	d, err = s.checked(ctx, d, 0)
+	d, err = s.checked(ctx, d, nil)
 	if err != nil {
 		return domain.Product{}, err
 	}
@@ -91,7 +91,7 @@ func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.P
 	better, origin := refreshed(product, d, o)
 	err := s.UpdateProduct(ctx, product.ID, better, origin, "")
 	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) { // the stock is right in any case
-		stock := domain.ProductDraft{StockStatus: d.StockStatus, Quantity: d.Quantity, Package: d.Package, DefaultUnit: d.DefaultUnit, GramsPerPiece: d.GramsPerPiece}
+		stock := domain.ProductDraft{StockStatus: d.StockStatus, Quantity: d.Quantity, Package: d.Package, Pieces: d.Pieces, DefaultUnit: d.DefaultUnit, GramsPerPiece: d.GramsPerPiece}
 		better, origin = refreshed(product, stock, domain.Origin{Source: domain.SourceShopping})
 		err = s.UpdateProduct(ctx, product.ID, better, origin, "")
 	}
@@ -165,7 +165,7 @@ func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domai
 	}
 	d.StockStatus = domain.StockOut
 	d.Measure(d.Opened(grams))
-	d, err := s.checked(ctx, d, 0)
+	d, err := s.checked(ctx, d, nil)
 	if err == nil {
 		err = check(d)
 	}
@@ -195,13 +195,13 @@ func informed(product domain.Product, d domain.ProductDraft, o domain.Origin) (d
 	draft.LearnFiber(d)
 	if better(d, o, product) {
 		draft.Kcal, draft.Protein, draft.Fat, draft.Carbs = d.Kcal, d.Protein, d.Fat, d.Carbs
-		draft.DefaultUnit, draft.GramsPerPiece = d.DefaultUnit, d.GramsPerPiece
+		if draft.DefaultUnit = d.DefaultUnit; draft.GramsPerPiece == nil {
+			draft.GramsPerPiece = d.GramsPerPiece
+		}
 		draft.Quantity, draft.Package = inUnitOf(draft, product.ProductDraft, draft.Quantity), inUnitOf(draft, product.ProductDraft, draft.Package)
 		origin = o
 	}
-	if size := inUnitOf(draft, d, d.Package); size != nil {
-		draft.Package = size
-	}
+	draft.LearnPackage(d, o.Source == domain.SourceManual)
 	return draft, origin
 }
 
@@ -251,12 +251,11 @@ func better(d domain.ProductDraft, o domain.Origin, than domain.Product) bool {
 
 // UpdateProduct replaces the details of a product, and learns another name of it unless that is empty.
 func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin, otherName string) error {
-	d, err := s.checked(ctx, d, id)
+	before, err := s.products.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	before, err := s.products.Get(ctx, id)
-	if err != nil {
+	if d, err = s.checked(ctx, d, &before); err != nil {
 		return err
 	}
 	d.Settle(before.Quantity)
@@ -288,10 +287,15 @@ func (s *Fridge) SaveScan(ctx context.Context, id int64, d domain.ProductDraft, 
 	return s.replacedChecks(ctx, id)
 }
 
-// checked cleans up a draft and makes sure that it makes sense. The id is 0 for a new product.
-func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (domain.ProductDraft, error) {
+// checked cleans up a draft and makes sure that it makes sense. Before is nil for a new product.
+func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, before *domain.Product) (domain.ProductDraft, error) {
 	d.Name = strings.TrimSpace(d.Name)
 	d.SettleFiber()
+	if before == nil {
+		d.SettlePackage(nil)
+	} else {
+		d.SettlePackage(&before.ProductDraft)
+	}
 	if d.Name == "" {
 		return d, fmt.Errorf("%w: a product needs a name", domain.ErrInvalid)
 	}
@@ -304,7 +308,7 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, id int64) (
 	if d.Barcode != "" {
 		other, err := s.products.ByBarcode(ctx, d.Barcode)
 		switch {
-		case err == nil && other.ID != id:
+		case err == nil && (before == nil || other.ID != before.ID):
 			return d, fmt.Errorf("%w: %s already has this barcode", domain.ErrConflict, other.Name)
 		case err != nil && !errors.Is(err, domain.ErrNotFound):
 			return d, err

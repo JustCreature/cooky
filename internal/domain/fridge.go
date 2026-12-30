@@ -16,7 +16,7 @@ type ProductDraft struct {
 	Category      string   `json:"category" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
 	StockStatus   string   `json:"stock_status" enum:"have,low,out"`
 	DefaultUnit   string   `json:"default_unit" enum:"g,ml,pcs"`
-	GramsPerPiece *float64 `json:"grams_per_piece,omitempty" minimum:"0.1" maximum:"10000" doc:"Required when default_unit is pcs"`
+	GramsPerPiece *float64 `json:"grams_per_piece,omitempty" minimum:"0.1" maximum:"10000" doc:"What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs"`
 	Kcal          float64  `json:"kcal_100g" minimum:"0" maximum:"950"`
 	Protein       float64  `json:"protein_100g" minimum:"0" maximum:"100"`
 	Fat           float64  `json:"fat_100g" minimum:"0" maximum:"100"`
@@ -25,6 +25,7 @@ type ProductDraft struct {
 	FiberSource   string   `json:"fiber_source,omitempty" enum:"manual,off,label,estimate" doc:"Where fiber_100g comes from: typed, Open Food Facts, a nutrition table, or estimated"`
 	Quantity      *float64 `json:"quantity,omitempty" minimum:"0" maximum:"1000000" doc:"How much is at home, in default_unit. Missing when nobody knows; 0 means out"`
 	Package       *float64 `json:"package_quantity,omitempty" exclusiveMinimum:"0" maximum:"1000000" doc:"What one package holds, in default_unit. Buying the product again adds it"`
+	Pieces        *float64 `json:"pieces_per_package,omitempty" exclusiveMinimum:"0" maximum:"100000" doc:"How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"`
 	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`
 }
 

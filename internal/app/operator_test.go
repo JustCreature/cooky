@@ -46,7 +46,7 @@ func TestTheBodyOfACallCanBeText(t *testing.T) {
 		t.Fatalf("diary = %+v, want two entries", diary)
 	}
 	for _, entry := range diary {
-		if entry.Amount != "2 pcs" { // and not 2 g, because nobody has said a unit
+		if entry.Amount != "2 pcs (120 g)" { // and not 2 g, because nobody has said a unit
 			t.Errorf("logged %s of %s", entry.Amount, entry.Name)
 		}
 	}

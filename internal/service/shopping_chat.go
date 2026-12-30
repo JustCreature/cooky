@@ -23,7 +23,7 @@ And what else the message says:
   "we are out of milk" means milk, also when the fridge does not know it. Never something that was just bought.
 - "stock": fridge products whose level the message changes, for example "we are out of milk" (out) or "little rice left" (low).
   "quantity" is how much is left: "300 g rice left" means "300 g", and the level is "have" unless they say that it is little.
-A quantity is a number with g, kg, ml, l or pcs, such as "2 l" or "6 pcs", and empty when the message does not say how much.
+A quantity is a number with g, kg, ml, l, pcs or pack, such as "2 l" or "3 pack", and empty when the message does not say how much.
 Never guess: leave a field empty when the message says nothing about it.
 `
 

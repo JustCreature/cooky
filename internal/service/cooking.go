@@ -107,7 +107,7 @@ func (s *Cooking) Use(ctx context.Context, productID int64, amount float64, unit
 	}
 	grams, ok := product.Grams(amount, unit)
 	if !ok {
-		return fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, product.Name)
+		return unknownUnit(product.ProductDraft, unit)
 	}
 	if !onlyNow {
 		done, err := s.improve(ctx, session, func(r domain.Recipe) []domain.IngredientChange {

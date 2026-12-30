@@ -113,12 +113,12 @@ func (s *Scanner) Known(ctx context.Context, id int64, barcode string) (*domain.
 // error, the picture of seen still belongs to the caller.
 func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64, check func(domain.ProductDraft) error) (domain.Product, error) {
 	if known != nil && known.HasNutrition() && (known.Barcode != "" || seen.Draft.Barcode == "") {
-		if seen.Draft.Image == "" || known.Image != "" {
+		if (seen.Draft.Image == "" || known.Image != "") && (seen.Draft.Pieces == nil || known.Pieces != nil) {
 			s.uploads.Remove(ctx, seen.Draft.Image)
 			return *known, nil // nothing to learn
 		}
-		picture := domain.ScanResult{Draft: domain.ProductDraft{Image: seen.Draft.Image}, Origin: domain.Origin{Source: domain.SourceShopping}}
-		return s.fridge.Remember(ctx, known, picture, grams, check)
+		seen.Origin = domain.Origin{Source: domain.SourceShopping} // only the picture and the package
+		return s.fridge.Remember(ctx, known, seen, grams, check)
 	}
 	photo := seen.Draft.Image
 	if seen.Draft.Barcode != "" {
@@ -154,8 +154,9 @@ func withFacts(seen, facts domain.ScanResult) domain.ScanResult {
 		seen.Draft.Name = name
 	}
 	if seen.Draft.Package == nil { // then they do not know the unit either
-		seen.Draft.DefaultUnit, seen.Draft.Package = read.DefaultUnit, read.Package
+		seen.Draft.DefaultUnit = read.DefaultUnit
 	}
+	seen.Draft.LearnPackage(read, false)
 	seen.Draft.Image = cmp.Or(seen.Draft.Image, read.Image)
 	seen.Draft.LearnFiber(read) // volunteers often leave it out
 	if facts.Source == domain.SourceFacts && !seen.Draft.Overfull() {
@@ -412,11 +413,12 @@ func plausible(d domain.ProductDraft) domain.ProductDraft {
 	if d.GramsPerPiece != nil && (*d.GramsPerPiece < 0.1 || *d.GramsPerPiece > 10000) {
 		d.GramsPerPiece = nil
 	}
-	for _, amount := range []**float64{&d.Quantity, &d.Package} { // 0 means that nobody has seen it
+	for _, amount := range []**float64{&d.Quantity, &d.Package, &d.Pieces} { // 0 means that nobody has seen it
 		if *amount != nil && (**amount <= 0 || **amount > domain.MaxAmount) {
 			*amount = nil
 		}
 	}
+	d.SettlePackage(nil)
 	return d
 }
 

@@ -513,12 +513,26 @@ components:
             - person1
             - person2
           type: string
+        quantity:
+          description: "Of food with a product_id: how much of it that really was, in unit. The app calculates the values and the amount, and the fridge follows. Not together with times"
+          exclusiveMinimum: 0
+          format: double
+          maximum: 10000
+          type: number
         times:
           description: "For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros"
           exclusiveMinimum: 0
           format: double
           maximum: 100
           type: number
+        unit:
+          description: Of quantity. Without it, the unit of the product
+          enum:
+            - g
+            - ml
+            - pcs
+            - pack
+          type: string
       type: object
     ErrorDetail:
       additionalProperties: false
@@ -967,6 +981,7 @@ components:
             - pcs
             - tbsp
             - tsp
+            - pack
           type: string
       required:
         - name
@@ -1012,6 +1027,7 @@ components:
             - pcs
             - tbsp
             - tsp
+            - pack
           type: string
       type: object
     KitchenTimer:
@@ -1084,6 +1100,10 @@ components:
           description: The same for everybody who ate from this dish
           format: int64
           type: integer
+        eaten_grams:
+          description: "Of food from the fridge: how much of it that was"
+          format: double
+          type: number
         fat:
           format: double
           maximum: 2000
@@ -1137,6 +1157,10 @@ components:
             - person1
             - person2
           type: string
+        product_id:
+          description: Something from the fridge, as long as that has it
+          format: int64
+          type: integer
         protein:
           format: double
           maximum: 2000
@@ -1425,6 +1449,12 @@ components:
             - person1
             - person2
           type: string
+        pieces_per_package:
+          description: Of a package, how many pieces are in it, such as 4 patties, when the packaging or the person says so
+          format: double
+          maximum: 100000
+          minimum: 0
+          type: number
         product_id:
           description: Something from the fridge. The amount goes out of the fridge, too
           format: int64
@@ -1442,14 +1472,15 @@ components:
             - "off"
           type: string
         unit:
-          description: Without it, the unit of the product, and otherwise g
+          description: pcs when the weight of a piece is known, and pack when it is known what a package holds. Without it, the unit of the product, and otherwise g
           enum:
             - g
             - ml
             - pcs
+            - pack
           type: string
         whole_package:
-          description: Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one
+          description: Of a package, what all of it holds in g or ml, when the packaging or the person says so. The fridge keeps the rest of a new one
           format: double
           maximum: 100000
           minimum: 0
@@ -1638,7 +1669,7 @@ components:
             - estimate
           type: string
         grams_per_piece:
-          description: Required when default_unit is pcs
+          description: What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
           format: double
           maximum: 10000
           minimum: 0.1
@@ -1664,6 +1695,12 @@ components:
           exclusiveMinimum: 0
           format: double
           maximum: 1000000
+          type: number
+        pieces_per_package:
+          description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
+          exclusiveMinimum: 0
+          format: double
+          maximum: 100000
           type: number
         protein_100g:
           format: double
@@ -1760,7 +1797,7 @@ components:
             - estimate
           type: string
         grams_per_piece:
-          description: Required when default_unit is pcs
+          description: What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
           format: double
           maximum: 10000
           minimum: 0.1
@@ -1783,6 +1820,12 @@ components:
           exclusiveMinimum: 0
           format: double
           maximum: 1000000
+          type: number
+        pieces_per_package:
+          description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
+          exclusiveMinimum: 0
+          format: double
+          maximum: 100000
           type: number
         protein_100g:
           format: double
@@ -1868,7 +1911,7 @@ components:
             - estimate
           type: string
         grams_per_piece:
-          description: Required when default_unit is pcs
+          description: What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
           format: double
           maximum: 10000
           minimum: 0.1
@@ -1891,6 +1934,12 @@ components:
           exclusiveMinimum: 0
           format: double
           maximum: 1000000
+          type: number
+        pieces_per_package:
+          description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
+          exclusiveMinimum: 0
+          format: double
+          maximum: 100000
           type: number
         protein_100g:
           format: double
@@ -2685,7 +2734,7 @@ components:
             - estimate
           type: string
         grams_per_piece:
-          description: Required when default_unit is pcs
+          description: What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
           format: double
           maximum: 10000
           minimum: 0.1
@@ -2712,6 +2761,12 @@ components:
           exclusiveMinimum: 0
           format: double
           maximum: 1000000
+          type: number
+        pieces_per_package:
+          description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
+          exclusiveMinimum: 0
+          format: double
+          maximum: 100000
           type: number
         protein_100g:
           format: double
@@ -2845,6 +2900,7 @@ components:
             - g
             - ml
             - pcs
+            - pack
           type: string
       required:
         - product_id

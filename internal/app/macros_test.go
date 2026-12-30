@@ -48,7 +48,7 @@ func TestFoodDiary(t *testing.T) {
 	k.log(t, map[string]any{"name": "Croissant", "macros": map[string]any{"kcal": 230, "protein": 5, "fat": 12, "carbs": 26}, "person": "person2"})
 	k.log(t, map[string]any{"name": "Apple", "macros": map[string]any{"kcal": 80, "protein": 0, "fat": 0, "carbs": 20}, "date": "2026-12-24"})
 
-	want := "person1 lunch Tofu 150 g 216\nperson1 breakfast Eggs 2 pcs 180\nperson1 dinner Spicy Miso Ramen 55% 484\nperson2 lunch Croissant  230"
+	want := "person1 lunch Tofu 150 g 216\nperson1 breakfast Eggs 2 pcs (120 g) 180\nperson1 dinner Spicy Miso Ramen 55% 484\nperson2 lunch Croissant  230"
 	if got := k.diary(t); got != want {
 		t.Errorf("diary =\n%s\nwant\n%s", got, want)
 	}
