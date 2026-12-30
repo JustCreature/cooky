@@ -1740,9 +1740,19 @@ export interface components {
             person?: "person1" | "person2";
             /**
              * Format: double
+             * @description Of food with a product_id: how much of it that really was, in unit. The app calculates the values and the amount, and the fridge follows. Not together with times
+             */
+            quantity?: number;
+            /**
+             * Format: double
              * @description For another portion of the same food: 1.4 when it was 70% instead of 50%. Multiplies the values and the amount, also of what the fridge has lost, and keeps the source. Not together with macros
              */
             times?: number;
+            /**
+             * @description Of quantity. Without it, the unit of the product
+             * @enum {string}
+             */
+            unit?: "g" | "ml" | "pcs" | "pack";
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -2006,7 +2016,7 @@ export interface components {
             /** @enum {string} */
             store_category: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @enum {string} */
-            unit: "g" | "ml" | "pcs" | "tbsp" | "tsp";
+            unit: "g" | "ml" | "pcs" | "tbsp" | "tsp" | "pack";
         };
         IngredientChange: {
             /**
@@ -2029,7 +2039,7 @@ export interface components {
             /** @enum {string} */
             store_category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @enum {string} */
-            unit?: "g" | "ml" | "pcs" | "tbsp" | "tsp";
+            unit?: "g" | "ml" | "pcs" | "tbsp" | "tsp" | "pack";
         };
         KitchenTimer: {
             /**
@@ -2083,6 +2093,11 @@ export interface components {
              * @description The same for everybody who ate from this dish
              */
             dish_id?: number;
+            /**
+             * Format: double
+             * @description Of food from the fridge: how much of it that was
+             */
+            eaten_grams?: number;
             /** Format: double */
             fat: number;
             /**
@@ -2121,6 +2136,11 @@ export interface components {
             percent?: number;
             /** @enum {string} */
             person: "person1" | "person2";
+            /**
+             * Format: int64
+             * @description Something from the fridge, as long as that has it
+             */
+            product_id?: number;
             /** Format: double */
             protein: number;
             /**
@@ -2272,6 +2292,11 @@ export interface components {
             /** @enum {string} */
             person: "person1" | "person2";
             /**
+             * Format: double
+             * @description Of a package, how many pieces are in it, such as 4 patties, when the packaging or the person says so
+             */
+            pieces_per_package?: number;
+            /**
              * Format: int64
              * @description Something from the fridge. The amount goes out of the fridge, too
              */
@@ -2285,13 +2310,13 @@ export interface components {
              */
             source: "manual" | "estimate" | "label" | "off";
             /**
-             * @description Without it, the unit of the product, and otherwise g
+             * @description pcs when the weight of a piece is known, and pack when it is known what a package holds. Without it, the unit of the product, and otherwise g
              * @enum {string}
              */
-            unit?: "g" | "ml" | "pcs";
+            unit?: "g" | "ml" | "pcs" | "pack";
             /**
              * Format: double
-             * @description Of a package, what all of it holds, in unit, when the packaging or the person says so. The fridge keeps the rest of a new one
+             * @description Of a package, what all of it holds in g or ml, when the packaging or the person says so. The fridge keeps the rest of a new one
              */
             whole_package?: number;
         };
@@ -2395,7 +2420,7 @@ export interface components {
             fiber_source?: "manual" | "off" | "label" | "estimate";
             /**
              * Format: double
-             * @description Required when default_unit is pcs
+             * @description What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
              */
             grams_per_piece?: number;
             /** Format: int64 */
@@ -2410,6 +2435,11 @@ export interface components {
              * @description What one package holds, in default_unit. Buying the product again adds it
              */
             package_quantity?: number;
+            /**
+             * Format: double
+             * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
+             */
+            pieces_per_package?: number;
             /** Format: double */
             protein_100g: number;
             /**
@@ -2451,7 +2481,7 @@ export interface components {
             fiber_source?: "manual" | "off" | "label" | "estimate";
             /**
              * Format: double
-             * @description Required when default_unit is pcs
+             * @description What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
              */
             grams_per_piece?: number;
             /** @description Name of an uploaded picture */
@@ -2464,6 +2494,11 @@ export interface components {
              * @description What one package holds, in default_unit. Buying the product again adds it
              */
             package_quantity?: number;
+            /**
+             * Format: double
+             * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
+             */
+            pieces_per_package?: number;
             /** Format: double */
             protein_100g: number;
             /**
@@ -2502,7 +2537,7 @@ export interface components {
             fiber_source?: "manual" | "off" | "label" | "estimate";
             /**
              * Format: double
-             * @description Required when default_unit is pcs
+             * @description What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
              */
             grams_per_piece?: number;
             /** @description Name of an uploaded picture */
@@ -2515,6 +2550,11 @@ export interface components {
              * @description What one package holds, in default_unit. Buying the product again adds it
              */
             package_quantity?: number;
+            /**
+             * Format: double
+             * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
+             */
+            pieces_per_package?: number;
             /** Format: double */
             protein_100g: number;
             /**
@@ -2891,7 +2931,7 @@ export interface components {
             fiber_source?: "manual" | "off" | "label" | "estimate";
             /**
              * Format: double
-             * @description Required when default_unit is pcs
+             * @description What one piece weighs, in g, or in ml. Any product can have it, and it is required when default_unit is pcs
              */
             grams_per_piece?: number;
             /** @description Name of an uploaded picture */
@@ -2906,6 +2946,11 @@ export interface components {
              * @description What one package holds, in default_unit. Buying the product again adds it
              */
             package_quantity?: number;
+            /**
+             * Format: double
+             * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
+             */
+            pieces_per_package?: number;
             /** Format: double */
             protein_100g: number;
             /**
@@ -2962,7 +3007,7 @@ export interface components {
              * @default g
              * @enum {string}
              */
-            unit: "g" | "ml" | "pcs";
+            unit: "g" | "ml" | "pcs" | "pack";
         };
         Used: {
             /** Format: double */

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -202,7 +203,7 @@ func (s *Macros) fromProduct(ctx context.Context, entry *domain.MacroEntry, n do
 
 // fromPackage returns the product of the fridge that a package belongs to. It checks the request first, because the fridge remembers the package.
 func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, error) {
-	grams, err := eaten(domain.NewEntry{Amount: n.Amount}) // by all who share it
+	amount, err := eaten(domain.NewEntry{Amount: n.Amount}) // by all who share it
 	if err != nil {
 		return 0, err
 	}
@@ -211,20 +212,25 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		return 0, err
 	}
 	fresh := known == nil || !known.HasNutrition() // otherwise the fridge knows the values already
-	if fresh && n.Unit != "g" && n.Unit != "ml" {
-		return 0, fmt.Errorf("%w: from a package whose values the fridge does not know, the amount must be in g or ml", domain.ErrInvalid)
-	}
 	if fresh && n.Source == domain.SourceFacts && n.Barcode == "" {
 		return 0, fmt.Errorf("%w: values from Open Food Facts need the barcode, too", domain.ErrInvalid)
 	}
 	seen := domain.ScanResult{Draft: domain.ProductDraft{
 		Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g", Image: n.Image,
 	}}
-	if n.Package > 0 && n.Unit != "pcs" {
+	if n.Package > 0 {
 		seen.Draft.Package = &n.Package
+	}
+	if n.Pieces > 0 {
+		seen.Draft.Pieces = &n.Pieces
 	}
 	if n.Unit == "ml" {
 		seen.Draft.DefaultUnit = n.Unit
+	}
+	seen.Draft.SettlePackage(nil)
+	grams, ok := seen.Draft.Grams(amount, n.Unit)
+	if fresh && !ok {
+		return 0, fmt.Errorf("%w: the fridge does not know this package, so the amount must be in g or ml, or whole_package and pieces_per_package have to say what a piece weighs", domain.ErrInvalid)
 	}
 	if n.Per100 != nil {
 		if fresh && n.Source != domain.SourceManual && n.Confidence == nil {
@@ -247,12 +253,20 @@ func portionOf(d domain.ProductDraft, n domain.NewEntry) (amount string, grams f
 	if err != nil {
 		return "", 0, err
 	}
-	grams, ok := d.Grams(own, n.Unit)
+	amount, grams, ok := d.Portion(own, n.Unit)
 	if !ok {
-		return "", 0, fmt.Errorf("%w: enter the weight of one piece of %s in the fridge first", domain.ErrInvalid, d.Name)
+		return "", 0, unknownUnit(d, n.Unit)
 	}
-	amount = number(own) + " " + n.Unit
 	return amount, grams, edible(d.In(grams).Kcal, amount, d.Name)
+}
+
+// unknownUnit says what the fridge has to know before somebody can use pieces or packages of a product.
+func unknownUnit(d domain.ProductDraft, unit string) error {
+	missing := "the weight of one piece of"
+	if unit == "pack" {
+		missing = "what one package holds of"
+	}
+	return fmt.Errorf("%w: enter %s %s in the fridge first", domain.ErrInvalid, missing, d.Name)
 }
 
 // fromTable calculates food that is not in the fridge from its values per 100 g.
@@ -344,6 +358,16 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 	if c.Percent != nil && (c.Times != nil || c.Macros != nil) || c.Parts != nil && c.Macros != nil {
 		return fmt.Errorf("%w: send either the values, or the portion and the parts", domain.ErrInvalid)
 	}
+	if c.Quantity != nil && (c.Times != nil || c.Amount != nil) {
+		return fmt.Errorf("%w: quantity says how much it was, so leave out times and amount", domain.ErrInvalid)
+	}
+	var products []domain.Product
+	if c.Quantity != nil {
+		var err error
+		if products, err = s.products.List(ctx); err != nil {
+			return err
+		}
+	}
 	return s.changed(s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) error {
 		dish, before := entry.DishID != nil, entry.Kcal
 		if (c.Percent != nil || c.Parts != nil) && !dish {
@@ -359,6 +383,10 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 				return fmt.Errorf("%w: that would be %s%% of %s. If there was more of it, correct the dish", domain.ErrInvalid, number(percent), entry.Name)
 			}
 			entry.ServeAgain(min(1, entry.Portion**c.Times))
+		case c.Quantity != nil:
+			if err := weigh(entry, products, *c.Quantity, c.Unit); err != nil {
+				return err
+			}
 		case c.Times != nil:
 			entry.Macros, entry.Eaten, entry.Amount = entry.Times(*c.Times), entry.Eaten**c.Times, portion(entry.Amount, *c.Times)
 		}
@@ -379,9 +407,27 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 	}))
 }
 
-var portionPattern = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)(\s*[\p{L}%].*)?$`)
+// weigh corrects how much of a product somebody ate. The values follow in proportion, so they are as reliable as before.
+func weigh(entry *domain.MacroEntry, products []domain.Product, amount float64, unit string) error {
+	at := slices.IndexFunc(products, func(p domain.Product) bool { return entry.ProductID != nil && *entry.ProductID == p.ID })
+	if at < 0 || entry.Eaten <= 0 {
+		return fmt.Errorf("%w: %s is not from the fridge. Use times for another portion", domain.ErrInvalid, entry.Name)
+	}
+	unit = cmp.Or(unit, products[at].DefaultUnit)
+	text, grams, ok := products[at].Portion(amount, unit)
+	if !ok {
+		return unknownUnit(products[at].ProductDraft, unit)
+	}
+	entry.Macros, entry.Eaten, entry.Amount = entry.Times(grams/entry.Eaten), grams, text
+	return nil
+}
 
-// portion multiplies the text of a portion: twice "150 g" is "300 g", and twice "1/3" is "1/3 × 2".
+var (
+	portionPattern = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)(\s*[\p{L}%].*)?$`)
+	weightPattern  = regexp.MustCompile(`^( \p{L}+ \()(\d+(?:[.,]\d+)?)( \p{L}+\))$`)
+)
+
+// portion multiplies the text of a portion: twice "150 g" is "300 g", twice "2 pcs (120 g)" is "4 pcs (240 g)", and twice "1/3" is "1/3 × 2".
 func portion(text string, times float64) string {
 	if text == "" {
 		return ""
@@ -390,8 +436,14 @@ func portion(text string, times float64) string {
 	if parts == nil {
 		return text + " × " + number(times)
 	}
-	amount, _ := strconv.ParseFloat(strings.Replace(parts[1], ",", ".", 1), 64) // the pattern allows only numbers
-	return number(amount*times) + parts[2]
+	more := func(amount string) string {
+		value, _ := strconv.ParseFloat(strings.Replace(amount, ",", ".", 1), 64) // the patterns allow only numbers
+		return number(value * times)
+	}
+	if weight := weightPattern.FindStringSubmatch(parts[2]); weight != nil {
+		parts[2] = weight[1] + more(weight[2]) + weight[3]
+	}
+	return more(parts[1]) + parts[2]
 }
 
 // Remove deletes a diary entry. What it took out of the fridge goes back.

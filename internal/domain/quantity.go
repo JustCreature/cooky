@@ -24,6 +24,8 @@ var unitNames = map[string]struct {
 	"ml": {"ml", 1}, "cl": {"ml", 10}, "dl": {"ml", 100}, "l": {"ml", 1000}, "liter": {"ml", 1000}, "litre": {"ml", 1000}, "liters": {"ml", 1000}, "litres": {"ml", 1000},
 	"tbsp": {"tbsp", 1}, "tsp": {"tsp", 1},
 	"pcs": {"pcs", 1}, "pc": {"pcs", 1}, "piece": {"pcs", 1}, "pieces": {"pcs", 1}, "stück": {"pcs", 1}, "stk": {"pcs", 1}, "шт": {"pcs", 1},
+	"pack": {"pack", 1}, "packs": {"pack", 1}, "package": {"pack", 1}, "packages": {"pack", 1}, "packung": {"pack", 1}, "packungen": {"pack", 1},
+	"уп": {"pack", 1}, "упаковка": {"pack", 1}, "упаковки": {"pack", 1}, "упаковок": {"pack", 1}, "пачка": {"pack", 1}, "пачки": {"pack", 1}, "пачек": {"pack", 1},
 	"г": {"g", 1}, "кг": {"g", 1000}, "мл": {"ml", 1}, "л": {"ml", 1000},
 	"": {"", 1},
 }
@@ -52,15 +54,21 @@ func FormatAmount(amount float64, unit string) string {
 			amount, unit = amount/1000, "l"
 		}
 	}
-	return strconv.FormatFloat(hundredths(amount), 'f', -1, 64) + " " + unit
+	return plain(amount) + " " + unit
 }
+
+// plain shows at most two decimals.
+func plain(v float64) string { return strconv.FormatFloat(hundredths(v), 'f', -1, 64) }
 
 func hundredths(v float64) float64 { return math.Round(v*100) / 100 }
 
-// InUnit converts an amount to the default unit of a product. It returns false when the weight of a piece is not known.
+// InUnit converts an amount to the default unit of a product. It returns false when the weight of a piece, or what a package holds, is not known.
 func (d ProductDraft) InUnit(amount float64, unit string) (float64, bool) {
-	if unit == d.DefaultUnit {
+	switch {
+	case unit == d.DefaultUnit:
 		return hundredths(amount), true
+	case unit == inPackages && d.Package != nil:
+		return hundredths(amount * *d.Package), true
 	}
 	grams, ok := d.Grams(amount, unit)
 	if d.DefaultUnit != "pcs" || !ok {

@@ -12,17 +12,15 @@ import (
 
 // The last two columns are true when an ingredient adds calories that the fridge knows (the same rules as nutrition()
 // in the service), and when every ingredient with an amount is at home. "To taste" lines do not count.
-// atHome is the same rule as ProductDraft.Lacks: a known quantity decides, otherwise the level does.
-const atHome = `(CASE WHEN p.quantity IS NOT NULL AND (p.grams_per_piece IS NOT NULL OR (i.unit <> 'pcs' AND p.default_unit <> 'pcs') OR i.unit = p.default_unit)
-	THEN p.quantity >= round(CASE WHEN i.unit = p.default_unit THEN i.amount ELSE
-		i.amount * CASE i.unit WHEN 'tbsp' THEN 15 WHEN 'tsp' THEN 5 WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END
-		/ CASE p.default_unit WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END END, 2)
-	ELSE p.stock_status = 'have' END)`
+// atHome is the same rule as ProductDraft.Lacks: a known quantity decides, otherwise the level does. What nobody can convert is NULL.
+const atHome = `coalesce(p.quantity >= round(CASE i.unit WHEN p.default_unit THEN i.amount WHEN 'pack' THEN i.amount * p.package_quantity ELSE
+	i.amount * CASE i.unit WHEN 'tbsp' THEN 15 WHEN 'tsp' THEN 5 WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END
+	/ CASE p.default_unit WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END END, 2), p.stock_status = 'have')`
 
 const summaryColumns = `id, title, is_planned, is_cooked, is_favorite, is_locked, is_draft, servings, est_total_sec, last_actual_sec,
 	EXISTS (SELECT 1 FROM recipe_ingredients i JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND p.source <> 'shopping' AND p.kcal_100g > 0
-		AND (i.unit <> 'pcs' OR p.grams_per_piece IS NOT NULL)),
+		AND CASE i.unit WHEN 'pcs' THEN p.grams_per_piece WHEN 'pack' THEN p.package_quantity ELSE 1 END IS NOT NULL),
 	EXISTS (SELECT 1 FROM recipe_ingredients i WHERE i.recipe_id = recipes.id AND i.amount > 0)
 	AND NOT EXISTS (SELECT 1 FROM recipe_ingredients i LEFT JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND NOT coalesce(` + atHome + `, 0))`

@@ -64,7 +64,7 @@ type useInput struct {
 	Body struct {
 		ProductID int64   `json:"product_id"`
 		Amount    float64 `json:"amount" exclusiveMinimum:"0" maximum:"10000"`
-		Unit      string  `json:"unit,omitempty" enum:"g,ml,pcs" default:"g"`
+		Unit      string  `json:"unit,omitempty" enum:"g,ml,pcs,pack" default:"g"`
 		OnlyNow   bool    `json:"only_this_time,omitempty" doc:"The recipe stays as it is"`
 	}
 }

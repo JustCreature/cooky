@@ -179,14 +179,6 @@ func (r Recipe) AsCooked(s Session, products []Product) RecipeDraft {
 	return draft
 }
 
-// weighedIn is the unit for an amount of grams.
-func (p Product) weighedIn() string {
-	if p.DefaultUnit == "ml" {
-		return "ml"
-	}
-	return "g"
-}
-
 // Used is this product when some grams of it go into a dish.
 func (p Product) Used(grams float64) Used {
 	return Used{ProductID: &p.ID, Name: p.Name, Grams: grams, Macros: p.In(grams), Origin: p.Origin}

@@ -23,7 +23,7 @@ const (
 - "change" is "add" when this goes into the dish or more of it does, "set" when they correct how much is in there, and "remove" when it is not in there after all.
 - "said" are the words of the notes that say how much, exactly as they are written there, such as "300 grams", "two" or "half of". It is empty when they do not say how much,
   and then "amount" and "share" are 0. Never guess an amount, and never take the one of the fridge or of the package: "I put in the olives" does not say how much.
-- "amount" and "unit" are what these words say, and only the part that is new, never a sum: "two onions" are 2 pcs, "a spoon of oil" is 1 tbsp, "a kilo" is 1000 g. When they only
+- "amount" and "unit" are what these words say, and only the part that is new, never a sum: "two onions" are 2 pcs, "a spoon of oil" is 1 tbsp, "a kilo" is 1000 g, "two packages" are 2 pack. When they only
   say which part of it, "amount" is 0 and "share" is the part in percent: 50 for "half of the cream", 100 for "all of it" or "the whole package". "of" is then "package" when they
   talk about a package, and "rest" when they mean what is left in the fridge. Otherwise "share" is 0 and "of" is "rest".
 - A note can be cut off in the middle of a sentence, or say something again. Read them together, also with "earlier_notes": "I used half of the" and "Philadelphia" are one sentence about
@@ -177,7 +177,7 @@ func (s *Improviser) read(ctx context.Context, i domain.Improvisation, fresh []d
 	integer, number := map[string]any{"type": "integer"}, map[string]any{"type": "number"}
 	schema := object(map[string]any{"ingredients": list(object(map[string]any{
 		"id": integer, "product_id": integer, "name": text(), "change": choice(noteAdds, noteSets, noteRemoves), "said": text(), "amount": number,
-		"unit": choice(units...), "share": number, "of": choice(ofPackage, "rest"), "store_category": choice(categories...),
+		"unit": choice(append(units, "pack")...), "share": number, "of": choice(ofPackage, "rest"), "store_category": choice(categories...),
 	}, "id", "product_id", "name", "change", "said", "amount", "unit", "share", "of", "store_category")), "title": text()}, "ingredients", "title")
 	if err := s.quick.JSON(ctx, noteRules+goods, string(raw), schema, &answer); err != nil {
 		return err

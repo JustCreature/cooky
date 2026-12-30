@@ -23,7 +23,7 @@ type IngredientChange struct {
 	ProductID     *int64   `json:"product_id,omitempty" doc:"The same thing in the fridge. Without it, the product with the same name"`
 	Name          string   `json:"name,omitempty" maxLength:"120"`
 	Amount        *float64 `json:"amount,omitempty" minimum:"0" doc:"All of it and not the difference. 0 means to taste"`
-	Unit          string   `json:"unit,omitempty" enum:"g,ml,pcs,tbsp,tsp"`
+	Unit          string   `json:"unit,omitempty" enum:"g,ml,pcs,tbsp,tsp,pack"`
 	StoreCategory string   `json:"store_category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
 }
 

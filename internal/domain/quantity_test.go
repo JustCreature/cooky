@@ -8,9 +8,9 @@ import (
 )
 
 func TestAmounts(t *testing.T) {
-	size, piece := 500.0, 60.0
-	flour := domain.ProductDraft{DefaultUnit: "g", Package: &size}
-	eggs := domain.ProductDraft{DefaultUnit: "pcs", GramsPerPiece: &piece}
+	flour := domain.ProductDraft{DefaultUnit: "g", Package: new(500.0)}
+	buns := domain.ProductDraft{DefaultUnit: "g", Package: new(300.0), GramsPerPiece: new(50.0)}
+	eggs := domain.ProductDraft{DefaultUnit: "pcs", GramsPerPiece: new(60.0), Package: new(10.0)}
 	milk := domain.ProductDraft{DefaultUnit: "ml"}
 	for _, c := range []struct {
 		product domain.ProductDraft
@@ -23,6 +23,11 @@ func TestAmounts(t *testing.T) {
 		{flour, "2 tbsp", "30"},
 		{flour, "2", "1000"},
 		{flour, "2 pcs", "1000"}, // packages
+		{flour, "2 packs", "1000"},
+		{buns, "2 pcs", "100"}, // because it is known what one weighs
+		{buns, "2", "600"},
+		{buns, "1 Packung", "300"},
+		{eggs, "2 pack", "20"},
 		{eggs, "6", "6"},
 		{eggs, "6 Stück", "6"},
 		{eggs, "120 g", "2"},
@@ -31,6 +36,7 @@ func TestAmounts(t *testing.T) {
 		{milk, "33cl", "330"},
 		{milk, "2", "-"},
 		{milk, "2 pcs", "-"},
+		{milk, "2 packages", "-"},
 		{milk, "some", "-"},
 		{milk, "", "-"},
 		{milk, "-1 l", "-"},
