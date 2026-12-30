@@ -157,6 +157,17 @@ func TestASlowModelCanStillWin(t *testing.T) {
 	})
 }
 
+// The exam holds questions back to keep to the limits of its key.
+func TestAnAnswerCanGetMoreTime(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"best": takes(5*time.Minute, says("best"))}, func(t *testing.T, _ *google, g *gemini.Gemini) {
+		if _, err := ask(t, g.For(task("best"))); !errors.Is(err, domain.ErrUnavailable) {
+			t.Errorf("err = %v, although a model has only a minute", err)
+		}
+		g.Wait = 10 * time.Minute
+		expect(t, g.For(task("best")), "best")
+	})
+}
+
 func TestAModelWithoutQuotaIsLeftAloneUntilItHasSome(t *testing.T) {
 	with(t, map[string]http.HandlerFunc{"best": fails(429, "per day", "71660s")}, func(t *testing.T, fake *google, g *gemini.Gemini) {
 		expect(t, g.For(task("best", "good")), "good")

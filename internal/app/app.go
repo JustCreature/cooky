@@ -75,6 +75,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if err != nil {
 		return nil, err
 	}
+	g.Wait = cfg.GeminiWait
 	if cfg.GeminiKey != "" {
 		slog.Info("gemini models", "plan", cfg.Gemini.Plan, "strong", cfg.Gemini.Strong, "spoken", cfg.Gemini.Spoken, "listening", cfg.Gemini.Listening)
 	}

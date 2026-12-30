@@ -41,8 +41,9 @@ type Config struct {
 
 	YTDLP string // command that downloads reels
 
-	GeminiKey string
-	Gemini    Models
+	GeminiKey  string
+	Gemini     Models
+	GeminiWait time.Duration // more time for every answer. Only the exam needs it, because it holds questions back to keep to the limits of the key
 
 	NotePause time.Duration // of people who improvise a dish, after which they have finished a sentence
 

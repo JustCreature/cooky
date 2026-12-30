@@ -27,6 +27,8 @@ const (
 
 // Gemini is the connection that all clients share, together with what counts for all of them: the quota belongs to the key.
 type Gemini struct {
+	Wait time.Duration // added to the time limit of every model
+
 	api  *genai.Client // nil without a key
 	live *genai.Client // for conversations by voice
 
