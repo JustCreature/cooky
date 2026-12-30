@@ -135,3 +135,4 @@ Not built: the native mobile app from Stage 5.
 | 4 | 1 background service, Raspberry Pi and Google Calendar, 2 daily backup on the Mac |
 | 5 | 1 photo memories, 2 aisle navigator, 3 voice control |
 | 6 | 1 confidence and editable diary, 2 groceries from photos, 3 assistant, 4 recipes from videos in the background, 5 Instagram memories, 6 language and local goods, 7 planning and shopping by recipe, 8 one entry per product |
+| 7 | 1 journal, 2 pieces and packages, 3 label first, 4 complete meals, 5 exam, 6 assistant with a few actions |

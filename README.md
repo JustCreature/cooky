@@ -199,6 +199,17 @@ curl -X PATCH localhost:8090/api/feedback/7 -H 'Content-Type: application/json' 
   -d '{"addressed": true, "pr_url": "https://github.com/JustCreature/cooky/pull/43"}'
 ```
 
+## The journal
+
+When something goes wrong, the journal says why: what you said and what the assistant understood, what it did and what came of it, which models were asked and how long
+that took, the photos that you sent, and what you changed by hand afterwards.
+
+`make journal DAY=2026-12-30 FROM=18:00 TO=19:30` prints it, and `make journal` alone prints today. It is in `data/journal`, only on this computer and not in the backups,
+and is deleted after 90 days (`JOURNAL_DAYS`).
+
+**While the assistant is always on, it also keeps what people say near the microphone without meaning the assistant,** to find out when it was wrong to stay silent. Tell everybody
+at home. `JOURNAL_PRIVATE=false` in `.env` stops that, and `cooky journal forget-private` deletes the words that are there. There are no sound recordings.
+
 ## Timers
 
 The stopwatch in the top bar opens the timers that do not belong to a recipe. As many as you like run at the same time, each with a short name:
