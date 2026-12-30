@@ -9,7 +9,7 @@ test.afterEach(({ request }) => emptyKitchen(request));
 async function dinner(request: APIRequestContext) {
   const product = { category: "protein", stock_status: "have", default_unit: "g", quantity: 500, protein_100g: 10, fat_100g: 5, carbs_100g: 20 };
   await request.post("/api/fridge/products", { data: { ...product, name: "Ramen noodles", kcal_100g: 350 } });
-  await request.post("/api/fridge/products", { data: { ...product, name: "Miso", kcal_100g: 200 } });
+  await request.post("/api/fridge/products", { data: { ...product, name: "Miso", kcal_100g: 200, fiber_100g: 5, fiber_source: "label" } });
   const recipe_id = await addRecipe(request, "Miso Ramen", [["Ramen noodles", 200, "g"], ["Miso", 100, "g"]]);
   await request.post("/api/cooking/start", { data: { recipe_id } });
   const date = new Date().toLocaleDateString("sv"); // YYYY-MM-DD, like the browser on the same computer
@@ -26,6 +26,7 @@ test("unfolds a dish, and corrects it for one person or for both", async ({ page
   await expect(parts).toBeHidden();
   await line.click();
   await expect(parts.getByRole("button", { name: "Correct Miso" })).toHaveText("Miso60 of 100 g120");
+  await expect(parts).toContainText("Fiber at least 3 g · unknown for 420 of 540 kcal");
 
   await parts.getByRole("button", { name: "Correct Miso" }).click();
   await page.getByRole("button", { name: "None of it" }).click();

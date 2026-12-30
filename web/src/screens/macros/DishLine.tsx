@@ -8,6 +8,7 @@ import { Button, Field } from "../../ui/controls";
 import { readAmount } from "../../ui/numbers";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
+import { fiberOf } from "./stats";
 
 type Entry = Schemas["MacroEntry"];
 type Part = Schemas["DishPart"];
@@ -18,6 +19,7 @@ const shown = (grams: number) => String(Math.round(grams * 10) / 10);
 export function DishParts({ entry, eater, onEdit }: { entry: Entry; eater: string; onEdit: () => void }) {
   const [correcting, setCorrecting] = useState<Part>();
   const { recipe_id, parts = [] } = entry;
+  const { amount, note } = fiberOf(entry) ?? { amount: "unknown", note: "" };
   return (
     <View role="group" aria-label={`Parts of ${entry.name}`} style={styles.parts}>
       {parts.map((part) => (
@@ -30,6 +32,7 @@ export function DishParts({ entry, eater, onEdit }: { entry: Entry; eater: strin
       <View style={styles.actions}>
         {recipe_id !== undefined && <Button label="Open recipe" icon="cook" onPress={() => open("cook", recipe_id)} />}
         <Button label={`Portion ${shown(entry.percent ?? 0)}%`} name={`Edit ${entry.name}`} icon="edit" onPress={onEdit} />
+        <Text style={styles.detail}>{`Fiber ${amount}${note && ` · ${note}`}`}</Text>
       </View>
       {correcting && <PartSheet entry={entry} part={correcting} eater={eater} onClose={() => setCorrecting(undefined)} />}
     </View>
@@ -81,7 +84,7 @@ const styles = StyleSheet.create({
   left: { color: color.muted, textDecorationLine: "line-through" },
   detail: { color: color.muted, fontSize: 13 },
   kcal: { minWidth: 36, textAlign: "right", color: color.text, fontSize: 14, fontVariant: ["tabular-nums"] },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 },
+  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingVertical: 6 },
   heading: { color: color.text, fontSize: 16, fontWeight: "700" },
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
 });

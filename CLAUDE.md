@@ -48,7 +48,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   the stove (`Session.Follow`) and the shopping list follow in the same transaction. Steps have ids, because a running timer must not end up at another step.
 - A locked recipe is refused in the repo (`errLocked`), for everybody. The endpoint of the lock is not for the assistant (`notForTheAssistant`): people lock what it must not change.
 - Fiber that nobody knows is `NULL` for a product, and never 0. `Macros` carry it through all sums: `fiber`, how much of that is estimated, and the calories without a value (`fiber_unknown_kcal`), so a
-  day can say "at least". A database goes before a label, and a label before an estimate (`ProductDraft.LearnFiber`). What comes from outside is `GivenMacros`, where the fiber can be missing.
+  dish can say "at least". A database goes before a label, and a label before an estimate (`ProductDraft.LearnFiber`). What comes from outside is `GivenMacros`, where the fiber can be missing.
+  Only opened details show it, never the cards: the owner wants three nutrients there.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
 - Everything that Gemini writes about food follows `Settings.goodsRules`: the language of the kitchen and goods of its country. Its answers follow

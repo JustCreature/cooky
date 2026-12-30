@@ -170,37 +170,42 @@ test("a recipe can be logged as soon as the fridge knows its nutrition", async (
   await expect(page.getByRole("group", { name: "Dinner" })).toContainText("350 kcal");
 });
 
-test("shows the fiber that is known, and says what is not", async ({ page, request }) => {
+test("shows fiber only in the details, and knows it from what is unknown", async ({ page, request }) => {
   const product = { category: "bakery", stock_status: "have", default_unit: "g", kcal_100g: 200, protein_100g: 8, fat_100g: 2, carbs_100g: 40 };
   await request.post("/api/fridge/products", { data: { ...product, name: "Rye bread", fiber_100g: 9, fiber_source: "estimate" } });
   await page.goto("/#fridge");
-  await expect(page.getByRole("group", { name: "Rye bread" })).toContainText("fiber ~9");
+  await expect(page.getByRole("group", { name: "Rye bread" })).toContainText("200 kcal · P 8 F 2 C 40");
+  await expect(page.getByText(/fiber/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Edit Rye bread" }).click();
   await expect(page.getByRole("textbox", { name: "Fiber (estimated)" })).toHaveValue("9");
   await page.getByRole("textbox", { name: "Fiber (estimated)" }).fill("8,5");
   await page.getByRole("button", { name: "Save product" }).click();
-  await expect(page.getByRole("group", { name: "Rye bread" })).toContainText("fiber 8.5");
-  const [bread] = (await (await request.get("/api/fridge/products")).json()) as { id: number; source: string; fiber_source: string }[];
-  expect(bread?.fiber_source).toBe("manual");
+  await expect(page.getByRole("button", { name: "Save product" })).toBeHidden();
+  const [bread] = (await (await request.get("/api/fridge/products")).json()) as { id: number; fiber_100g: number; fiber_source: string }[];
+  expect(bread).toMatchObject({ fiber_100g: 8.5, fiber_source: "manual" });
 
   const date = new Date().toLocaleDateString("sv");
   await request.post("/api/macros/diary", { data: { date, person: "person1", meal: "lunch", product_id: bread?.id, amount: 200 } });
   await page.goto("/#macros");
-  const fiber = page.getByRole("group", { name: "Fiber of Person 1" });
-  await expect(fiber).toHaveText("Fiber17 g");
+  await expect(page.getByRole("button", { name: "Edit Rye bread" })).toContainText("C 80 F 4 P 16");
+  await expect(page.getByText(/fiber/i)).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit Rye bread" }).click();
+  const fiber = page.getByRole("textbox", { name: "Fiber g" });
+  await expect(fiber).toHaveValue("17");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
   await page.getByRole("button", { name: "Add food to Snacks" }).click();
   await page.getByRole("radio", { name: "By hand" }).click();
   await page.getByRole("textbox", { name: "Food name" }).fill("Cookie");
   await page.getByRole("textbox", { name: "Kcal" }).fill("150");
   await page.getByRole("button", { name: "Save food" }).click();
-  await expect(fiber).toHaveText("Fiberunknown for 150 of 550 kcalat least 17 g");
-  await page.getByRole("button", { name: "Edit Cookie" }).click();
-  await page.getByRole("textbox", { name: "Fiber g" }).fill("0"); // it has none, and somebody knows that now
-  await page.getByRole("button", { name: "Save food" }).click();
-  await expect(fiber).toHaveText("Fiber17 g");
-  await page.getByRole("button", { name: "Edit Cookie" }).click();
-  await expect(page.getByRole("textbox", { name: "Fiber g" })).toHaveValue("0");
-  await page.getByRole("textbox", { name: "Fiber g" }).fill("1");
-  await page.getByRole("button", { name: "Save food" }).click();
-  await expect(fiber).toHaveText("Fiber18 g");
+  const cookie = page.getByRole("button", { name: "Edit Cookie" });
+  for (const [before, after] of [["", "0"], ["0", "1"], ["1", "1"]] as const) {
+    await cookie.click();
+    await expect(fiber).toHaveValue(before); // empty means that nobody knows it, and 0 that it has none
+    await fiber.fill(after);
+    await page.getByRole("button", { name: "Save food" }).click();
+    await expect(fiber).toBeHidden();
+    await page.reload(); // the form keeps the values that it was opened with
+  }
 });
