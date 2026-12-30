@@ -125,10 +125,10 @@ func (s *Macros) Totals(ctx context.Context, from, to string) ([]domain.DayTotal
 	return s.repo.Totals(ctx, from, to)
 }
 
-// Log adds food to the diary. A product goes out of the fridge, as much as was eaten. A part of a recipe does not: cooking has used its
-// ingredients. A package that the fridge does not know yet is there afterwards, with what is left of it, because people may buy it again.
-// It returns what is in the diary now, because the app calculates the values of a portion.
-func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry, error) {
+// Log adds food to the diary. A product goes out of the fridge, as much as was eaten, and so do the ingredients of a recipe that nobody has cooked in
+// the app, once for all who eat it. A package that the fridge does not know yet is there afterwards, with what is left of it, because people may buy
+// it again. It returns what is in the diary now, because the app calculates the values of a portion.
+func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.LoggedEntry, error) {
 	entry := domain.MacroEntry{Date: n.Date, Person: n.Person, Meal: n.Meal}
 	if n.ProductID == 0 || n.Packaged() {
 		n.Unit = cmp.Or(n.Unit, "g")
@@ -146,10 +146,10 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 	default:
 		entry.Name = strings.TrimSpace(n.Name)
 		if n.Source != "" && n.Source != domain.SourceManual && n.Confidence == nil {
-			return entry, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", domain.ErrInvalid)
+			return domain.LoggedEntry{}, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", domain.ErrInvalid)
 		}
 		if entry.Name == "" || (n.Macros == nil) == (n.Per100 == nil) {
-			return entry, fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories, either of all of it or per 100 g", domain.ErrInvalid)
+			return domain.LoggedEntry{}, fmt.Errorf("%w: choose a product or a recipe, or enter a name and calories, either of all of it or per 100 g", domain.ErrInvalid)
 		}
 		entry.Origin = domain.Origin{Source: n.Source, Confidence: n.Confidence}.Settled()
 		switch {
@@ -165,15 +165,16 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.MacroEntry,
 		err = edible(entry.Kcal, entry.Amount, entry.Name)
 	}
 	if err != nil {
-		return entry, err
+		return domain.LoggedEntry{}, err
 	}
-	if entry.ID, err = s.repo.Add(ctx, entry); s.changed(err) != nil || entry.ProductID == nil {
-		return entry, err
+	logged, err := s.repo.Add(ctx, entry)
+	if s.changed(err) != nil || logged.ProductID == nil {
+		return logged, err
 	}
-	if product, err := s.products.Get(ctx, *entry.ProductID); err == nil {
-		entry.Left = product.Level()
+	if product, err := s.products.Get(ctx, *logged.ProductID); err == nil {
+		logged.Left = product.Level()
 	}
-	return entry, nil
+	return logged, nil
 }
 
 // edible refuses what nobody eats at once. A small model has logged 110 eggs instead of 110 g.
@@ -294,81 +295,88 @@ func eaten(n domain.NewEntry) (float64, error) {
 	return n.Amount * *n.Percent / 100, nil
 }
 
-func (s *Macros) fromRecipe(ctx context.Context, entry domain.MacroEntry, n domain.NewEntry) (domain.MacroEntry, error) {
+func (s *Macros) fromRecipe(ctx context.Context, entry domain.MacroEntry, n domain.NewEntry) (domain.LoggedEntry, error) {
 	recipe, err := s.recipes.Get(ctx, n.RecipeID)
 	if err != nil {
-		return entry, err
+		return domain.LoggedEntry{}, err
 	}
 	if n.Percent == nil {
-		return entry, fmt.Errorf("%w: how much of the dish did you eat?", domain.ErrInvalid)
+		return domain.LoggedEntry{}, fmt.Errorf("%w: how much of the dish did you eat?", domain.ErrInvalid)
 	}
 	if recipe.IsDraft {
-		return entry, fmt.Errorf("%w: %s is an improvisation. Log it for both people at once, with POST /api/improvisations/%d/finish", domain.ErrInvalid, recipe.Title, recipe.ID)
+		return domain.LoggedEntry{}, fmt.Errorf("%w: %s is an improvisation. Log it for both people at once, with POST /api/improvisations/%d/finish", domain.ErrInvalid, recipe.Title, recipe.ID)
 	}
 	products, err := s.products.List(ctx)
 	if err != nil {
-		return entry, err
+		return domain.LoggedEntry{}, err
 	}
 	entry.Name = recipe.Title
-	entry, err = s.repo.AddPortion(ctx, entry, recipe.ID, *n.Percent/100, parts(recipe.Ingredients, products), func(e domain.MacroEntry) error {
-		if e.Kcal == 0 {
-			return fmt.Errorf("%w: the fridge does not know the nutrition of any ingredient of %s", domain.ErrInvalid, recipe.Title)
+	logged, err := s.repo.AddPortion(ctx, entry, recipe, *n.Percent/100, recipe.Parts(products), func(e domain.MacroEntry) error {
+		if len(e.Parts) == 0 {
+			return fmt.Errorf("%w: nobody has said how much of anything is in %s", domain.ErrInvalid, recipe.Title)
 		}
 		return edible(e.Kcal, e.Amount, e.Name)
 	})
-	return entry, s.changed(err)
+	if err == nil && logged.Dish != nil && logged.Dish.Unplanned {
+		s.hub.Publish(TopicRecipes)
+	}
+	return logged, s.changed(err)
 }
 
 // CorrectDish changes what went into a dish, for everybody who ate from it. A recipe stays as it is, but an improvisation is what they have cooked, so
 // it changes, too.
-func (s *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange) error {
+func (s *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange) (domain.Receipt, error) {
 	improvised, parts, err := s.repo.Improvised(ctx, id)
 	if err != nil {
-		return err
+		return domain.Receipt{}, err
 	}
 	if improvised == 0 {
-		return s.changed(s.repo.CorrectDish(ctx, id, c))
+		receipt, err := s.repo.CorrectDish(ctx, id, c)
+		return receipt, s.changed(err)
 	}
 	recipe, err := s.recipes.Get(ctx, improvised)
 	if err != nil {
-		return err
+		return domain.Receipt{}, err
 	}
 	products, err := s.products.List(ctx)
 	if err != nil {
-		return err
+		return domain.Receipt{}, err
 	}
 	ingredients, gone, err := recipe.Corrected(c.Parts, parts, products)
 	if err != nil {
-		return err
+		return domain.Receipt{}, err
 	}
 	if len(gone) > 0 {
-		if err := s.repo.CorrectDish(ctx, id, domain.DishChange{Parts: gone}); err != nil {
-			return err
+		if _, err := s.repo.CorrectDish(ctx, id, domain.DishChange{Parts: gone}); err != nil {
+			return domain.Receipt{}, err
 		}
 	}
-	return s.changed(s.recipes.Edit(ctx, improvised, domain.RecipeChange{Ingredients: ingredients}))
+	if err := s.changed(s.recipes.Edit(ctx, improvised, domain.RecipeChange{Ingredients: ingredients})); err != nil {
+		return domain.Receipt{}, err
+	}
+	return s.repo.Receipt(ctx, id, products)
 }
 
 // Correct changes a diary entry. Whoever types other values knows better than any database. Another portion of the same food
 // is as reliable as the first one.
-func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) error {
+func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) (domain.Receipt, error) {
 	if c.Times != nil && c.Macros != nil {
-		return fmt.Errorf("%w: times changes the portion and macros the values, so send only one of them", domain.ErrInvalid)
+		return domain.Receipt{}, fmt.Errorf("%w: times changes the portion and macros the values, so send only one of them", domain.ErrInvalid)
 	}
 	if c.Percent != nil && (c.Times != nil || c.Macros != nil) || c.Parts != nil && c.Macros != nil {
-		return fmt.Errorf("%w: send either the values, or the portion and the parts", domain.ErrInvalid)
+		return domain.Receipt{}, fmt.Errorf("%w: send either the values, or the portion and the parts", domain.ErrInvalid)
 	}
 	if c.Quantity != nil && (c.Times != nil || c.Amount != nil) {
-		return fmt.Errorf("%w: quantity says how much it was, so leave out times and amount", domain.ErrInvalid)
+		return domain.Receipt{}, fmt.Errorf("%w: quantity says how much it was, so leave out times and amount", domain.ErrInvalid)
 	}
 	var products []domain.Product
 	if c.Quantity != nil {
 		var err error
 		if products, err = s.products.List(ctx); err != nil {
-			return err
+			return domain.Receipt{}, err
 		}
 	}
-	return s.changed(s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) error {
+	receipt, err := s.repo.Correct(ctx, id, func(entry *domain.MacroEntry) error {
 		dish, before := entry.DishID != nil, entry.Kcal
 		if (c.Percent != nil || c.Parts != nil) && !dish {
 			return fmt.Errorf("%w: %s is not a dish with a portion and parts. Use times or macros", domain.ErrInvalid, entry.Name)
@@ -398,13 +406,17 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) er
 		}
 		if c.Macros != nil && entry.Corrected(*c.Macros) != entry.Macros {
 			entry.Macros, entry.Origin = entry.Corrected(*c.Macros), domain.From(domain.SourceManual, 100)
+			if entry.DishID != nil {
+				entry.TypedOver = entry.DishID
+			}
 			entry.DishID, entry.Portion, entry.Parts = nil, 0, nil // its parts do not add up to that
 		}
 		if entry.Kcal > before { // less than before is always an improvement
 			return edible(entry.Kcal, entry.Amount, entry.Name)
 		}
 		return nil
-	}))
+	})
+	return receipt, s.changed(err)
 }
 
 // weigh corrects how much of a product somebody ate. The values follow in proportion, so they are as reliable as before.
@@ -447,8 +459,9 @@ func portion(text string, times float64) string {
 }
 
 // Remove deletes a diary entry. What it took out of the fridge goes back.
-func (s *Macros) Remove(ctx context.Context, id int64) error {
-	return s.changed(s.repo.Delete(ctx, id))
+func (s *Macros) Remove(ctx context.Context, id int64) (domain.Receipt, error) {
+	receipt, err := s.repo.Delete(ctx, id)
+	return receipt, s.changed(err)
 }
 
 func (s *Macros) changed(err error) error {

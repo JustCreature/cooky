@@ -158,7 +158,7 @@ func TestNobodyEatsMoreThanTheDish(t *testing.T) {
 	k.expectParts(t, "as before", "person1 70% 616: Ramen noodles 140/200 g, Eggs 84/120 g", "person2 30% 264: Ramen noodles 60/200 g, Eggs 36/120 g")
 	k.log(t, map[string]any{"name": "Crisps", "macros": map[string]any{"kcal": 500, "protein": 6, "fat": 30, "carbs": 50}})
 	list := k.entries(t)
-	for times, want := range map[float64]int{50: 422, 2: 204} {
+	for times, want := range map[float64]int{50: 422, 2: 200} {
 		if code, answer := k.send(t, http.MethodPatch, fmt.Sprintf("/api/macros/diary/%d", list[len(list)-1].ID), map[string]any{"times": times}); code != want {
 			t.Errorf("%g times the crisps = %d %s, want %d", times, code, answer, want)
 		}

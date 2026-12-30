@@ -229,6 +229,10 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 	if err != nil {
 		return err
 	}
+	unknown, err := s.unknown(ctx)
+	if err != nil {
+		return err
+	}
 	err = s.repo.Finish(ctx, now, func(session *domain.Session) (repo.Served, error) {
 		session.Status = domain.SessionAbandoned
 		if completed {
@@ -245,10 +249,14 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 			session.Timers[i] = done
 		}
 		served := repo.Served{On: now.In(s.zone).Format(time.DateOnly), Keep: keep(*session)}
+		served.Since = session.StartedAt.In(s.zone).Format(time.DateOnly)
+		served.Unknown = slices.DeleteFunc(unknown, func(p domain.DishPart) bool {
+			return p.ProductID != nil && slices.ContainsFunc(session.Used, func(u domain.Used) bool { return u.IsOf(*p.ProductID) })
+		})
 		if !completed || meal == nil {
 			return served, nil
 		}
-		served.On = meal.Date
+		served.On, served.Since = meal.Date, min(served.Since, meal.Date)
 		served.Eaten, err = split(*session, *meal)
 		return served, err
 	})
@@ -262,6 +270,21 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 		s.hub.Publish(TopicMacros)
 	}
 	return nil
+}
+
+// unknown is what the recipe on the stove has in it although nobody can weigh it, or it is not linked to the fridge. People see no such product
+// among the used ones, so it must not get lost.
+func (s *Cooking) unknown(ctx context.Context) ([]domain.DishPart, error) {
+	session, err := s.repo.Active(ctx)
+	if err != nil || session == nil {
+		return nil, err
+	}
+	recipe, err := s.recipes.Get(ctx, session.RecipeID)
+	if err != nil {
+		return nil, err
+	}
+	products, err := s.fridge.Products(ctx)
+	return recipe.Unknown(products), err
 }
 
 // asCooked returns a function that makes a new recipe of the dish, or nothing when nobody has given it a name.
@@ -290,11 +313,7 @@ func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, er
 	if total, _ := session.Total(); total.Kcal == 0 {
 		return nil, errNothingUsed
 	}
-	parts := make([]domain.DishPart, 0, len(session.Used))
-	for _, u := range session.Used {
-		parts = append(parts, domain.PartOf(u))
-	}
-	return served(session.RecipeTitle, parts, meal), nil
+	return served(session.RecipeTitle, session.Parts(), meal), nil
 }
 
 var errNothingUsed = fmt.Errorf("%w: add the products you used before logging the meal", domain.ErrInvalid)

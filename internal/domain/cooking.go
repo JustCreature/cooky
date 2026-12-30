@@ -57,6 +57,15 @@ func (s Session) Total() (Macros, Origin) {
 	return total, blend.Origin()
 }
 
+// Parts are the products that went into the dish.
+func (s Session) Parts() []DishPart {
+	parts := make([]DishPart, 0, len(s.Used))
+	for _, u := range s.Used {
+		parts = append(parts, PartOf(u))
+	}
+	return parts
+}
+
 // Follow makes the dish do what its recipe does after a change: its steps, and the products that go into it.
 func (s *Session) Follow(before, after Recipe, products []Product) {
 	timers := make([]Timer, 0, len(after.Steps))

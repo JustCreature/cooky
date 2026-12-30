@@ -169,7 +169,7 @@ func pauseImprovisation(ctx context.Context, tx *sql.Tx, now time.Time) error {
 func pause(ctx context.Context, tx *sql.Tx, i domain.ImprovisationSummary, now time.Time) (dish int64, err error) {
 	if i.DishID != nil {
 		dish = *i.DishID
-	} else if dish, err = insertDish(ctx, tx, i.ID, now.Format(time.DateOnly), nil); err != nil {
+	} else if dish, err = insertDish(ctx, tx, i.ID, now.Format(time.DateOnly), false, nil); err != nil {
 		return 0, err
 	}
 	if err := mustAffect(tx.ExecContext(ctx, "UPDATE improvisations SET cooking_since = NULL, spent_sec = ?, dish_id = ? WHERE recipe_id = ?",
@@ -208,7 +208,10 @@ func settle(ctx context.Context, tx *sql.Tx, id int64) error {
 			return err
 		}
 	}
-	return correctDish(ctx, tx, *i.DishID, domain.Differences(parts, draft.Contents(products)))
+	if err := correctDish(ctx, tx, *i.DishID, domain.Differences(parts, draft.Contents(products))); err != nil {
+		return err
+	}
+	return setUnknown(ctx, tx, *i.DishID, draft.Unknown(products))
 }
 
 // Finish pauses an improvisation. With a meal, the diary has who ate how much of it, instead of what it said about this dish before. Without one,
@@ -371,11 +374,11 @@ func splitDish(ctx context.Context, tx *sql.Tx, from domain.ImprovisationSummary
 	if err := tx.QueryRowContext(ctx, "SELECT cooked_on FROM dishes WHERE id = ?", *from.DishID).Scan(&on); err != nil {
 		return fmt.Errorf("read dish: %w", err)
 	}
-	eaten, err := entries(ctx, tx, "dish_id = ? ORDER BY id", *from.DishID)
+	eaten, err := entries(ctx, tx, eatersOf, *from.DishID)
 	if err != nil {
 		return err
 	}
-	dish, err := insertDish(ctx, tx, split, on, nil)
+	dish, err := insertDish(ctx, tx, split, on, false, nil)
 	if err != nil {
 		return err
 	}
@@ -525,7 +528,7 @@ func eatenDish(ctx context.Context, tx *sql.Tx, id int64) (domain.EatenDish, err
 	if err != nil {
 		return domain.EatenDish{}, err
 	}
-	eaten, err := entries(ctx, tx, "dish_id = ? ORDER BY id", id)
+	eaten, err := entries(ctx, tx, eatersOf, id)
 	return domain.EatenDish{Parts: parts, Eaten: eaten}, err
 }
 

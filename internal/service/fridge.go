@@ -75,7 +75,21 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 		return domain.Product{}, err
 	}
 	s.hub.Publish(TopicFridge)
+	s.completeDishes(ctx, id, true)
 	return s.products.Get(ctx, id)
+}
+
+// completeDishes tells the dishes of today, or of last night, what the fridge has just learned about a product. Counted means that somebody has said how
+// much there is now, so nothing leaves the fridge. It is no reason to fail: the product is stored, and people can still correct the dish.
+func (s *Fridge) completeDishes(ctx context.Context, id int64, counted bool) {
+	some, err := s.products.CompleteDishes(ctx, id, s.now().Add(-24*time.Hour), counted)
+	if err != nil {
+		slog.WarnContext(ctx, "the dishes of today do not know a product", "product", id, "err", err)
+	}
+	if some {
+		s.hub.Publish(TopicMacros)
+		s.hub.Publish(TopicFridge)
+	}
 }
 
 // rated completes the origin of a product. How far Open Food Facts can be trusted follows from the values themselves.
@@ -272,6 +286,7 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err := s.changed(s.products.Update(ctx, id, d, origin)); err != nil {
 		return err
 	}
+	s.completeDishes(ctx, id, d.Quantity != nil && (before.Quantity == nil || *d.Quantity != *before.Quantity))
 	s.hub.Publish(TopicCooking)                             // the dish on the stove may contain it
 	for _, name := range []string{otherName, before.Name} { // people may still use the old one
 		if nameKey(name) != "" && !sameName(name, d.Name) {

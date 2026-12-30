@@ -14,9 +14,11 @@ const timerColumns = `t.id, t.step_id, t.step_num, t.label, t.est_sec, t.adjust_
 
 // Served is what becomes of a finished dish.
 type Served struct {
-	On    string // the day in the diary
-	Eaten []domain.MacroEntry
-	Keep  *domain.RecipeDraft // when it becomes a new recipe
+	Since   string // the day on which they began to cook
+	On      string // the day in the diary
+	Eaten   []domain.MacroEntry
+	Unknown []domain.DishPart   // what the recipe has in it, too, but nobody can weigh
+	Keep    *domain.RecipeDraft // when it becomes a new recipe
 }
 
 // Cooking stores cooking sessions and their timers.
@@ -270,17 +272,7 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 		if err := unplan(ctx, tx, s.RecipeID); err != nil {
 			return err
 		}
-		var parts []domain.DishPart
-		for _, u := range s.Used {
-			part := domain.PartOf(u)
-			if u.ProductID != nil { // it can have been deleted since then
-				if err := changeStock(ctx, tx, *u.ProductID, func(d *domain.ProductDraft) { part.Taken = d.Use(u.Grams) }); err != nil {
-					return err
-				}
-			}
-			parts = append(parts, part)
-		}
-		dish, err := insertDish(ctx, tx, s.RecipeID, served.On, parts)
+		dish, err := serveDish(ctx, tx, s.RecipeID, served, s.Parts())
 		if err != nil {
 			return err
 		}
@@ -289,6 +281,9 @@ func (r *Cooking) Finish(ctx context.Context, now time.Time, closeSession func(*
 			if _, err := insertEntry(ctx, tx, e); err != nil {
 				return err
 			}
+		}
+		if err := serveAgain(ctx, tx, dish); err != nil { // the dish can have more in it than this session knew
+			return err
 		}
 	}
 	return tx.Commit()

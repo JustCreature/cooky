@@ -64,11 +64,20 @@ func TestFoodDiary(t *testing.T) {
 	}
 }
 
+// lacking describes what nobody knows: "Eggs weight, Noodles product".
+func lacking(all []domain.Missing) string {
+	var names []string
+	for _, m := range all {
+		names = append(names, m.Name+" "+m.Reason)
+	}
+	return strings.Join(names, ", ")
+}
+
 func TestRecipeNutritionNamesWhatIsMissing(t *testing.T) {
 	k := start(t)
 	k.addProduct(t, product("Eggs", "have")) // the weight of one egg is unknown
 	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
-	if got := recipe.Nutrition; got.Kcal != 0 || strings.Join(got.Missing, ",") != "Ramen noodles,Eggs" {
+	if got := recipe.Nutrition; got.Kcal != 0 || lacking(got.Missing) != "Ramen noodles product, Eggs weight" || got.Missing[1].Why != "the weight of one piece of Eggs is not known" {
 		t.Errorf("nutrition = %+v", got)
 	}
 	hasNutrition := func() bool {
@@ -89,7 +98,7 @@ func TestRecipeNutritionNamesWhatIsMissing(t *testing.T) {
 		t.Error("the list does not know that this recipe can be logged now")
 	}
 	recipe = call[domain.Recipe](t, k, http.MethodGet, fmt.Sprintf("/api/recipes/%d", recipe.ID), nil)
-	if got := recipe.Nutrition; got.Kcal != 288 || got.Protein != 30 || strings.Join(got.Missing, ",") != "Eggs" {
+	if got := recipe.Nutrition; got.Kcal != 288 || got.Protein != 30 || lacking(got.Missing) != "Eggs weight" {
 		t.Errorf("nutrition = %+v", got)
 	}
 }
@@ -102,7 +111,9 @@ func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
 	salt := k.addProduct(t, empty)
 	tofu := k.addProduct(t, product("Tofu", "have"))
 	kcal := map[string]any{"kcal": 800, "protein": 9, "fat": 9, "carbs": 9}
-	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	tea := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", map[string]any{
+		"title": "Tea", "servings": 1, "est_total_sec": 0, "steps": ramen["steps"], "ingredients": []map[string]any{{"name": "Mint", "amount": 0, "unit": "g", "store_category": "produce"}},
+	})
 	for name, tc := range map[string]struct {
 		body map[string]any
 		code int
@@ -112,7 +123,7 @@ func TestDiaryRefusesEntriesWithoutNumbers(t *testing.T) {
 		"no amount":                {map[string]any{"product_id": tofu.ID}, 422},
 		"piece without weight":     {map[string]any{"product_id": tofu.ID, "amount": 1, "unit": "pcs"}, 422},
 		"unknown nutrition":        {map[string]any{"product_id": salt.ID, "amount": 5}, 422},
-		"unknown recipe macros":    {map[string]any{"recipe_id": recipe.ID, "percent": 50}, 422},
+		"a recipe without amounts": {map[string]any{"recipe_id": tea.ID, "percent": 50}, 422},
 		"no part of a dish":        {map[string]any{"name": "Cake", "macros": kcal, "percent": 0}, 422},
 		"two kinds of values":      {map[string]any{"name": "Cake", "amount": 50, "macros": kcal, "per_100g": kcal}, 422},
 		"per 100 g, but no amount": {map[string]any{"name": "Cake", "per_100g": kcal}, 422},
