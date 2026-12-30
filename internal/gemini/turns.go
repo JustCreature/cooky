@@ -72,7 +72,7 @@ func first[T any](ctx context.Context, c *Client, purpose string, ask func(ctx c
 				var value T
 				var err error
 				q.note(ctx, func(used *tokens) (any, error) {
-					ctx, cancel := context.WithTimeout(ctx, c.task.Timeout)
+					ctx, cancel := context.WithTimeout(ctx, c.task.Timeout+c.shared.Wait)
 					defer cancel()
 					value, err = ask(ctx, model, used)
 					return value, err
