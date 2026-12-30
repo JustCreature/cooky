@@ -200,7 +200,7 @@ test("looks at an old month without changing the streak", async ({ page, request
   await expect(page.getByText("Nothing logged on this day")).toBeVisible();
 });
 
-test("a recipe can be logged as soon as the fridge knows its nutrition", async ({ page, request }) => {
+test("says of a recipe that nobody knows its calories, until the fridge does", async ({ page, request }) => {
   const noodles = { name: "Ramen noodles", amount: 200, unit: "g", store_category: "pantry" };
   const steps = [{ title: "Cook noodles", text: "Boil until al dente.", est_timer_sec: 180 }];
   await request.post("/api/recipes", { data: { title: "Miso Ramen", servings: 2, est_total_sec: 1500, steps, ingredients: [noodles] } });
@@ -208,11 +208,11 @@ test("a recipe can be logged as soon as the fridge knows its nutrition", async (
   await page.getByRole("button", { name: "Add food to Dinner" }).click();
   await page.getByRole("radio", { name: "Recipe" }).click();
   const ramen = page.getByRole("radio", { name: "Miso Ramen" });
-  await expect(ramen).toBeDisabled();
+  await expect(ramen).toContainText("Nobody knows its calories yet");
 
   const product = { name: "Ramen noodles", category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: 350, protein_100g: 11, fat_100g: 2, carbs_100g: 70 };
   await request.post("/api/fridge/products", { data: product });
-  await expect(ramen).toBeEnabled();
+  await expect(ramen).toContainText("Not cooked yet");
   await ramen.click();
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(page.getByRole("group", { name: "Dinner" })).toContainText("350 kcal");

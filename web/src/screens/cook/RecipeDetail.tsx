@@ -14,6 +14,7 @@ import { describeOrigin } from "../../ui/origin";
 import { Scroller } from "../../ui/Scroller";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
+import { lackOf } from "../macros/receipt";
 import { type Action, ActionBar, smallFrom, undoAndRedo, useFolded } from "./ActionBar";
 import { AskDrawer } from "./AskDrawer";
 import { Elapsed } from "./Elapsed";
@@ -173,12 +174,19 @@ function Ingredients({ recipe }: { recipe: Recipe }) {
     <>
       <CardHeader icon="list" title="Ingredients" />
       {recipe.ingredients.length === 0 && <Note>No ingredients listed</Note>}
-      {recipe.ingredients.map((item, index) => (
-        <View key={index} style={styles.ingredient}>
-          <Text style={styles.name}>{item.name}</Text>
-          {item.amount > 0 && <Text style={styles.amount}>{`${item.amount} ${item.unit}`}</Text>}
-        </View>
-      ))}
+      {recipe.ingredients.map((item, index) => {
+        const quantity = `${item.amount} ${item.unit}`;
+        const lacks = recipe.nutrition.missing.find(({ name, amount }) => name === item.name && amount === quantity);
+        return (
+          <View key={index} style={styles.ingredient}>
+            <View style={styles.fill}>
+              <Text style={styles.name}>{item.name}</Text>
+              {lacks && <Text style={styles.missing}>{lackOf(lacks.reason, quantity)}</Text>}
+            </View>
+            {item.amount > 0 && <Text style={styles.amount}>{quantity}</Text>}
+          </View>
+        );
+      })}
       <Nutrition recipe={recipe} />
     </>
   );
@@ -190,9 +198,7 @@ function Nutrition({ recipe }: { recipe: Recipe }) {
   const share = (value: number) => Math.round(value / recipe.servings);
   return (
     <Text style={styles.meta}>
-      {`${share(kcal)} kcal · ${share(protein)} g protein per serving`}
-      {missing.length > 0 && `, without ${missing.join(", ")}`}
-      {`\n${describeOrigin(recipe.nutrition)}`}
+      {`${missing.length > 0 ? "at least " : ""}${share(kcal)} kcal · ${share(protein)} g protein per serving\n${describeOrigin(recipe.nutrition)}`}
     </Text>
   );
 }
@@ -228,6 +234,7 @@ const styles = StyleSheet.create({
   title: { color: color.text, fontSize: 20, fontWeight: "700" },
   badge: { color: color.accent, fontSize: 13, fontWeight: "700", letterSpacing: 1 },
   meta: { color: color.muted, fontSize: 13 },
+  missing: { color: color.accent, fontSize: 13 },
   ingredient: {
     flexDirection: "row",
     gap: 10,
@@ -235,7 +242,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: color.border,
   },
-  name: { flex: 1, color: color.text, fontSize: 16 },
+  name: { color: color.text, fontSize: 16 },
   amount: { color: color.muted, fontSize: 16 },
   reading: { gap: 8, padding: 8 },
   method: { gap: 6, paddingVertical: 10 },

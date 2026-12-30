@@ -47,7 +47,7 @@ export function AddFoodSheet({ date, meal: firstMeal, people, person: firstPerso
   const [, run] = useBusy();
   const add: OnAdd = (food) =>
     run(async () => {
-      await change("macros", api.POST("/api/macros/diary", { body: { unit: "g", source: "manual", ...food(), date, meal, person } }));
+      await change("macros fridge recipes", api.POST("/api/macros/diary", { body: { unit: "g", source: "manual", ...food(), date, meal, person } }));
       onClose();
     });
   return (
@@ -109,7 +109,7 @@ function FromRecipe({ onAdd }: { onAdd: OnAdd }) {
   const { data } = useData("recipes fridge", () => unwrap(api.GET("/api/recipes")));
   const [id, setId] = useState<number>();
   const [percent, setPercent] = useState("50");
-  const recipe = data?.find((candidate) => candidate.id === id && candidate.has_nutrition);
+  const recipe = data?.find((candidate) => candidate.id === id);
   const value = parseAmount(percent);
   return (
     <>
@@ -119,8 +119,7 @@ function FromRecipe({ onAdd }: { onAdd: OnAdd }) {
         options={data?.map(({ id, title, is_cooked, has_nutrition }) => ({
           id,
           name: title,
-          detail: !has_nutrition ? "No nutrition in the fridge yet" : is_cooked ? "Cooked" : "Not cooked yet",
-          disabled: !has_nutrition,
+          detail: !has_nutrition ? "Nobody knows its calories yet" : is_cooked ? "Cooked" : "Not cooked yet",
         }))}
         selected={id}
         onSelect={setId}
