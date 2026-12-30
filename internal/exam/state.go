@@ -135,6 +135,9 @@ func details(p domain.Product) []string {
 	if p.Package != nil {
 		known = append(known, fmt.Sprintf("package of %g", *p.Package))
 	}
+	if p.Pieces != nil {
+		known = append(known, fmt.Sprintf("%g pieces in a package", *p.Pieces))
+	}
 	if p.GramsPerPiece != nil {
 		known = append(known, fmt.Sprintf("piece of %g g", *p.GramsPerPiece))
 	}
