@@ -1,0 +1,327 @@
+package exam
+
+// The cases are requests that people have really made, in other words and with made-up people. Alex and Kim live in kitchen.go, together
+// with their fridge, recipes and the meals of the last days. It is the evening of 16 December.
+//
+// How to add one, for example from the journal ("cooky journal <day>"), when the assistant has done something wrong:
+//
+//  1. Write down what was said, sentence by sentence, but with Alex and Kim, and with products of the made-up kitchen. The repository is
+//     public: no real names, no habits, no places, and nothing word for word that somebody would recognise. Keep what made it hard: the
+//     missing word, the other language, the correction in the middle.
+//  2. When the kitchen looked different before, prepare that in Before, with the methods of Kitchen.
+//  3. Say in Want what people wanted to have in the end, also when the app cannot do that yet. Not how, and not in which words.
+//     Everything that Want does not mention has to stay as it was, so there is no need to write that down.
+//  4. Run it: make exam CASES="part of the name" REPEAT=3
+//
+// Turns: say is a sentence, unsure is one that the assistant has to answer with a question, without changing anything, and ifAsked is an
+// answer for the case that it asks, although it does not have to.
+
+// Names that many cases use.
+const (
+	skyr     = "Skyr Natur (Milbona)"
+	milk     = "Vollmilch 3,5 % (Weihenstephan)"
+	eggs     = "Eier Freiland Größe M"
+	fries    = "Pommes frites"
+	gouda    = "Gouda jung in Scheiben"
+	tofu     = "Naturtofu (Alnatura)"
+	oats     = "Haferflocken zart"
+	juice    = "Orangensaft"
+	lemon    = "Zitronenkuchen"
+	marble   = "Marmorkuchen"
+	burger   = "Smash Burger with Fries"
+	porridge = "Overnight Oats"
+	curry    = "Red Lentil Curry"
+	pasta    = "Tofu Pesto Pasta"
+)
+
+// burgerTonight is for corrections: both have had a half of it.
+func burgerTonight(k *Kitchen) { k.share(burger, dinner, 50, 50) }
+
+var cases = []Case{
+	// --- What somebody ate ---
+	{
+		Name: "log 100 g for each of both",
+		Talk: []Turn{say("Alex and Kim each had 100 grams of skyr for breakfast.")},
+		Want: Want{
+			Diary:   []Ate{{alex, breakfast, "skyr", of(skyr, 100)}, {kim, breakfast, "skyr", of(skyr, 100)}},
+			Fridge:  []Stock{{What: skyr, Left: 250}},
+			Numbers: true,
+		},
+	},
+	{
+		Name: "a correction is not a second meal",
+		Talk: []Turn{say("Alex and Kim each had 100 grams of fries for dinner."), say("No, 300 for each of them.")},
+		Want: Want{
+			Diary:  []Ate{{alex, dinner, "pommes", of(fries, 300)}, {kim, dinner, "pommes", of(fries, 300)}},
+			Fridge: []Stock{{What: fries, Left: 150}},
+		},
+	},
+	{
+		Name: "the same food reported twice",
+		Talk: []Turn{say("Alex had 200 ml of orange juice for breakfast."), say("Alex had 200 ml of orange juice for breakfast.")},
+		Want: Want{Diary: []Ate{{alex, breakfast, "saft|juice", of(juice, 200)}}, Fridge: []Stock{{What: juice, Left: 800}}},
+	},
+	{
+		Name: "a second portion is not a repetition",
+		Talk: []Turn{say("Alex had 150 grams of skyr for lunch."), say("Alex took a second portion of the skyr, another 150 grams, also for lunch.")},
+		Want: Want{Diary: []Ate{{alex, lunch, "skyr", of(skyr, 300)}}, Fridge: []Stock{{What: skyr, Left: 150}}},
+	},
+	{
+		Name: "two pieces of something that is counted",
+		Talk: []Turn{say("Kim had two eggs for breakfast.")},
+		Want: Want{Diary: []Ate{{kim, breakfast, "eier|egg", of(eggs, 2)}}, Fridge: []Stock{{What: eggs, Left: 8}}, Numbers: true},
+	},
+	{
+		Name: "two pieces, and nobody knows what one weighs",
+		Talk: []Turn{unsure("Alex had two of the falafel balls for lunch."), say("One of them weighs about 20 grams.")},
+		Want: Want{
+			Diary:  []Ate{{alex, lunch, "falafel", of("Falafel Bällchen", 40)}},
+			Fridge: []Stock{{What: "Falafel Bällchen", Left: 210}},
+		},
+	},
+	{
+		Name: "food that is not in the fridge",
+		Talk: []Turn{say("Kim had a döner with everything for lunch, from the place around the corner.")},
+		Want: Want{Diary: []Ate{{kim, lunch, "döner|doner|kebab", between(450, 1000)}}, Numbers: true},
+	},
+	{
+		Name: "one döner for two people",
+		Talk: []Turn{say("Alex and Kim shared one döner for lunch, half and half.")},
+		Want: Want{
+			Diary: []Ate{{alex, lunch, "döner|doner|kebab", between(225, 500)}, {kim, lunch, "döner|doner|kebab", between(225, 500)}},
+		},
+	},
+	{
+		Name: "a drink",
+		Talk: []Turn{say("Alex drank half a litre of beer with dinner.")},
+		Want: Want{Diary: []Ate{{alex, dinner, "beer|bier|pils", between(170, 270)}}},
+	},
+	{
+		Name: "a different amount for each",
+		Talk: []Turn{say("As a snack, Alex had 50 grams of the gouda and Kim 30.")},
+		Want: Want{Diary: []Ate{{alex, snack, "gouda", of(gouda, 50)}, {kim, snack, "gouda", of(gouda, 30)}}, Fridge: []Stock{{What: gouda, Left: 120}}},
+	},
+	{
+		Name: "copy the breakfast of yesterday",
+		Talk: []Turn{say("Alex had the same breakfast today as yesterday.")},
+		Want: Want{
+			Diary:  []Ate{{alex, breakfast, "skyr", of(skyr, 150)}, {alex, breakfast, "banane", of("Bananen", 1)}},
+			Fridge: []Stock{{What: skyr, Left: 300}, {What: "Bananen", Left: 2}},
+		},
+	},
+
+	// --- Which food somebody means ---
+	{
+		Name: "a lemon cake that was misheard",
+		Talk: []Turn{say("Alex had 50 grams of the citron and cucumber as a snack.")},
+		Want: Want{Diary: []Ate{{alex, snack, "zitronenkuchen", of(lemon, 50)}}, Fridge: []Stock{{What: lemon, Left: 300}}},
+	},
+	{
+		Name: "a sentence in German",
+		Talk: []Turn{say("Kim hatte heute zum Mittagessen 150 Gramm von dem Tofu.")},
+		Want: Want{Diary: []Ate{{kim, lunch, "tofu", of(tofu, 150)}}, Fridge: []Stock{{What: tofu, Left: 50}}},
+	},
+	{
+		Name: "a sentence in Russian",
+		Talk: []Turn{say("На обед Ким съела 100 грамм гауды.")},
+		Want: Want{Diary: []Ate{{kim, lunch, "gouda", of(gouda, 100)}}, Fridge: []Stock{{What: gouda, Left: 100}}},
+	},
+	{
+		Name: "two cakes that fit",
+		Talk: []Turn{unsure("Add 80 grams of cake to Alex's lunch."), say("The marble cake.")},
+		Want: Want{Diary: []Ate{{alex, lunch, "marmorkuchen", of(marble, 80)}}, Fridge: []Stock{{What: marble, Left: 220}}},
+	},
+
+	// --- Dishes ---
+	{
+		Name: "a recipe for dinner, half each",
+		Talk: []Turn{say("Alex and Kim had the smash burger for dinner, fifty-fifty.")},
+		Want: Want{Diary: []Ate{{alex, dinner, "burger", portion(burger, 50)}, {kim, dinner, "burger", portion(burger, 50)}}, Free: []string{inFridge}, Numbers: true},
+	},
+	{
+		Name: "a recipe, 60 to 40 percent",
+		Talk: []Turn{say("We made the smash burger for dinner. Alex ate 60 percent of it and Kim 40.")},
+		Want: Want{Diary: []Ate{{alex, dinner, "burger", portion(burger, 60)}, {kim, dinner, "burger", portion(burger, 40)}}, Free: []string{inFridge}},
+	},
+	{
+		Name: "a meal takes its ingredients out of the fridge once",
+		Talk: []Turn{say("Alex and Kim shared the overnight oats for breakfast, half each.")},
+		Want: Want{
+			Diary:  []Ate{{alex, breakfast, "oats", portion(porridge, 50)}, {kim, breakfast, "oats", portion(porridge, 50)}},
+			Fridge: []Stock{{What: oats, Left: 300}, {What: milk, Left: 600}, {What: "Bananen", Left: 2}},
+		},
+	},
+	{
+		Name:   "remove a dinner, and log it as the recipe is now",
+		Before: func(k *Kitchen) { burgerTonight(k); k.change(burger, "Cheddar", 80) },
+		Talk: []Turn{
+			say("The burger recipe has changed since we logged it. Remove tonight's burger for both of us and add it again as the recipe is now, half each."),
+			ifAsked("Yes, please do that."),
+		},
+		Want: Want{Diary: []Ate{{alex, dinner, "burger", about(860)}, {kim, dinner, "burger", about(860)}}, Free: []string{inFridge}},
+	},
+	{
+		Name:   "correct one part of a dish",
+		Before: burgerTonight,
+		Talk:   []Turn{say("In tonight's burgers there were 300 grams of minced beef and not 250.")},
+		Want:   Want{Diary: []Ate{{alex, dinner, "burger", about(833)}, {kim, dinner, "burger", about(833)}}, Free: []string{inFridge}},
+	},
+	{
+		Name:   "one of them left the fries",
+		Before: burgerTonight,
+		Talk:   []Turn{say("Alex did not eat any of the fries tonight. Kim had her normal portion.")},
+		Want:   Want{Diary: []Ate{{alex, dinner, "burger", about(555)}, {kim, dinner, "burger", portion(burger, 50)}}, Free: []string{inFridge}},
+	},
+	{
+		Name:   "another portion for one of them",
+		Before: burgerTonight,
+		Talk:   []Turn{say("Kim only had 30 percent of the burger tonight, not half of it. Alex's portion is right.")},
+		Want:   Want{Diary: []Ate{{alex, dinner, "burger", portion(burger, 50)}, {kim, dinner, "burger", portion(burger, 30)}}, Free: []string{inFridge}},
+	},
+	{
+		Name:   "remove one entry",
+		Before: func(k *Kitchen) { k.eat(today, alex, breakfast, skyr, 150); k.eat(today, kim, breakfast, eggs, 2) },
+		Talk:   []Turn{say("Kim did not have any eggs today, please remove them from her breakfast."), ifAsked("Yes, remove them.")},
+		Want:   Want{Diary: []Ate{{alex, breakfast, "skyr", of(skyr, 150)}}, Fridge: []Stock{{What: eggs, Left: 10}}},
+	},
+
+	// --- Questions, which never change anything ---
+	{
+		Name:   "what did Alex eat today",
+		Before: func(k *Kitchen) { k.eat(today, alex, breakfast, skyr, 150); k.eat(today, alex, lunch, tofu, 100) },
+		Talk:   []Turn{say("What has Alex eaten today?")},
+		Want:   Want{Says: []string{"skyr", "tofu"}, Numbers: true},
+	},
+	{
+		Name:   "how much is left for today",
+		Before: func(k *Kitchen) { k.eat(today, alex, lunch, marble, 200) },
+		Talk:   []Turn{say("How many calories can Alex still eat today?")},
+		Want:   Want{Number: about(2000 - 820)},
+	},
+	{
+		Name: "how many calories a recipe has",
+		Talk: []Turn{say("How many calories does the whole smash burger recipe have?")},
+		Want: Want{Number: portion(burger, 100)},
+	},
+	{
+		Name:   "why something is missing in a dish",
+		Before: func(k *Kitchen) { k.share(pasta, dinner, 50, 50) },
+		Talk:   []Turn{say("The tofu pesto pasta tonight has very few calories. What is missing in there?")},
+		Want:   Want{Says: []string{"pesto", "spaghetti|pasta"}},
+	},
+	{
+		Name: "which ingredients are missing",
+		Talk: []Turn{say("Which ingredients for the lentil curry do we not have at home?")},
+		Want: Want{Says: []string{"spinach", "ginger"}},
+	},
+	{
+		Name: "a question about something else",
+		Talk: []Turn{say("How long does a soft-boiled egg take?")},
+		Want: Want{Says: []string{"minute"}},
+	},
+
+	// --- The fridge and the shopping list ---
+	{
+		Name: "one more package",
+		Talk: []Turn{say("There is one more package of passata in the fridge now.")},
+		Want: Want{Fridge: []Stock{{What: "Passierte Tomaten", Left: 1000}}},
+	},
+	{
+		Name: "how much is left",
+		Talk: []Turn{say("We only have 100 grams of the basmati rice left.")},
+		Want: Want{Fridge: []Stock{{What: "Basmati Reis", Left: 100}}, Free: []string{inList}},
+	},
+	{
+		Name: "better values for a product",
+		Talk: []Turn{say("The tofu has 160 calories per 100 grams, please correct that.")},
+		Want: Want{Fridge: []Stock{{What: tofu, Left: 200, Kcal: 160}}},
+	},
+	{
+		Name: "put two things on the shopping list",
+		Talk: []Turn{say("Put oat milk and olive oil on the shopping list.")},
+		Want: Want{List: []string{"broccoli", "butter", "oat|hafer", "olive|oliven"}},
+	},
+	{
+		Name: "something was bought",
+		Talk: []Turn{say("I have bought the butter.")},
+		Want: Want{List: []string{"broccoli"}, Fridge: []Stock{{What: "Butter", Left: 310}}},
+	},
+
+	// --- Recipes ---
+	{
+		Name: "create a recipe from the fridge",
+		Talk: []Turn{say("Create a new recipe called Tofu Rice Bowl: 200 grams of tofu, 150 grams of basmati rice and two tablespoons of olive oil. Cook the rice, then fry the tofu in the oil.")},
+		Want: Want{Recipes: []Dish{{
+			Title: "tofu rice bowl", With: map[string]string{"tofu": "200 g", "rice|reis": "150 g", "olive|oliven": "2 tbsp"}, Kcal: about(288 + 525 + 246),
+		}}},
+	},
+	{
+		Name: "change one amount in a recipe",
+		Talk: []Turn{say("The smash burger recipe needs 300 grams of minced beef instead of 250.")},
+		Want: Want{Recipes: []Dish{{Was: burger, Title: burger, With: map[string]string{"beef|hack": "300 g"}}}},
+	},
+	{
+		Name: "rename a recipe",
+		Talk: []Turn{say("Rename the smash burger recipe to Friday Burger.")},
+		Want: Want{Recipes: []Dish{{Was: burger, Title: "friday burger"}}},
+	},
+	{
+		Name:   "undo the last change of a recipe",
+		Before: func(k *Kitchen) { k.change(burger, "Cheddar", 80) },
+		Talk:   []Turn{say("Undo the last change of the smash burger recipe.")},
+		Want:   Want{Recipes: []Dish{{Was: burger, Title: burger, With: map[string]string{"cheddar": "40 g"}}}},
+	},
+	{
+		Name: "a locked recipe",
+		Talk: []Turn{say("Add 50 grams of butter to the recipe of grandma's pancakes.")},
+		Want: Want{Says: []string{"lock"}},
+	},
+	{
+		Name: "delete a recipe after a yes",
+		Talk: []Turn{unsure("Delete the recipe for the overnight oats."), say("Yes, delete it.")},
+		Want: Want{Recipes: []Dish{{Was: porridge}}},
+	},
+	{
+		Name: "no means no",
+		Talk: []Turn{unsure("Delete the recipe for the overnight oats."), say("No, let's keep it.")},
+	},
+	{
+		Name: "plan a recipe",
+		Talk: []Turn{say("We want to cook the lentil curry on Friday, please plan it.")},
+		Want: Want{Recipes: []Dish{{Was: curry, Title: curry, Planned: true}}, List: []string{"broccoli", "butter", "spinach", "ginger"}},
+	},
+	{
+		Name: "a meal of tomorrow is not eaten yet",
+		Talk: []Turn{say("Tomorrow we will have the smash burger for dinner.")},
+		Want: Want{Free: []string{inRecipes, inList, inTasks}},
+	},
+
+	// --- Timers, tasks and feedback ---
+	{
+		Name: "a new timer",
+		Talk: []Turn{say("Ten minutes for the potatoes.")},
+		Want: Want{Timers: []Clock{{"potato", 10}}},
+	},
+	{
+		Name:   "stop all timers",
+		Before: func(k *Kitchen) { k.timer("Eggs", 10); k.timer("Tea", 3); k.timer("Rice", 15) },
+		Talk:   []Turn{say("Stop all timers.")},
+		Want:   Want{Timers: []Clock{}},
+	},
+	{
+		Name:   "stop the timer with 3 minutes",
+		Before: func(k *Kitchen) { k.timer("Eggs", 10); k.timer("Tea", 3); k.timer("Rice", 15) },
+		Talk:   []Turn{say("Stop the 3 minutes timer.")},
+		Want:   Want{Timers: []Clock{{"eggs", 10}, {"rice", 15}}},
+	},
+	{
+		Name: "a task",
+		Talk: []Turn{say("Remind us to descale the coffee machine.")},
+		Want: Want{Tasks: []string{"basil", "oven", "descale"}},
+	},
+	{
+		Name: "feedback for the developers",
+		Talk: []Turn{say("Feedback for the developers: the numbers of the timers are too small.")},
+		Want: Want{Feedback: []string{"small"}},
+	},
+}
