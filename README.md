@@ -140,10 +140,12 @@ you had, and *Open recipe* goes to its recipe, which none of this changes. The a
 
 ## Fiber
 
-The Macros tab shows the fiber of the day. It comes from Open Food Facts, or from the nutrition table on the package. Many of them leave it out: then Gemini estimates what this food
-typically has, and the fridge shows that with a "~". Type a better value into the product, and it stays.
+The cards show only carbs, fat and protein. The fiber is in the details: open a product, something in the diary, or a dish. The assistant also knows that of a whole day.
 
-What nobody knows never counts as 0: then the day says "at least 18 g", and for how many calories the fiber is unknown. That is also the case for everything that you ate before the app
+It comes from Open Food Facts, or from the nutrition table on the package. Many of them leave it out: then Gemini estimates what this food typically has, and the product
+says "estimated". Type a better value into the product, and it stays.
+
+What nobody knows never counts as 0: then a dish says "at least 18 g", and for how many calories the fiber is unknown. That is also the case for everything that you ate before the app
 knew about fiber. The carbs do not include it, as on all European labels.
 
 ## Improvising
