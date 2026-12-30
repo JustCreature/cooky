@@ -226,7 +226,7 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	case m.Video != nil || len(m.Photo) > 0:
 		return b.store(ctx, m)
 	case command == "/fridge" && len(photos) > 0:
-		return b.putAway(ctx, m.Chat.ID, photos)
+		return b.putAway(ctx, m.Chat.ID, text, photos, nil)
 	case command == "/fridge":
 		b.shopped(m.Chat.ID)
 		return "Send me photos of what you bought, and I put it into the fridge.", nil
@@ -279,7 +279,7 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 		return b.ideas(ctx, intent)
 	case domain.IntentGroceries:
 		if len(photos) > 0 {
-			return b.putAway(ctx, m.Chat.ID, photos)
+			return b.putAway(ctx, m.Chat.ID, text, photos, nil)
 		}
 	}
 	return b.ask(ctx, m, text, nil)

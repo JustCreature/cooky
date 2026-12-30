@@ -36,6 +36,7 @@ const (
 	fiberCode    = "4012345678963" // Open Food Facts only knows its name and its fiber
 	nonsenseCode = "4012345678970" // Open Food Facts has impossible values
 	carbsCode    = "4012345678987" // Open Food Facts counts the fiber among the carbs
+	wrapsCode    = "4012345678994" // Open Food Facts knows its weight, but not how many are in the bag
 	front        = "front"         // a photo that is red and has no barcode
 )
 
@@ -63,6 +64,9 @@ func foodFacts(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Bran","nutriments":{"energy-kcal_100g":300,"proteins_100g":60,"fat_100g":50,"carbohydrates_100g":10,"fiber_100g":40}}}`)
 	case carbsCode:
 		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Bran","nutriments":{"energy-kcal_100g":300,"proteins_100g":15,"fat_100g":5,"carbohydrates_100g":65,"fiber_100g":40}}}`)
+	case wrapsCode:
+		_, _ = fmt.Fprint(w, `{"status":1,"product":{"product_name":"Wraps","quantity":"320g","product_quantity":"320","product_quantity_unit":"g","serving_size":"100 g",
+			"nutriments":{"energy-kcal_100g":298,"proteins_100g":8.1,"fat_100g":6.2,"carbohydrates_100g":51}}}`)
 	case mysteryCode:
 		_, _ = io.WriteString(w, `{"status":1,"product":{"product_name":"Oat drink","categories_tags":["en:dairies"],"nutriments":{}}}`)
 	default:
@@ -112,7 +116,7 @@ func TestScanningABarcode(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set("", down(500)) // not needed
 	found := scan(t, k, misoCode)
-	if d := found.Draft; found.Source != "off" || sure(found.Origin) != 95 || d.Name != "Misopaste (Arche)" || d.Barcode != misoCode || d.Kcal != 198 || d.Protein != 12 {
+	if d := found.Draft; found.Source != "off" || sure(found.Origin) != 85 || d.Name != "Misopaste (Arche)" || d.Barcode != misoCode || d.Kcal != 198 || d.Protein != 12 {
 		t.Fatalf("found = %+v", found)
 	}
 	code, picture := k.send(t, http.MethodGet, "/api/uploads/"+found.Draft.Image, nil)
@@ -141,7 +145,7 @@ func TestScanningANutritionTable(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set(oatLabel, nil)
 	label := scan(t, k, "")
-	if d := label.Draft; label.Source != "label" || sure(label.Origin) != 97 || d.Name != "Hafer Barista" || d.DefaultUnit != "ml" || d.Carbs != 6.6 || d.GramsPerPiece != nil {
+	if d := label.Draft; label.Source != "label" || sure(label.Origin) != 95 || d.Name != "Hafer Barista" || d.DefaultUnit != "ml" || d.Carbs != 6.6 || d.GramsPerPiece != nil {
 		t.Errorf("label = %+v", label)
 	}
 	if !strings.Contains(k.remote.gemini.asked, "image/jpeg") {

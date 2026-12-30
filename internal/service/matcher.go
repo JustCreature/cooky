@@ -28,7 +28,10 @@ type Matcher struct{ judge *gemini.Judge }
 func NewMatcher(judge *gemini.Judge) *Matcher { return &Matcher{judge: judge} }
 
 // purchase is what was bought. The barcode can be empty.
-type purchase struct{ name, barcode string }
+type purchase struct {
+	name, barcode string
+	recognised    bool // it is clear which product of the fridge it is, so only the shopping list matters
+}
 
 type match struct {
 	product *domain.Product // nil when the fridge does not have it yet
@@ -51,12 +54,15 @@ func (m *Matcher) match(ctx context.Context, bought []purchase, products []domai
 	}
 	questions := map[string]gemini.Choice{}
 	for i, b := range bought {
-		if len(products) > 0 {
+		if len(products) > 0 && !b.recognised {
 			questions[fmt.Sprintf("purchase%d", i)] = gemini.Choice{Question: fmt.Sprintf(fridgeRule, b.name), Options: fridge}
 		}
 	}
 	for i, item := range items {
 		questions[fmt.Sprintf("item%d", i)] = gemini.Choice{Question: fmt.Sprintf(listRule, item.Name), Options: purchases}
+	}
+	if len(questions) == 0 {
+		return matches, nil
 	}
 	picks, err := m.judge.Choose(ctx, "A household has bought: "+strings.Join(names, "; "), questions)
 	if err != nil {

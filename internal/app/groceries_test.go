@@ -13,13 +13,21 @@ import (
 )
 
 const (
-	groceriesOf = "photos show groceries" // the question about photos
+	groceriesOf = "a household has just bought" // the question about photos
 	nothingToDo = `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[],"stock":[]}`
 	tomatoes    = `{"name":"Tomaten","barcode":"","category":"produce","default_unit":"g","kcal_100g":18,"protein_100g":0.9,"fat_100g":0.2,
-		"carbs_100g":3.9,"grams_per_piece":0,"basis":"estimate","confidence":82,"photo":0,"alone":true}`
+		"carbs_100g":3.9,"grams_per_piece":0,"basis":"estimate","confidence":82,"number":-1,"photos":[0],"alone":true}`
 	milk = `{"name":"Frische Vollmilch (Weihenstephan)","barcode":"","category":"dairy","default_unit":"ml","kcal_100g":64,"protein_100g":3.4,
-		"fat_100g":3.5,"carbs_100g":4.7,"grams_per_piece":0,"basis":"label","confidence":97,"photo":1,"alone":true}`
+		"fat_100g":3.5,"carbs_100g":4.7,"grams_per_piece":0,"basis":"label","confidence":97,"number":-1,"photos":[1],"alone":true}`
 )
+
+// on makes Gemini see a product on these photos, such as "0,2". The number is the one of a barcode that is on them, or -1.
+func on(product, photos string, number int) string {
+	_, rest, _ := strings.Cut(product, `"number":-1,"photos":[`)
+	before, _, _ := strings.Cut(product, `"number":`)
+	_, rest, _ = strings.Cut(rest, "]")
+	return fmt.Sprintf(`%s"number":%d,"photos":[%s]%s`, before, number, photos, rest)
+}
 
 // photograph sends photos of barcodes, or of something else when the digits are empty. The caption belongs to the first one.
 // All pictures are ready before the first one is sent, because the bot waits only a moment for the rest of an album.
@@ -56,7 +64,7 @@ func TestGroceriesFromPhotos(t *testing.T) {
 	list := k.need(t, "Miso", "Milk")
 	k.remote.gemini.when("Classify a message", shoppingIntent)
 	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[],"bought_extra":[],"add":[],"stock":[]}`, list["Miso"], list["Milk"]))
-	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`,`+milk+`]}`)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+on(tomatoes, "1", -1)+`,`+on(milk, "2", -1)+`]}`)
 	k.remote.gemini.pick("The purchase: Misopaste", "Miso")
 	k.remote.gemini.pick("The purchase: Frische Vollmilch", "Milk")
 	k.runJobs(t)
@@ -64,8 +72,8 @@ func TestGroceriesFromPhotos(t *testing.T) {
 	// An album with a caption: a barcode, loose tomatoes and a nutrition table.
 	k.photograph(t, "I bought everything", "42", misoCode, "", "")
 	k.waitForMessage(t, "to 101: ✅ Bought: Milk, Miso\n\n🧺 In the fridge now:\n"+
-		"• Miso (300 g): 198 kcal, Open Food Facts, 95% sure\n• Tomaten: 18 kcal, estimated, 82% sure\n• Milk: 64 kcal, read from the label, 97% sure\n")
-	want := "Milk 64 label 97 have\nMiso 198 off 95 have\nTomaten 18 estimate 82 have" // the names of the shopping list stay
+		"• Miso (300 g): 198 kcal, Open Food Facts, 85% sure\n• Tomaten: 18 kcal, estimated, 82% sure\n• Milk: 64 kcal, read from the label, 95% sure\n")
+	want := "Milk 64 label 95 have\nMiso 198 off 85 have\nTomaten 18 estimate 82 have" // the names of the shopping list stay
 	if got := k.stocked(t); got != want {
 		t.Errorf("fridge =\n%s\nwant\n%s", got, want)
 	}
@@ -77,9 +85,9 @@ func TestGroceriesFromPhotos(t *testing.T) {
 
 	// More photos in the next message need no text. The database only knows the name of this product.
 	k.remote.gemini.when(groceriesOf, fmt.Sprintf(`{"products":[%s]}`, strings.NewReplacer(
-		`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Oat drink", `"photo":1`, `"photo":0`).Replace(milk)))
+		`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Oat drink").Replace(on(milk, "0", 0))))
 	k.photograph(t, "", "", mysteryCode)
-	k.waitForMessage(t, "to 101: 🧺 In the fridge now:\n• Oat drink: 64 kcal, read from the label, 97% sure")
+	k.waitForMessage(t, "to 101: 🧺 In the fridge now:\n• Oat drink: 64 kcal, read from the label, 95% sure")
 	if asked := k.remote.gemini.askedAbout(groceriesOf); !strings.Contains(asked, mysteryCode) || !strings.Contains(asked, "Oat drink") {
 		t.Error("Gemini was not told the barcode and the name")
 	}
@@ -90,18 +98,18 @@ func TestGroceriesFromPhotos(t *testing.T) {
 
 func TestBarcodeAndLabelOfTheSamePackage(t *testing.T) {
 	k := start(t)
-	label := strings.Replace(milk, "Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", 1)
-	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`,`+tomatoes+`]}`) // Gemini lists it again
+	label := on(strings.Replace(milk, "Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", 1), "0,1", 0)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "3", "", misoCode)
 	k.waitForMessage(t, "In the fridge now")
-	k.expectLevels(t, "one package", "Misopaste (Arche) have, 300 g; Tomaten have")
+	k.expectLevels(t, "one package", "Misopaste (Arche) have, 300 g")
 }
 
 // Open Food Facts often knows the nutrition without the size, which is on the label.
 func TestTheLabelSaysWhatTheDatabaseDoesNotKnow(t *testing.T) {
 	k := start(t)
-	label := strings.Replace(milk, `"barcode":""`, `"barcode":"","package_quantity":1000`, 1)
+	label := on(strings.Replace(milk, `"barcode":""`, `"barcode":"","size":"1 l"`, 1), "0,1", 0)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+label+`]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "3", "", sizelessCode)
@@ -115,7 +123,7 @@ func TestTheLabelSaysWhatTheDatabaseDoesNotKnow(t *testing.T) {
 func TestAnotherBarcodeWithTheSameNameIsNotDropped(t *testing.T) {
 	k := start(t)
 	other := strings.NewReplacer("Frische Vollmilch (Weihenstephan)", "Arche – Misopaste", `"barcode":""`, `"barcode":"`+unknownCode+`"`).Replace(milk)
-	k.remote.gemini.when(groceriesOf, `{"products":[`+other+`]}`)
+	k.remote.gemini.when(groceriesOf, `{"products":[`+on(other, "1", 1)+`]}`)
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "3", misoCode, unknownCode)
 	k.waitForMessage(t, "In the fridge now")
@@ -156,7 +164,7 @@ func TestGroceriesKeepWhatPeopleKnowBetter(t *testing.T) {
 	k.need(t, "Paradeiser")
 	impossible := strings.NewReplacer("Tomaten", "Wrong", `"kcal_100g":18`, `"kcal_100g":900`, `"fat_100g":0.2`, `"fat_100g":99`, `"carbs_100g":3.9`, `"carbs_100g":99`).Replace(tomatoes)
 	misread := strings.NewReplacer("Tomaten", "Blurry", `"barcode":""`, `"barcode":"4012345678902"`).Replace(tomatoes)
-	brand := strings.Replace(milk, `"barcode":""`, `"barcode":"`+misoCode+`"`, 1)
+	brand := strings.Replace(tomatoes, `"barcode":""`, `"barcode":"`+misoCode+`"`, 1)
 	k.remote.gemini.when(groceriesOf, `{"products":[`+strings.Join([]string{tomatoes, tomatoes, impossible, misread, brand}, ",")+`]}`)
 	k.remote.gemini.pick("The entry: Paradeiser", "Tomaten")
 	k.remote.gemini.pick("The purchase: Misopaste", "Milk")
@@ -164,7 +172,7 @@ func TestGroceriesKeepWhatPeopleKnowBetter(t *testing.T) {
 	k.photograph(t, "/fridge", "", "")
 	k.waitForMessage(t, "✅ Checked off the list: Paradeiser")
 	// Another barcode is another product, and a barcode that Gemini could read is looked up.
-	want := "Blurry 18 estimate 82 have\nMilk 144 label 90 out\nMisopaste (Arche) 198 off 95 have\nTomaten 144 manual 100 have\nWrong 0 shopping -1 have"
+	want := "Blurry 18 estimate 82 have\nMilk 144 label 90 out\nMisopaste (Arche) 198 off 85 have\nTomaten 144 manual 100 have\nWrong 0 shopping -1 have"
 	if got := k.stocked(t); got != want {
 		t.Errorf("fridge =\n%s\nwant\n%s", got, want)
 	}
@@ -227,11 +235,11 @@ func TestAKnownBarcodeWithAnotherNameIsTheSameProduct(t *testing.T) {
 	bought["barcode"], bought["source"] = mysteryCode, "shopping" // Open Food Facts only knew the name
 	k.addProduct(t, bought)
 	k.remote.gemini.when(groceriesOf, fmt.Sprintf(`{"products":[%s,%s]}`,
-		strings.NewReplacer(`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Hafer Barista (Oatly)").Replace(milk), tomatoes))
+		strings.NewReplacer(`"barcode":""`, `"barcode":"`+mysteryCode+`"`, "Frische Vollmilch (Weihenstephan)", "Hafer Barista (Oatly)").Replace(on(milk, "1", 0)), tomatoes))
 	k.runJobs(t)
-	k.photograph(t, "/fridge", "", mysteryCode)
+	k.photograph(t, "/fridge", "5", "", mysteryCode)
 	k.waitForMessage(t, "In the fridge now")
-	if got := k.stocked(t); got != "Oat drink 64 label 97 have\nTomaten 18 estimate 82 have" {
+	if got := k.stocked(t); got != "Oat drink 64 label 95 have\nTomaten 18 estimate 82 have" {
 		t.Errorf("fridge = %q", got)
 	}
 }

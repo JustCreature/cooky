@@ -205,8 +205,8 @@ func TestFactsAreRatedByTheServer(t *testing.T) {
 	body := product("Tofu", "have") // 144 kcal from 15 g protein, 8 g fat, 2 g carbs
 	body["source"] = "off"
 	tofu := k.addProduct(t, body)
-	if sure(tofu.Origin) != 95 {
-		t.Errorf("without a rating = %+v, want 95", tofu.Origin)
+	if sure(tofu.Origin) != 85 {
+		t.Errorf("without a rating = %+v, want 85", tofu.Origin)
 	}
 	body["kcal_100g"], body["confidence"] = 600, 100
 	call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", tofu.ID), body)

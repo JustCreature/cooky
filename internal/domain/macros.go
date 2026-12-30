@@ -112,7 +112,7 @@ type NewEntry struct {
 	Name      string       `json:"name,omitempty" maxLength:"120" doc:"For food that is neither a product nor a recipe. Short and without its parts, such as Döner"`
 	Macros    *GivenMacros `json:"macros,omitempty" doc:"With name. Together with percent, these are the values of the whole dish, and the app calculates the part"`
 	Per100    *GivenMacros `json:"per_100g,omitempty" doc:"With name and amount, instead of macros: values from a nutrition table or a barcode. The app calculates what was eaten, and remembers the package in the fridge"`
-	Barcode   string       `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and uses per_100g only when nobody knows the barcode"`
+	Barcode   string       `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Of the package it came from, with amount. The app looks it up in the fridge and in Open Food Facts, and compares it with per_100g. A nutrition table goes before the database"`
 	Category  string       `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other" doc:"Of a package, for the fridge"`
 	Package   float64      `json:"whole_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, what all of it holds in g or ml, when the packaging or the person says so. The fridge keeps the rest of a new one"`
 	Pieces    float64      `json:"pieces_per_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, how many pieces are in it, such as 4 patties, when the packaging or the person says so"`

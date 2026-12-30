@@ -18,6 +18,7 @@ var notForTheAssistant = []string{
 	"/api/events", "/api/health", "/api/voice", "/api/voice/live", "/api/home/background", "/api/home/background/version", "/api/uploads", "/api/uploads/{name}", "/api/fridge/scan",
 	"/api/recipes/{id}/lock",          // people lock what the assistant must not change
 	"DELETE /api/improvisations/{id}", // nothing brings one back
+	"PUT /api/fridge/products/{id}",   // it leaves fields out, and then they are gone
 	"/api/admin/backup", "/api/feedback/transcript", "/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
 }
 

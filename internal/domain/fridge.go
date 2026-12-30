@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"cmp"
+	"fmt"
+	"time"
+)
 
 // Stock levels. They are always known, the exact quantity only sometimes.
 const (
@@ -34,7 +38,9 @@ type ScanResult struct {
 	ProductID   int64        `json:"product_id,omitempty" doc:"Set when the fridge already knows this product"`
 	Draft       ProductDraft `json:"draft"`
 	PackageName string       `json:"package_name,omitempty" doc:"What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it"`
+	AskPieces   bool         `json:"ask_pieces,omitempty" doc:"People count this food, but nobody knows how many pieces are in a package: ask them"`
 	Origin
+	Counted bool `json:"-"` // people eat it by the piece
 }
 
 // Product is something the kitchen has, had or needs.
@@ -64,8 +70,70 @@ type ShoppingItem struct {
 
 // Groceries says what photos of a purchase have changed.
 type Groceries struct {
-	Products []Product // in the fridge now
-	Bought   []string  // checked off the shopping list
+	Products  []Product // in the fridge now
+	Bought    []string  // checked off the shopping list
+	Uncounted []string  // products of which nobody knows how many pieces are in a package
+	Doubtful  []string  // probably only a part of another product, so they are not in the fridge
+}
+
+// ProductChange corrects a product. What is missing stays as it was.
+type ProductChange struct {
+	Name          string   `json:"name,omitempty" maxLength:"120"`
+	Barcode       string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$"`
+	Category      string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+	StockStatus   string   `json:"stock_status,omitempty" enum:"have,low,out"`
+	Quantity      *float64 `json:"quantity,omitempty" minimum:"0" maximum:"1000000" doc:"How much is at home now, in default_unit"`
+	DefaultUnit   string   `json:"default_unit,omitempty" enum:"g,ml,pcs" doc:"The quantity and the package are converted"`
+	Package       *float64 `json:"package_quantity,omitempty" exclusiveMinimum:"0" maximum:"1000000" doc:"What one package holds, in default_unit"`
+	Pieces        *float64 `json:"pieces_per_package,omitempty" exclusiveMinimum:"0" maximum:"100000" doc:"How many pieces are in a package. With its size, the app knows what one weighs"`
+	GramsPerPiece *float64 `json:"grams_per_piece,omitempty" minimum:"0.1" maximum:"10000"`
+	Kcal          *float64 `json:"kcal_100g,omitempty" minimum:"0" maximum:"950"`
+	Protein       *float64 `json:"protein_100g,omitempty" minimum:"0" maximum:"100"`
+	Fat           *float64 `json:"fat_100g,omitempty" minimum:"0" maximum:"100"`
+	Carbs         *float64 `json:"carbs_100g,omitempty" minimum:"0" maximum:"100"`
+	Fiber         *float64 `json:"fiber_100g,omitempty" minimum:"0" maximum:"100"`
+	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`
+	Source        string   `json:"source,omitempty" enum:"manual,off,label,estimate" default:"manual" doc:"Only of new nutrition values"`
+	Confidence    *int     `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"Only of new nutrition values that nobody has typed"`
+}
+
+// Changed returns the product after a change. The origin stays with the values: another name says nothing about them.
+func (p Product) Changed(c ProductChange) (ProductDraft, Origin, error) {
+	d, origin := p.ProductDraft, p.Origin
+	if c.DefaultUnit != "" && c.DefaultUnit != d.DefaultUnit {
+		if d.GramsPerPiece == nil {
+			d.GramsPerPiece = c.GramsPerPiece
+		}
+		if !d.ChangeUnit(c.DefaultUnit) {
+			return d, origin, fmt.Errorf("%w: say in grams_per_piece what one piece of %s weighs", ErrInvalid, d.Name)
+		}
+	}
+	d.Name, d.Barcode = cmp.Or(c.Name, d.Name), cmp.Or(c.Barcode, d.Barcode)
+	d.Category, d.Image = cmp.Or(c.Category, d.Category), cmp.Or(c.Image, d.Image)
+	before := d
+	d.Package, d.Pieces, d.GramsPerPiece = cmp.Or(c.Package, d.Package), cmp.Or(c.Pieces, d.Pieces), cmp.Or(c.GramsPerPiece, d.GramsPerPiece)
+	d.SettlePackage(&before) // here, because it has to be compared in the new unit
+	d.Report(c.StockStatus, c.Quantity)
+
+	source := cmp.Or(c.Source, SourceManual)
+	values := false
+	for _, value := range []struct {
+		now *float64
+		is  *float64
+	}{{&d.Kcal, c.Kcal}, {&d.Protein, c.Protein}, {&d.Fat, c.Fat}, {&d.Carbs, c.Carbs}} {
+		if value.is != nil && (*value.is != *value.now || !p.HasNutrition()) { // 0 is news, too, as for water
+			*value.now, values = *value.is, true
+		}
+	}
+	if values {
+		if origin = (Origin{Source: source, Confidence: c.Confidence}).Settled(); origin.Confidence == nil {
+			return d, origin, fmt.Errorf("%w: values that nobody typed need a confidence from 0 to 100", ErrInvalid)
+		}
+	}
+	if c.Fiber != nil && !equal(c.Fiber, d.Fiber) {
+		d.Fiber, d.FiberSource = c.Fiber, source
+	}
+	return d, origin, nil
 }
 
 // Purchase says which product bought items restock. Without ProductID a new product is created.
