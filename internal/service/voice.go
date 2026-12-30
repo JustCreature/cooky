@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -47,7 +46,8 @@ const (
   "left": how much time is left, or how much a stopwatch has counted. "adjust": change a timer; "minutes" and "seconds" say by how much, negative for
   less time. "warn": tell them before a timer is over, such as "tell me when one minute is left", or when a stopwatch has got so far, such as "tell me when ten minutes have passed";
   "minutes" and "seconds" say how much is left or has passed then.
-  For these five and "start", "timer" is the name of the one they mean, as it is written below, or empty when they name none.
+  For these five and "start", "timer" is the name of the one they mean, as it is written below, "all" when they mean all of them, or empty when they name none. When they
+  name one by its time, such as "stop the 3 minutes timer", "minutes" say that.
 - "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping, and no feedback about this app; "text" is the task.
 - "note": only about an improvisation, which is a dish without a recipe: what they do with it, what they add and how much of it, or a correction of that. "text" is all of it, in their words. "dish" is the name of
   the improvisation, as it is written below, when they name another one than the one that they cook now: "the salad had 50 g of cheese" is about a paused "Greek salad". Otherwise it is empty. Who has
@@ -91,6 +91,7 @@ type voiceWish struct {
 	Dish    string `json:"dish"`  // the name of an improvisation
 	Minutes int    `json:"minutes"`
 	Seconds int    `json:"seconds"`
+	All     bool   `json:"-"` // timers
 }
 
 func (w voiceWish) length() time.Duration {
@@ -103,6 +104,7 @@ type Voice struct {
 	cooking   *Cooking
 	notes     *Improviser
 	timers    *Timers
+	clock     *Timekeeper
 	home      *Home
 	operator  *Operator
 	live      *gemini.Client
@@ -111,16 +113,15 @@ type Voice struct {
 	stopping  <-chan struct{}
 	now       func() time.Time
 
-	mu       sync.Mutex
-	last     exchange
-	asked    time.Time    // when the assistant has asked something that nobody has answered yet
-	lastRead atomic.Int64 // timer of the step that was read aloud last
+	mu    sync.Mutex
+	last  exchange
+	asked time.Time // when the assistant has asked something that nobody has answered yet
 }
 
 // NewVoice returns a Voice service. The live client has the conversations that somebody has asked for, and the listening one those of a microphone
 // that is always on: its models must be able to stay silent, and the judge says whether the kitchen was meant. All of them end when the stopping channel closes.
-func NewVoice(assistant *Assistant, cooking *Cooking, notes *Improviser, timers *Timers, home *Home, operator *Operator, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
-	return &Voice{assistant: assistant, cooking: cooking, notes: notes, timers: timers, home: home, operator: operator, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
+func NewVoice(assistant *Assistant, cooking *Cooking, notes *Improviser, timers *Timers, clock *Timekeeper, home *Home, operator *Operator, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
+	return &Voice{assistant: assistant, cooking: cooking, notes: notes, timers: timers, clock: clock, home: home, operator: operator, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
 }
 
 // Say acts on a sentence, or on a WAV recording of one.
@@ -156,17 +157,13 @@ func (s *Voice) obey(ctx context.Context, sentence string, recording []byte) (do
 
 // act does what somebody wants, and says what came of it.
 func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, error) {
-	session, now, err := s.cooking.Active(ctx)
-	if err != nil {
-		return domain.VoiceReply{}, err
-	}
 	settings, err := s.assistant.settings.Get(ctx)
 	if err != nil {
 		return domain.VoiceReply{}, err
 	}
 	l := replyLanguage(settings.Language)
 	reply := domain.VoiceReply{Heard: wish.Heard, Language: string(l)}
-	improvising, meant, err := s.notes.Meant(ctx, wish.Dish)
+	_, meant, err := s.notes.Meant(ctx, wish.Dish)
 	if err != nil {
 		return domain.VoiceReply{}, err
 	}
@@ -197,35 +194,11 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		reply.Text, err = s.shopping(ctx, wish.Heard, l)
 	case voiceTask:
 		reply.Text, err = s.remember(ctx, wish.Text, l)
-	case voiceTimer, voiceWatch, voicePrepare:
-		reply.Text, err = s.startTimer(ctx, wish, l)
 	default:
-		var steps []domain.Timer
-		if session != nil {
-			steps = session.Timers
+		var reading bool
+		if reply.Text, reading, err = s.clock.do(ctx, wish, l); reading { // unlike the fixed replies, the recipe exists in every language of a kitchen
+			reply.Language = settings.Language
 		}
-		var own bool
-		if reply.Text, own, err = s.ownTimer(ctx, steps, wish, l); own || err != nil {
-			break
-		}
-		if session == nil {
-			reply.Text = l.say("Nothing is cooking right now.")
-			switch {
-			case wish.Kind == voiceStart:
-				reply.Text = l.say("How long should the timer run?")
-			case improvising != nil:
-				reply.Text = l.say("No timer is running.")
-			}
-			break
-		}
-		var step *domain.Timer
-		if reply.Text, step, err = s.control(ctx, session.Timers, now, wish, l); err != nil || step == nil {
-			break
-		}
-		var instructions string
-		instructions, err = s.read(ctx, session.RecipeID, step, l)
-		// Unlike the fixed replies, the recipe exists in every language of a kitchen.
-		reply.Text, reply.Language = strings.TrimSpace(reply.Text+" "+instructions), settings.Language
 	}
 	if _, known := phrase(wish.Heard); err == nil && !known && wish.Kind != voiceNothing {
 		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)
@@ -443,155 +416,4 @@ func (s *Voice) shopping(ctx context.Context, heard string, l language) (string,
 		return l.say("I found nothing to change on the shopping list."), nil
 	}
 	return strings.Join(parts, " "), nil
-}
-
-// control changes the timers. Replies name the step, so that a misunderstanding is noticed at once.
-// When it returns a step, that one has to be read aloud after the reply.
-func (s *Voice) control(ctx context.Context, timers []domain.Timer, now time.Time, wish voiceWish, l language) (string, *domain.Timer, error) {
-	current := s.current(timers)
-	if current == nil {
-		return l.say("All steps are done. Enjoy your meal!"), nil, nil
-	}
-	running, paused := soonest(timers, domain.TimerRunning, now), soonest(timers, domain.TimerPaused, now)
-	if meant := meantStep(timers, wish.Timer, now); meant != nil && wish.Kind != voiceNext && wish.Kind != voiceRepeat {
-		stops := wish.Kind == voiceStop || wish.Kind == voicePause
-		switch current, running, paused = meant, nil, nil; meant.Status {
-		case domain.TimerRunning:
-			running = meant
-		case domain.TimerPaused:
-			if paused = meant; stops {
-				return l.say("Paused: %s, %s.", meant.Label, l.timeLeft(meant.Remaining(now))), nil, nil
-			}
-		case domain.TimerDone:
-			return l.say("%s is done.", meant.Label), nil, nil
-		case domain.TimerIdle:
-			if stops {
-				return l.say("%s has not started yet.", meant.Label), nil, nil
-			}
-		}
-		if wish.Kind == voiceWarn { // also about one that does not run yet
-			running = meant
-		}
-	}
-	timer := cmp.Or(running, paused, current)
-	switch wish.Kind {
-	case voiceNext:
-		return s.next(ctx, timers, current, now, l)
-	case voiceRepeat:
-		return "", current, nil
-	case voiceStart: // something else can be running already
-		timer = cmp.Or(paused, current)
-	case voiceStop, voicePause, voiceWarn:
-		if running == nil {
-			return l.say("No timer is running."), nil, nil
-		}
-	}
-	if timer.EstSec == 0 {
-		return l.say("%s needs no timer.", timer.Label), nil, nil
-	}
-	left := timer.Remaining(now)
-	action, delta, sentence := "", 0, "%s: %s."
-	switch wish.Kind {
-	case voiceStart:
-		if timer.Status == domain.TimerRunning {
-			return l.say("%s is already running, %s.", timer.Label, l.timeLeft(left)), nil, nil
-		}
-		action, sentence = domain.ActionStart, "Started: %s, %s."
-	case voiceStop:
-		if left <= 0 { // the alarm is ringing
-			_, err := s.cooking.ControlTimer(ctx, timer.ID, domain.ActionDone, 0)
-			return l.say("%s is done.", timer.Label), nil, err
-		}
-		action, sentence = domain.ActionPause, "Paused: %s, %s."
-	case voicePause:
-		if left <= 0 {
-			return l.say("%s: %s.", timer.Label, l.timeLeft(left)), nil, nil
-		}
-		action, sentence = domain.ActionPause, "Paused: %s, %s."
-	case voiceWarn:
-		if reply := l.noWarning(timer.Label, wish.length(), left); reply != "" {
-			return reply, nil, nil
-		}
-		_, err := s.cooking.ControlTimer(ctx, timer.ID, domain.ActionWarn, int(wish.length()/time.Second))
-		return l.say("I will tell you when %s has %s.", timer.Label, l.timeLeft(int(wish.length()/time.Second))), nil, err
-	case voiceAdjust:
-		by := wish.length()
-		if by == 0 || by.Abs() > 10*time.Hour {
-			return l.say("By how many minutes?"), nil, nil
-		}
-		action, delta = domain.ActionAdjust, int(by/time.Second)
-	default: // how much time is left
-		if timer.Status == domain.TimerIdle {
-			return l.say("%s has not started yet.", timer.Label), nil, nil
-		}
-		return l.say(sentence, timer.Label, l.timeLeft(left)), nil, nil
-	}
-	changed, err := s.cooking.ControlTimer(ctx, timer.ID, action, delta)
-	return l.say(sentence, changed.Label, l.timeLeft(changed.Remaining(now))), nil, err
-}
-
-// next goes on to another step. A timer that still has time left keeps running in the background.
-func (s *Voice) next(ctx context.Context, timers []domain.Timer, current *domain.Timer, now time.Time, l language) (string, *domain.Timer, error) {
-	reply := ""
-	if current.Status == domain.TimerRunning && current.Remaining(now) > 0 {
-		reply = l.say("%s keeps running.", current.Label)
-	} else {
-		if _, err := s.cooking.ControlTimer(ctx, current.ID, domain.ActionDone, 0); err != nil {
-			return "", nil, err
-		}
-		current.Status = domain.TimerDone
-	}
-	for i := range timers {
-		if t := &timers[i]; t.Status == domain.TimerIdle || t.Status == domain.TimerPaused {
-			return reply, t, nil
-		}
-	}
-	if running := soonest(timers, domain.TimerRunning, now); running != nil {
-		return l.say("%s: %s.", running.Label, l.timeLeft(running.Remaining(now))), nil, nil
-	}
-	return l.say("That was the last step. Enjoy your meal!"), nil, nil
-}
-
-func (s *Voice) read(ctx context.Context, recipeID int64, step *domain.Timer, l language) (string, error) {
-	recipe, err := s.assistant.recipes.Get(ctx, recipeID)
-	if err != nil {
-		return "", err
-	}
-	s.lastRead.Store(step.ID)
-	instructions := ""
-	for _, r := range recipe.Steps {
-		if r.StepNum == step.StepNum {
-			instructions = r.Text
-		}
-	}
-	return strings.TrimSpace(l.say("Step %d: %s. %s", step.StepNum, step.Label, instructions)), nil
-}
-
-// current is the step that people are at: the one that was read last if it is still open, otherwise the first open one.
-func (s *Voice) current(timers []domain.Timer) *domain.Timer {
-	var first *domain.Timer
-	for i := range timers {
-		t := &timers[i]
-		if t.Status == domain.TimerDone {
-			continue
-		}
-		if t.ID == s.lastRead.Load() {
-			return t
-		}
-		if first == nil {
-			first = t
-		}
-	}
-	return first
-}
-
-// soonest returns the timer with this status that ends first, or nil.
-func soonest(timers []domain.Timer, status string, now time.Time) *domain.Timer {
-	var best *domain.Timer
-	for i := range timers {
-		if t := &timers[i]; t.Status == status && (best == nil || t.Remaining(now) < best.Remaining(now)) {
-			best = t
-		}
-	}
-	return best
 }
