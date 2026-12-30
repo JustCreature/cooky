@@ -77,8 +77,7 @@ type MacroEntry struct {
 	Percent   *float64   `json:"percent,omitempty" doc:"Of a dish: the portion of this person"`
 	Parts     []DishPart `json:"parts,omitempty" nullable:"false" doc:"What was in the dish"`
 	Portion   float64    `json:"-"`
-	OnlyLog   bool       `json:"-"` // nobody has cooked the dish in the app: it goes with its last entry
-	TypedOver *int64     `json:"-"` // the dish that it came from, before somebody has typed other values
+	TypedOver *int64     `json:"-"` // the dish that it came from, before somebody has typed other values. It is still a portion of that
 	ProductID *int64     `json:"product_id,omitempty" doc:"Something from the fridge, as long as that has it"`
 	Eaten     float64    `json:"eaten_grams,omitempty" doc:"Of food from the fridge: how much of it that was"`
 	Taken     float64    `json:"-"` // how many of them went out of the fridge, which may have had less

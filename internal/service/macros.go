@@ -397,6 +397,7 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) (d
 			}
 		case c.Times != nil:
 			entry.Macros, entry.Eaten, entry.Amount = entry.Times(*c.Times), entry.Eaten**c.Times, portion(entry.Amount, *c.Times)
+			entry.Portion *= *c.Times // of the dish that it came from
 		}
 		if err := entry.Eat(c.Parts); err != nil {
 			return err
@@ -409,7 +410,7 @@ func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) (d
 			if entry.DishID != nil {
 				entry.TypedOver = entry.DishID
 			}
-			entry.DishID, entry.Portion, entry.Parts = nil, 0, nil // its parts do not add up to that
+			entry.DishID, entry.Parts = nil, nil // its parts do not add up to that
 		}
 		if entry.Kcal > before { // less than before is always an improvement
 			return edible(entry.Kcal, entry.Amount, entry.Name)

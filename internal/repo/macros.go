@@ -56,9 +56,9 @@ func entries(ctx context.Context, db querier, where string, arg any) ([]domain.M
 	found, err := collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
 		return e, rows.Scan(all(&e.ID, &e.Date, &e.Person, &e.Meal, &e.Name, &e.Amount, macroFields(&e.Macros), &e.Source, &e.Confidence,
-			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.TypedOver, &e.Portion, &e.OnlyLog, &e.RecipeID)...)
+			&e.ProductID, &e.Eaten, &e.Taken, &e.DishID, &e.TypedOver, &e.Portion, &e.RecipeID)...)
 	}, `SELECT id, log_date, person, meal_type, entry_name, coalesce(grams_or_portion, ''), `+macroColumns+`, source, confidence,
-		product_id, eaten_grams, taken_grams, dish_id, typed_over, portion, coalesce((SELECT is_logged FROM dishes WHERE id = dish_id), 0),
+		product_id, eaten_grams, taken_grams, dish_id, typed_over, portion,
 		(SELECT coalesce(i.written_id, d.recipe_id) FROM dishes d LEFT JOIN improvisations i ON i.recipe_id = d.recipe_id WHERE d.id = macro_logs.dish_id)
 		FROM macro_logs WHERE `+where, arg)
 	for i := range found {
@@ -117,11 +117,20 @@ func write(ctx context.Context, q querier, before []domain.Product, changed []do
 		return receipt, nil
 	}
 	e := changed[0]
-	var left bool
-	if err := q.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM dishes WHERE id = ?)", *e.DishID).Scan(&left); err != nil || !left {
-		return receipt, err
+	dish := domain.DishState{ID: *e.DishID, RecipeID: e.RecipeID, Parts: len(e.Parts), Differs: []domain.Difference{}}
+	var eaten float64
+	err = q.QueryRowContext(ctx, "SELECT NOT d.is_logged, d.cooked_on, "+eatenOf+" FROM dishes d WHERE d.id = ?", *e.DishID).Scan(&dish.Cooked, &dish.CookedOn, &eaten)
+	if errors.Is(err, sql.ErrNoRows) { // it went with its last entry
+		return receipt, nil
 	}
-	receipt.Dish = &domain.DishState{ID: *e.DishID, RecipeID: e.RecipeID, Cooked: !e.OnlyLog, Parts: len(e.Parts), Differs: []domain.Difference{}}
+	if err != nil {
+		return receipt, fmt.Errorf("read dish: %w", err)
+	}
+	if dish.Cooked {
+		left := domain.LeftOf(eaten)
+		dish.Left = &left
+	}
+	receipt.Dish = &dish
 	if e.RecipeID != nil {
 		recipe, err := getRecipe(ctx, q, *e.RecipeID)
 		if err != nil {

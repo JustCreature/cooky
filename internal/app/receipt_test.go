@@ -359,3 +359,111 @@ func TestFinishedAfterMidnightIsStillTheSameDish(t *testing.T) {
 	}
 	k.expectLevels(t, "the other one ate, too", "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g")
 }
+
+// Leftovers have left the fridge when somebody cooked them.
+func TestLeftoversLeaveTheFridgeOnce(t *testing.T) {
+	const cooked = "Burger Buns have, 500 g; Ketchup have, 470 g; Mayo have, 480 g; Patties have, 500 g"
+	const twice = "Burger Buns have, 500 g; Ketchup have, 440 g; Mayo have, 460 g; Patties have, 500 g"
+	type portion struct {
+		person, meal string
+		percent      float64
+		want         string // "same 0" is the cooked dish with nothing left, and "new" another one
+	}
+	for name, tc := range map[string]struct {
+		day     string  // when it was cooked
+		eaten   float64 // of it, on that day. Nobody has logged it when that is 0
+		portion []portion
+		fridge  string
+	}{
+		"all that was left":             {"2026-12-24", 60, []portion{{"person1", "lunch", 40, "same 0"}}, cooked},
+		"nothing was left":              {"2026-12-24", 100, []portion{{"person1", "lunch", 40, "new"}}, twice},
+		"less than that was left":       {"2026-12-24", 70, []portion{{"person1", "lunch", 40, "new"}}, twice},
+		"three days ago":                {"2026-12-22", 60, []portion{{"person1", "lunch", 30, "same 10"}}, cooked},
+		"four days ago":                 {"2026-12-21", 60, []portion{{"person1", "lunch", 40, "new"}}, twice},
+		"nobody has logged it":          {"2026-12-24", 0, []portion{{"person1", "lunch", 33.4, "same 66.6"}, {"person2", "lunch", 33.4, "same 33.2"}, {"person1", "dinner", 33.4, "same 0"}}, cooked},
+		"two people at one table":       {"2026-12-24", 40, []portion{{"person1", "lunch", 50, "same 10"}, {"person2", "lunch", 50, "same -40"}}, cooked},
+		"more at another meal":          {"2026-12-24", 40, []portion{{"person1", "lunch", 60, "same 0"}, {"person1", "dinner", 50, "new"}, {"person2", "dinner", 50, "new"}}, twice},
+		"a small and then a large part": {"2026-12-24", 60, []portion{{"person1", "lunch", 10, "same 30"}, {"person2", "dinner", 50, "new"}}, twice},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k, burger := burgers(t)
+			k.cook(t, burger)
+			call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed", "meal": map[string]any{"date": tc.day, "meal": "dinner", "person1_percent": 100}})
+			first := call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date="+tc.day, nil)[0]
+			if tc.eaten > 0 {
+				k.correct(t, first.ID, map[string]any{"percent": tc.eaten})
+			} else {
+				k.change(t, http.MethodDelete, "diary", first.ID, nil)
+			}
+			k.edit(t, burger.ID, map[string]any{"title": "Our burger"})
+			for _, p := range tc.portion {
+				got := call[domain.LoggedEntry](t, k, http.MethodPost, "/api/macros/diary", map[string]any{"date": today, "person": p.person, "meal": p.meal, "recipe_id": burger.ID, "percent": p.percent})
+				state := "new"
+				if got.Dish.Left != nil {
+					state = fmt.Sprintf("same %g", *got.Dish.Left)
+				}
+				if same := *got.DishID == *first.DishID; state != p.want || same != got.Dish.Cooked || same != (got.Dish.CookedOn == tc.day) || got.Date != today {
+					t.Errorf("%s at %s = %s of %+v, want %s", p.person, p.meal, state, got.Dish, p.want)
+				}
+			}
+			k.expectLevels(t, "logged", tc.fridge)
+			for _, e := range k.entries(t) {
+				k.change(t, http.MethodDelete, "diary", e.ID, nil)
+			}
+			k.expectLevels(t, "deleted", cooked)
+		})
+	}
+}
+
+func TestLeftoversAreWhatWasCooked(t *testing.T) {
+	k, burger := burgers(t)
+	k.plan(t, burger, true)
+	k.cook(t, burger)
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed", "meal": map[string]any{"date": "2026-12-24", "meal": "dinner", "person1_percent": 50}})
+	yesterday := call[[]domain.MacroEntry](t, k, http.MethodGet, "/api/macros/diary?date=2026-12-24", nil)
+	k.change(t, http.MethodDelete, "diary", yesterday[1].ID, nil)
+	k.correct(t, yesterday[0].ID, map[string]any{"macros": map[string]any{"kcal": 700, "protein": 1, "fat": 1, "carbs": 1}}) // still a half of it
+	k.correct(t, yesterday[0].ID, map[string]any{"times": 1.4})
+	k.edit(t, burger.ID, map[string]any{"ingredients": []map[string]any{{"id": burger.Ingredients[1].ID, "amount": 100}}})
+	k.plan(t, burger, true) // for the weekend
+
+	rest := k.eat(t, burger, "person1", 30)
+	expectReceipt(t, "the rest", rest.Receipt, "person1 30% 22 | missing Burger Buns 1 pcs weight, Patties 1 pcs weight, Pickles 2 pcs product | differs Ketchup 30 g not 100 g")
+	if *rest.Dish.Left != 0 || rest.Dish.CookedOn != "2026-12-24" || rest.Dish.Unplanned || !k.saved(t, burger.ID).IsPlanned {
+		t.Errorf("the rest of yesterday = %+v", rest.Dish)
+	}
+	if more := k.change(t, http.MethodPatch, "diary", rest.ID, map[string]any{"percent": 10}); *more.Dish.Left != 20 {
+		t.Errorf("a smaller portion leaves %+v", more.Dish)
+	}
+	if gone := k.change(t, http.MethodDelete, "diary", rest.ID, nil); *gone.Dish.Left != 30 || len(gone.Fridge) != 0 {
+		t.Errorf("removed = %+v", gone)
+	}
+
+	// On the stove is a fresh one, and nobody means the old one.
+	k.cook(t, burger)
+	fresh := k.eat(t, burger, "person2", 30)
+	call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed"})
+	if *fresh.DishID == *yesterday[0].DishID {
+		t.Error("the fresh burger is the one from yesterday")
+	}
+	k.expectLevels(t, "cooked twice", "Burger Buns have, 500 g; Ketchup have, 370 g; Mayo have, 460 g; Patties have, 500 g")
+}
+
+func TestLeftoversOfAnImprovisation(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.addProduct(t, measured("Tofu", "g", 400, 0))
+	id := k.improvise(t, "Tofu")
+	k.edit(t, id, map[string]any{"ingredients": []map[string]any{{"name": "Tofu", "amount": 100, "unit": "g"}}})
+	k.notes(t, id, "I fry it", "", "")
+	k.ate(t, id, 60)
+	k.change(t, http.MethodDelete, "diary", k.entries(t)[1].ID, nil)
+	k.remote.gemini.when("What they said and did", writtenDish)
+	call[any](t, k, http.MethodPost, improvised(id, "write"), map[string]any{})
+	k.settled(t, id)
+	rest := call[domain.LoggedEntry](t, k, http.MethodPost, "/api/macros/diary", map[string]any{"date": "2026-12-26", "person": "person2", "meal": "lunch", "recipe_id": *k.improvisation(t, id).RecipeID, "percent": 40})
+	if !rest.Dish.Cooked || *rest.Dish.Left != 0 || rest.Dish.CookedOn != today || *rest.DishID != *k.entries(t)[0].DishID {
+		t.Errorf("the rest = %+v", rest.Dish)
+	}
+	k.expectLevels(t, "the next day", "Tofu have, 300 g")
+}
