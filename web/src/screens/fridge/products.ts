@@ -32,8 +32,12 @@ export const pictureUrl = (name: string) => `/api/uploads/${name}`;
 /** Bought from the shopping list, and nobody has entered its nutrition yet. */
 export const lacksNutrition = (p: Product) => p.source === "shopping";
 
-/** How much there is, such as "1.5 kg". Undefined when nobody knows, or when there is nothing. */
-export const quantityOf = (p: Product) => (p.quantity ? formatQuantity(p.quantity, p.default_unit) : undefined);
+/** How much there is, such as "1.5 kg" or "200 g · 2 pcs". Undefined when nobody knows, or when there is nothing. */
+export function quantityOf(p: Product): string | undefined {
+  if (!p.quantity) return undefined;
+  const pieces = p.default_unit !== "pcs" && p.grams_per_piece ? ` · ${formatQuantity(p.quantity / p.grams_per_piece, "pcs")}` : "";
+  return formatQuantity(p.quantity, p.default_unit) + pieces;
+}
 
 /** The energy of a product for lists to choose from. */
 export const per100 = (p: Product) =>

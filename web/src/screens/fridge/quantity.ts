@@ -1,7 +1,11 @@
+import type { Schemas } from "../../api/client";
 import { parseAmount } from "../../ui/numbers";
-import type { Draft } from "./products";
+import type { Draft, Product } from "./products";
 
 export type Unit = Draft["default_unit"];
+/** What people measure a product in: its unit, and pieces or packages when it is known how much these are. */
+export type Measure = Unit | "pack";
+type Sizes = Pick<Draft, "default_unit" | "grams_per_piece" | "package_quantity">;
 
 const factors: Record<Unit, Record<string, number>> = {
   g: { "": 1, g: 1, kg: 1000 },
@@ -29,14 +33,51 @@ export function readQuantity(text: string, unit: Unit, label: string): number | 
   return Math.round(value * factor * 100) / 100;
 }
 
-/** Keeps a typed quantity when the unit changes. Pieces cannot be converted without their weight, so that field becomes empty. */
-export function changeUnit(text: string, from: Unit, to: Unit): string {
+/** Keeps a typed quantity when the unit changes. Without the weight of a piece, pieces cannot be converted, so that the field becomes empty. */
+export function changeUnit(text: string, from: Unit, to: Unit, gramsPerPiece?: number): string {
   if (from === to) return text;
-  if (from === "pcs" || to === "pcs") return "";
   try {
     const value = readQuantity(text, from, "");
-    return value === undefined ? "" : formatQuantity(value, to);
+    if (value === undefined) return "";
+    if (from !== "pcs" && to !== "pcs") return formatQuantity(value, to);
+    if (!gramsPerPiece) return "";
+    return formatQuantity(from === "pcs" ? value * gramsPerPiece : value / gramsPerPiece, to);
   } catch {
     return "";
   }
+}
+
+/** The unit for a weight. Labels of liquids are per 100 ml, so that millilitres count as grams. */
+export const weighedIn = (unit: Unit) => (unit === "ml" ? "ml" : "g");
+
+/** Undefined when nobody knows what a piece weighs or what a package holds. The same rule as ProductDraft.Grams on the server. */
+export function gramsOf(product: Sizes, amount: number, unit: Schemas["Ingredient"]["unit"]): number | undefined {
+  const { default_unit, grams_per_piece, package_quantity } = product;
+  switch (unit) {
+    case "pcs":
+      return grams_per_piece && amount * grams_per_piece;
+    case "pack":
+      return package_quantity && gramsOf(product, amount * package_quantity, default_unit);
+    case "tbsp":
+      return amount * 15;
+    case "tsp":
+      return amount * 5;
+    default:
+      return amount;
+  }
+}
+
+/** The units that a product knows, its own first. */
+export function measuresOf(product: Sizes): Measure[] {
+  const all: Measure[] = [product.default_unit, weighedIn(product.default_unit), "pcs", "pack"];
+  return all.filter((unit, at) => all.indexOf(unit) === at && gramsOf(product, 1, unit) !== undefined);
+}
+
+/** What an amount means, such as "= 200 g, 406 kcal". The calories are missing when nobody knows them. */
+export function meaningOf(product: Sizes & Pick<Product, "kcal_100g" | "source">, amount: number, unit: Schemas["Ingredient"]["unit"]): string | undefined {
+  const grams = gramsOf(product, amount, unit);
+  if (grams === undefined) return undefined;
+  const weight = unit === "g" || unit === "ml" ? [] : [formatQuantity(grams, weighedIn(product.default_unit))];
+  const energy = product.source === "shopping" ? [] : [`${Math.round((grams * product.kcal_100g) / 100)} kcal`];
+  return weight.length + energy.length > 0 ? `= ${[...weight, ...energy].join(", ")}` : undefined;
 }

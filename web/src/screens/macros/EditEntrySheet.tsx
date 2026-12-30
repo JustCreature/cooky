@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { api, change, type Schemas } from "../../api/client";
+import { api, change, type Schemas, unwrap } from "../../api/client";
+import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
 import { describeOrigin } from "../../ui/origin";
@@ -9,15 +10,34 @@ import { readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
+import { AmountField, useAmount } from "../fridge/AmountField";
+import type { Product } from "../fridge/products";
+import { gramsOf, type Measure, measuresOf, weighedIn } from "../fridge/quantity";
 import { ByHand, meals } from "./AddFoodSheet";
 import { addDays, formatDate, type Profile } from "./stats";
+
+/** Reads how much of a product was eaten, such as "2 pcs (120 g)". By now, the product may not know this unit any more. */
+function measured({ amount = "", eaten_grams = 0 }: Schemas["MacroEntry"], product: Product): { text: string; unit: Measure } {
+  const [, text, name] = /^([\d.]+) (\p{L}+)/u.exec(amount) ?? [];
+  const unit = measuresOf(product).find((known) => known === name);
+  return text && unit ? { text, unit } : { text: String(Math.round(eaten_grams * 10) / 10), unit: weighedIn(product.default_unit) };
+}
 
 /** Corrects what the diary says about one food. */
 export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["MacroEntry"]; people: Profile[]; onClose: () => void }) {
   const [meal, setMeal] = useState(entry.meal);
   const [person, setPerson] = useState(entry.person);
   const [date, setDate] = useState(entry.date);
-  const [amount, setAmount] = useState(entry.amount ?? "");
+  const [portion, setPortion] = useState(entry.amount ?? "");
+  const { data: products } = useData("fridge", () => (entry.product_id ? unwrap(api.GET("/api/fridge/products")) : Promise.resolve([])));
+  const { eaten_grams: before = 0 } = entry;
+  const product = before > 0 ? products?.find(({ id }) => id === entry.product_id) : undefined;
+  const start = product && measured(entry, product);
+  const amount = useAmount(product, start);
+  const grams = (product && amount.value && gramsOf(product, amount.value, amount.unit)) || before;
+  const times = before > 0 ? grams / before : 1;
+  const { kcal, carbs, fat, protein, fiber } = entry;
+  const now = { ...entry, kcal: kcal * times, carbs: carbs * times, fat: fat * times, protein: protein * times, fiber: fiber * times };
   const [percent, setPercent] = useState(String(Math.round((entry.percent ?? 0) * 10) / 10));
   const [busy, run] = useBusy();
   const save = async (body: Schemas["EntryChange"]) => {
@@ -50,18 +70,25 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
       ) : (
         <>
           <Text style={styles.text}>{`What was eaten, not per 100 g · ${describeOrigin(entry)}`}</Text>
-          <Field aria-label="Portion" placeholder="Portion, for example 250 g" value={amount} onChangeText={setAmount} />
+          {product ? (
+            <AmountField product={{ ...product, kcal_100g: (kcal / before) * 100 }} amount={amount} />
+          ) : (
+            <Field aria-label="Portion" placeholder="Portion, for example 250 g" value={portion} onChangeText={setPortion} />
+          )}
           <ByHand
             label="Save"
-            entry={entry}
+            entry={now}
             onSave={(food) =>
               run(async () => {
                 const { name, macros } = food();
                 const known = !entry.fiber_unknown_kcal; // otherwise the field was empty, and a 0 in it is news
                 const typed = (["kcal", "carbs", "fat", "protein", "fiber"] as const).some(
-                  (key) => macros[key] !== undefined && (macros[key] !== Math.round(entry[key] * 10) / 10 || (key === "fiber" && !known)),
+                  (key) => macros[key] !== undefined && (macros[key] !== Math.round(now[key] * 10) / 10 || (key === "fiber" && !known)),
                 );
-                await save({ name, amount, macros: typed ? macros : undefined }); // the form shows rounded numbers
+                if (product && !readAmount(amount.text, "Amount")) throw new Error("How much was it?");
+                const other = amount.text !== start?.text || amount.unit !== start.unit;
+                const eaten = product ? (other ? { quantity: amount.value, unit: amount.unit } : {}) : { amount: portion };
+                await save({ name, ...eaten, macros: typed ? macros : undefined }); // the form shows rounded numbers
               })
             }
           />

@@ -1,5 +1,7 @@
 import type { Schemas } from "../../api/client";
 import { readAmount } from "../../ui/numbers";
+import type { Product } from "../fridge/products";
+import { measuresOf } from "../fridge/quantity";
 
 type Recipe = Schemas["Recipe"];
 type Ingredient = Schemas["Ingredient"];
@@ -10,6 +12,8 @@ export type RecipeChange = Pick<Schemas["UpdateRecipeInputBody"], "title" | "ser
 export interface IngredientLine {
   key: number;
   id?: number;
+  /** Until somebody types another name. */
+  product_id?: number;
   name: string;
   amount: string;
   unit: Unit;
@@ -29,8 +33,15 @@ export interface RecipeForm {
   steps: StepLine[];
 }
 
-const units: readonly Unit[] = ["g", "ml", "pcs", "tbsp", "tsp"];
-export const nextUnit = (unit: Unit): Unit => units[(units.indexOf(unit) + 1) % units.length] ?? "g";
+/** Only the units that the product knows. Without a product in the fridge, nobody knows what a package holds. */
+export function nextUnit(unit: Unit, product?: Product): Unit {
+  const units: Unit[] = [...(product ? measuresOf(product) : (["g", "ml", "pcs"] as const)), "tbsp", "tsp"];
+  return units[(units.indexOf(unit) + 1) % units.length] ?? "g";
+}
+
+/** The product that an ingredient is. The server finds it in the same way when the recipe is saved. */
+export const productOf = ({ product_id, name }: IngredientLine, products: Product[] = []) =>
+  products.find(({ id }) => id === product_id) ?? products.find((product) => product.name.toLowerCase() === name.trim().toLowerCase());
 
 const inMinutes = (seconds: number) => (seconds === 0 ? "" : String(Math.round(seconds / 0.6) / 100));
 const inSeconds = (minutes: string, label: string) => Math.round((readAmount(minutes, label) ?? 0) * 60);
@@ -40,7 +51,7 @@ export function formOf(recipe: Recipe): RecipeForm {
     title: recipe.title,
     servings: String(recipe.servings),
     minutes: inMinutes(recipe.est_total_sec),
-    ingredients: recipe.ingredients.map(({ id, name, amount, unit }, key) => ({ key, id, name, amount: amount === 0 ? "" : String(amount), unit })),
+    ingredients: recipe.ingredients.map(({ id, product_id, name, amount, unit }, key) => ({ key, id, product_id, name, amount: amount === 0 ? "" : String(amount), unit })),
     steps: recipe.steps.map(({ id, title, text, est_timer_sec }, key) => ({ key, id, title, text, minutes: inMinutes(est_timer_sec) })),
   };
 }

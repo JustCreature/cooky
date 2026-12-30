@@ -62,6 +62,39 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   expect(await left()).toBe(400);
 });
 
+const patties = {
+  name: "Patties", category: "protein", stock_status: "have", default_unit: "g", quantity: 800, package_quantity: 400, pieces_per_package: 4,
+  kcal_100g: 200, protein_100g: 16, fat_100g: 10, carbs_100g: 11,
+};
+
+test("logs pieces of something that is weighed, and corrects them", async ({ page, request }) => {
+  await request.post("/api/fridge/products", { data: patties });
+  await page.goto("/#macros");
+  await page.getByRole("button", { name: "Add food to Lunch" }).click();
+  await page.getByRole("radio", { name: "Patties" }).click();
+  const amount = page.getByLabel("Amount");
+  await amount.fill("1");
+  await page.getByRole("radio", { name: "Packages" }).click();
+  await expect(page.getByText("= 400 g, 800 kcal")).toBeVisible();
+  await page.getByRole("radio", { name: "Pieces" }).click();
+  await amount.fill("2");
+  await expect(page.getByText("= 200 g, 400 kcal")).toBeVisible();
+  await page.getByRole("button", { name: "Save food" }).click();
+  const lunch = page.getByRole("group", { name: "Lunch" });
+  await expect(lunch).toContainText("2 pcs (200 g) · C 22 F 20 P 32");
+
+  await page.getByRole("button", { name: "Edit Patties" }).click();
+  await expect(amount).toHaveValue("2");
+  await amount.fill("3");
+  await expect(page.getByText("= 300 g, 600 kcal")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Kcal" })).toHaveValue("600");
+  await page.getByRole("button", { name: "Save food" }).click();
+  await expect(lunch).toContainText("3 pcs (300 g)");
+  await expect(lunch).toContainText("Typed in · 100% sure");
+  const [left] = await (await request.get("/api/fridge/products")).json();
+  expect(left.quantity).toBe(500);
+});
+
 test("compares both people, changes a goal and looks at another day", async ({ page, request }) => {
   const croissant = { meal: "breakfast", name: "Croissant", macros: { kcal: 230, protein: 5, fat: 12, carbs: 26 } };
   await request.post("/api/macros/diary", { data: { ...croissant, date: "2026-11-05", person: "person2" } });

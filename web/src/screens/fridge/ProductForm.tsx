@@ -10,9 +10,10 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
+import { fillIn, type PackageField, packageOf } from "./package";
 import { choosePhoto, toBase64 } from "./photo";
 import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
-import { changeUnit, exampleOf, formatQuantity, readQuantity, type Unit } from "./quantity";
+import { changeUnit, exampleOf, formatQuantity, readQuantity, type Unit, weighedIn } from "./quantity";
 
 const units = [
   { value: "g", label: "Grams" },
@@ -53,14 +54,7 @@ const typed = (draft: Draft) => ({
   fat_100g: show(draft.fat_100g),
   carbs_100g: show(draft.carbs_100g),
   fiber_100g: draft.fiber_100g === undefined ? "" : String(draft.fiber_100g), // empty means that nobody knows it
-  grams_per_piece: show(draft.grams_per_piece),
 });
-
-/** The quantities are text while someone types, because "1.5 kg" is easier than 1500. */
-const amounts = (draft: Draft) => {
-  const show = (value?: number) => (value === undefined ? "" : formatQuantity(value, draft.default_unit));
-  return { home: show(draft.quantity), pack: show(draft.package_quantity) };
-};
 
 interface ProductFormProps {
   start: Scan;
@@ -75,7 +69,10 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const id = start.product_id;
   const [draft, setDraft] = useState(start.draft);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
-  const [amount, setAmount] = useState(() => amounts(start.draft));
+  // The quantities are text while someone types, because "1.5 kg" is easier than 1500.
+  const [home, setHome] = useState(start.draft.quantity === undefined ? "" : formatQuantity(start.draft.quantity, start.draft.default_unit));
+  const [pack, setPack] = useState(() => packageOf(start.draft));
+  const [packed, setPacked] = useState<PackageField[]>([]); // the fields of the package that somebody has typed, in this order
   // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
   const [origin, setOrigin] = useState<Origin & { numbers: typeof numbers }>({ ...start, numbers });
   const [fiberSource, setFiberSource] = useState(start.draft.fiber_source);
@@ -84,10 +81,17 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const [busy, run] = useBusy();
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
 
-  const setUnit = (unit: Unit) => {
+  const typePack = (field: PackageField) => (text: string) => {
+    const order = [...packed.filter((other) => other !== field), field];
+    setPacked(order);
+    setPack(fillIn({ ...pack, [field]: text }, order, draft.default_unit));
+  };
+
+  const setUnit = (unit: Unit, sizes = pack) => {
     const { default_unit: before } = draft;
     set({ default_unit: unit });
-    setAmount({ home: changeUnit(amount.home, before, unit), pack: changeUnit(amount.pack, before, unit) });
+    setHome(changeUnit(home, before, unit, parseAmount(sizes.weight)));
+    setPack(fillIn({ ...sizes, size: changeUnit(sizes.size, weighedIn(before), weighedIn(unit)) }, packed, unit));
   };
 
   const fill = (found: Scan) => {
@@ -106,14 +110,14 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
     const found = await unwrap(api.POST("/api/fridge/barcode", { body: { barcode: draft.barcode ?? "" } }));
     if (found.product_id && found.product_id !== id) throw new Error(`${found.draft.name} already has this barcode`);
     setDraft({ ...found.draft, stock_status: draft.stock_status, image: found.draft.image ?? draft.image });
-    const keep = (text: string) => changeUnit(text, draft.default_unit, found.draft.default_unit);
-    setAmount({ home: keep(amount.home), pack: amounts(found.draft).pack || keep(amount.pack) }); // looking something up buys nothing
+    const { size, pieces, weight } = packageOf(found.draft);
+    setUnit(found.draft.default_unit, { size: size || pack.size, pieces: pieces || pack.pieces, weight: weight || pack.weight }); // looking something up buys nothing
     fill(found);
   };
   const estimate = async () => {
     const found = await unwrap(api.POST("/api/fridge/estimate", { body: { name: draft.name } }));
     set({ category: found.draft.category });
-    setUnit(found.draft.default_unit);
+    setUnit(found.draft.default_unit, { ...pack, weight: pack.weight || packageOf(found.draft).weight });
     fill(found);
     showToast("Typical values, please check them");
   };
@@ -127,6 +131,8 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   };
 
   const save = async () => {
+    const pieces = readAmount(pack.pieces, "Pieces in a package") || undefined;
+    const size = readQuantity(pack.size, weighedIn(draft.default_unit), "One package") || undefined; // an empty package is no size
     const body: Schemas["ProductBody"] = {
       ...draft,
       source: now.source === "mixed" ? "estimate" : now.source, // "mixed" is only for dishes and days
@@ -138,9 +144,10 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
       carbs_100g: readAmount(numbers.carbs_100g, "Carbs") ?? 0,
       fiber_100g: readAmount(numbers.fiber_100g, "Fiber"),
       fiber_source: fiberTyped ? "manual" : fiberSource,
-      grams_per_piece: draft.default_unit === "pcs" ? readAmount(numbers.grams_per_piece, "Grams per piece") : undefined,
-      quantity: readQuantity(amount.home, draft.default_unit, "At home"),
-      package_quantity: readQuantity(amount.pack, draft.default_unit, "One package") || undefined, // an empty package is no size
+      quantity: readQuantity(home, draft.default_unit, "At home"),
+      package_quantity: draft.default_unit === "pcs" ? pieces : size,
+      pieces_per_package: pieces,
+      grams_per_piece: readAmount(pack.weight, "Grams per piece") || undefined,
     };
     if (id) {
       await change("fridge", api.PUT("/api/fridge/products/{id}", { params: { path: { id } }, body: { ...body, package_name: start.package_name, scanned } }));
@@ -166,21 +173,22 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
       <Pills label="Category" options={categories} value={draft.category} onChange={(category) => set({ category })} />
       <View style={styles.row}>
         <Pills label="Stock" options={stocks} value={draft.stock_status} onChange={(stock_status) => set({ stock_status })} />
-        <Pills label="Unit" options={units} value={draft.default_unit} onChange={setUnit} />
+        <Pills label="Unit" options={units} value={draft.default_unit} onChange={(unit) => setUnit(unit)} />
       </View>
       <View style={styles.row}>
         <View style={styles.amount}>
           <Text style={styles.label}>At home</Text>
-          <Field aria-label="Quantity at home" placeholder={exampleOf(draft.default_unit)} value={amount.home} onChangeText={(home) => setAmount({ ...amount, home })} />
+          <Field aria-label="Quantity at home" placeholder={exampleOf(draft.default_unit)} value={home} onChangeText={setHome} />
         </View>
         <View style={styles.amount}>
-          <Text style={styles.label}>One package (added when bought)</Text>
-          <Field aria-label="Package size" placeholder={exampleOf(draft.default_unit)} value={amount.pack} onChangeText={(pack) => setAmount({ ...amount, pack })} />
+          <Text style={styles.label}>One package</Text>
+          <Field aria-label="Package size" placeholder={exampleOf(weighedIn(draft.default_unit))} value={pack.size} onChangeText={typePack("size")} />
         </View>
       </View>
-      {draft.default_unit === "pcs" && (
-        <NumberField label="Grams per piece" value={numbers.grams_per_piece} onChange={(grams_per_piece) => setNumbers({ ...numbers, grams_per_piece })} />
-      )}
+      <View style={styles.row}>
+        <NumberField label="Pieces in a package" placeholder="?" value={pack.pieces} onChange={typePack("pieces")} />
+        <NumberField label={draft.default_unit === "ml" ? "Millilitres per piece" : "Grams per piece"} placeholder="?" value={pack.weight} onChange={typePack("weight")} />
+      </View>
       <View style={styles.identity}>
         <View style={styles.fill}>
           <Text style={styles.label}>Nutrition per 100 {draft.default_unit === "ml" ? "ml" : "g"}</Text>
