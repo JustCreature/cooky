@@ -51,12 +51,13 @@ func registerVoice(api huma.API, svc *service.Voice) {
 			Content:     map[string]*huma.MediaType{"application/json": {Schema: api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[domain.VoiceEvent](), true, "")}},
 		}},
 	}, func(_ context.Context, in *struct {
-		Always bool `query:"always" doc:"The microphone is always on, so Gemini only answers when it is meant"`
+		Always bool   `query:"always" doc:"The microphone is always on, so Gemini only answers when it is meant"`
+		Page   string `query:"page" maxLength:"100" doc:"What the screen shows, for the journal" example:"#cook/12"`
 	},
 	) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(ctx huma.Context) {
 			r, w := humago.Unwrap(ctx)
-			converse(w, r, svc, in.Always)
+			converse(w, r, svc, in.Always, in.Page)
 		}}, nil
 	})
 }
@@ -70,7 +71,7 @@ const (
 	soundTime = 100 // messages from the microphone that wait for the connection to Gemini, about four seconds
 )
 
-func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, always bool) {
+func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, always bool, page string) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // the client has got the error
@@ -98,7 +99,7 @@ func converse(w http.ResponseWriter, r *http.Request, svc *service.Voice, always
 			}
 		}
 	}()
-	if err := svc.Converse(ctx, always, microphone, screen{conn}); err != nil && ctx.Err() == nil {
+	if err := svc.Converse(ctx, always, page, microphone, screen{conn}); err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "conversation failed", "err", err)
 	}
 	_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))

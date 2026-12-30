@@ -11,6 +11,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 const (
@@ -60,8 +61,16 @@ type exchange struct {
 
 // Converse talks with the people in the kitchen until they are done. The microphone delivers sound as Talk.Hear wants it, or nil when the screen
 // hears somebody talking: Gemini only reports that at the end of a sentence. It closes when the screen is gone. With always, nobody has asked for a conversation: somebody has only made a sound near the microphone. When Gemini cannot
-// talk, the screen hears about it and has to do without us.
-func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []byte, screen Screen) error {
+// talk, the screen hears about it and has to do without us. The page is what the screen shows, for the journal.
+func (s *Voice) Converse(ctx context.Context, always bool, page string, microphone <-chan []byte, screen Screen) error {
+	ctx = journal.WithConversation(ctx)
+	notes := &scribe{ctx: ctx, began: time.Now()}
+	reason, err := s.converse(ctx, always, page, microphone, screen, notes)
+	notes.end(reason, err)
+	return err
+}
+
+func (s *Voice) converse(ctx context.Context, always bool, page string, microphone <-chan []byte, screen Screen, notes *scribe) (reason string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, longestTalk)
 	defer cancel()
 	go func() {
@@ -73,19 +82,23 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 	}()
 	situation, err := s.situation(ctx)
 	if err != nil {
-		return err
+		return s.whyOver(ctx, endError), err
 	}
 	answers, err := s.assistant.settings.answerRule(ctx)
 	if err != nil {
-		return err
+		return s.whyOver(ctx, endError), err
 	}
 	name, called, err := s.assistant.settings.called(ctx)
 	if err != nil {
-		return err
+		return s.whyOver(ctx, endError), err
 	}
 	words, names, err := s.words(ctx)
 	if err != nil {
-		return err
+		return s.whyOver(ctx, endError), err
+	}
+	mode := "tapped"
+	if always {
+		mode = "always on"
 	}
 	rules, model, quiet := liveRules+"\n- "+called+" "+answers, s.live, quietTime
 	if always {
@@ -99,12 +112,14 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 	s.mu.Unlock()
 	talk, err := model.Talk(ctx, rules+"\n\n"+situation+earlier+words, kitchenTools(), distinct(append([]string{name}, names...)))
 	if errors.Is(err, domain.ErrUnavailable) {
-		return screen.Show(domain.VoiceEvent{Type: domain.VoiceUnavailable})
+		journal.Write(ctx, journal.Started, "mode", mode, "page", page, "error", err)
+		return endNoModel, screen.Show(domain.VoiceEvent{Type: domain.VoiceUnavailable})
 	}
 	if err != nil {
-		return err
+		return s.whyOver(ctx, endError), err
 	}
 	defer talk.Close()
+	journal.Write(ctx, journal.Started, "mode", mode, "model", talk.Model, "page", page)
 	said, line := &transcript{Screen: screen}, line(talk)
 	if always {
 		look := func() string {
@@ -113,15 +128,18 @@ func (s *Voice) Converse(ctx context.Context, always bool, microphone <-chan []b
 			}
 			return situation + earlier
 		}
-		line = &doorman{line: talk, ctx: ctx, judge: s.judge, name: name, situation: look, now: time.Now}
+		line = &doorman{line: talk, ctx: ctx, judge: s.judge, name: name, situation: look, now: time.Now, notes: notes}
 	}
-	err = s.talkOn(ctx, line, quiet, microphone, said)
+	reason, err = s.talkOn(ctx, line, quiet, microphone, said, notes)
+	cancel()
+	talk.Close()
+	notes.listening.Wait()
 	if text := said.last(); text != "" {
 		s.mu.Lock()
 		s.last = exchange{text, s.now()}
 		s.mu.Unlock()
 	}
-	return err
+	return reason, err
 }
 
 // transcript writes down what both sides say.
@@ -153,27 +171,32 @@ func (t *transcript) last() string {
 	return strings.Join(t.lines[max(0, len(t.lines)-mostLines):], "\n")
 }
 
-func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, microphone <-chan []byte, screen Screen) error {
+// talkOn returns why the conversation has ended.
+func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, microphone <-chan []byte, screen Screen, notes *scribe) (reason string, err error) {
 	if err := screen.Show(domain.VoiceEvent{Type: domain.VoiceReady}); err != nil {
-		return err
+		return endScreen, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	moments, failed := make(chan gemini.Moment), make(chan error, 1)
-	go func() {
+	notes.listening.Go(func() {
+		if d, ok := talk.(*doorman); ok {
+			defer d.leave()
+		}
 		for {
 			m, err := talk.Next()
 			if err != nil {
 				failed <- err
 				return
 			}
+			notes.note(m, false)
 			select {
 			case moments <- m:
 			case <-ctx.Done():
 				return
 			}
 		}
-	}()
+	})
 
 	type outcome struct {
 		result string // for the people
@@ -199,17 +222,19 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 	unsaid := ""
 	reminder := time.NewTimer(unsaidTime)
 	defer reminder.Stop()
-	end := func() error { return screen.Show(domain.VoiceEvent{Type: domain.VoiceEnd}) }
+	end := func(reason string) (string, error) {
+		return reason, screen.Show(domain.VoiceEvent{Type: domain.VoiceEnd})
+	}
 	wait := silence
 	hush := func() { quiet.Reset(time.Until(later(spoken, time.Now())) + wait) } // from now on, or from the end of what is being said
 	for {
-		var err error
+		reason, err = endBroken, nil
 		select {
 		case <-ctx.Done():
-			return end()
+			return end(s.whyOver(ctx, endScreen))
 		case sound, open := <-microphone:
 			if !open {
-				return nil
+				return endScreen, nil
 			}
 			if sound == nil {
 				hush()
@@ -225,16 +250,21 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 		case <-reminder.C:
 			if unsaid != "" {
 				slog.InfoContext(ctx, "nobody has heard the result yet")
+				journal.Write(ctx, journal.Reminded, "text", unsaid)
 				err, unsaid = talk.Remind(unsaid), ""
 			}
 		case <-quiet.C:
+			if waiting == 0 && wait == partingTime {
+				return end(endGoodbye)
+			}
 			if waiting == 0 {
-				return end()
+				return end(endSilence)
 			}
 			quiet.Reset(silence)
 		case problem := <-failed:
 			slog.WarnContext(ctx, "the conversation broke off", "err", problem)
-			return end()
+			notes.broken(problem)
+			return end(endBroken)
 		case m := <-moments:
 			if m.Interrupted {
 				spoken = time.Now()
@@ -256,12 +286,30 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 				waiting++
 				calls <- m.Calls
 			}
-			err = show(screen, m)
+			if err = show(screen, m); err != nil {
+				reason = endScreen
+			}
 		}
 		if err != nil {
-			return err
+			return reason, err
 		}
 	}
+}
+
+// whyOver says why the context of a conversation has ended, or returns the other reason when it has not.
+func (s *Voice) whyOver(ctx context.Context, other string) string {
+	select {
+	case <-s.stopping:
+		return endStopping
+	default:
+	}
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return endTooLong
+	case ctx.Err() != nil:
+		return endScreen
+	}
+	return other
 }
 
 func later(a, b time.Time) time.Time {
@@ -347,13 +395,17 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, befo
 		wish.Heard = strings.TrimSpace(wish.Text)
 		if before.again(wish) {
 			slog.InfoContext(ctx, "the voice asked for the same thing twice", "kind", wish.Kind)
+			journal.Write(ctx, journal.Repeated, "input", call.Input)
 			if err := talk.Answer(call, "This was the same call again, so nothing more was done. "+before.result, false); err != nil {
 				return "", err
 			}
 			continue
 		}
 		slog.InfoContext(ctx, "the voice used the kitchen", "kind", wish.Kind)
-		working, cancel := detach(ctx, s.stopping)
+		began, request := time.Now(), journal.WithRequest(ctx, journal.Kitchen)
+		journal.Remember(request)
+		journal.Write(request, journal.Call, "call", wish.Kind, "input", call.Input)
+		working, cancel := detach(request, s.stopping)
 		reply, err := s.act(working, wish)
 		cancel()
 		switch {
@@ -363,6 +415,7 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, befo
 			slog.ErrorContext(ctx, "the voice could not use the kitchen", "err", err)
 			reply.Text = "That did not work because of an error in the app."
 		}
+		journal.Write(request, journal.Reply, "text", reply.Text, "error", err, "ms", time.Since(began).Milliseconds())
 		if *before = (done{}); err == nil { // what has failed can be tried again
 			*before = done{wish, reply.Text, time.Now()}
 		}

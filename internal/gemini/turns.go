@@ -38,7 +38,7 @@ type rest struct {
 
 // first asks the models in their order and returns the first answer. A model that needs longer than the patience is not given
 // up: the next one is asked as well. So nobody waits for an overloaded model, and a request that counts already can still win.
-func first[T any](ctx context.Context, c *Client, ask func(context.Context, string) (T, error)) (T, error) {
+func first[T any](ctx context.Context, c *Client, purpose string, ask func(ctx context.Context, model string, used *tokens) (T, error)) (T, error) {
 	var none T
 	if c.shared.api == nil {
 		return none, fmt.Errorf("%w: GEMINI_API_KEY is not set", domain.ErrUnavailable)
@@ -67,10 +67,16 @@ func first[T any](ctx context.Context, c *Client, ask func(context.Context, stri
 			running = append(running, model)
 			asked[model]++
 			since[model] = time.Now()
+			q := question{task: c.task.Name, purpose: purpose, model: model, asWell: len(running) > 1}
 			go func() {
-				ctx, cancel := context.WithTimeout(ctx, c.task.Timeout)
-				defer cancel()
-				value, err := ask(ctx, model)
+				var value T
+				var err error
+				q.note(ctx, func(used *tokens) (any, error) {
+					ctx, cancel := context.WithTimeout(ctx, c.task.Timeout)
+					defer cancel()
+					value, err = ask(ctx, model, used)
+					return value, err
+				})
 				answers <- answer{model, value, err}
 			}()
 		}

@@ -130,9 +130,12 @@ func describeSchema(s *huma.Schema, schemas huma.Registry) string {
 	return s.Type
 }
 
+// byAssistant marks the calls of the assistant in their context. It writes them into the journal itself, with everything around them.
+type byAssistant struct{}
+
 // Call sends a request to an endpoint and returns its answer.
 func (l Local) Call(ctx context.Context, method, path string, body []byte) (int, []byte) {
-	req, err := http.NewRequestWithContext(ctx, method, "http://kitchen"+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.WithValue(ctx, byAssistant{}, true), method, "http://kitchen"+path, bytes.NewReader(body))
 	if err != nil {
 		return http.StatusBadRequest, []byte(err.Error())
 	}

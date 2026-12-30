@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 const (
@@ -50,6 +51,7 @@ type doorman struct {
 	name      string        // of the assistant
 	situation func() string // of the kitchen now: somebody can have started to cook in the middle of a conversation
 	now       func() time.Time
+	notes     *scribe // gets everything that the doorman does not let pass
 
 	heard   string // what was said, but not passed on yet
 	heardAt time.Time
@@ -93,14 +95,17 @@ func (d *doorman) Next() (gemini.Moment, error) {
 	}
 	if m.Heard != "" {
 		if d.over || d.meant == undecided && d.now().Sub(d.heardAt) > newSentence {
+			d.keep(d.heard, gemini.Moment{}) // nobody has reacted to it
 			d.heard, d.meant, d.over = "", undecided, false
 		}
 		if d.now().Sub(d.heldAt) > newSentence {
+			d.keep("", d.held)
 			d.held = gemini.Moment{} // the words that belong to it have never come
 		}
 		d.heard, d.heardAt, m.Heard = d.heard+m.Heard, d.now(), ""
 	}
 	if d.meant == private && d.over && (m.Said != "" || m.Sound != nil || m.Calls != nil) {
+		d.keep(d.heard, gemini.Moment{})
 		d.meant, d.heard, d.over = undecided, "", false // the answer to private talk has ended, and this is something else
 	}
 	d.over = d.over || m.Finished || m.Interrupted
@@ -110,6 +115,7 @@ func (d *doorman) Next() (gemini.Moment, error) {
 			Finished: d.held.Finished || m.Finished,
 		}
 		if m.Interrupted {
+			d.keep("", d.held)
 			d.held = gemini.Moment{} // nobody will hear that any more
 			return nothing, nil
 		}
@@ -123,12 +129,15 @@ func (d *doorman) Next() (gemini.Moment, error) {
 		case owed != nil && !late && len(d.held.Said) < firstWords && !d.held.Finished && d.held.Calls == nil:
 			return nothing, nil // is it the result, or an answer to what was said meanwhile?
 		case owed != nil && (late || d.held.Calls != nil || d.isResult(owed.result)):
+			d.keep(d.heard, gemini.Moment{})
 			d.meant, d.heard = forKitchen, ""
 		case late && wishOf(d.held.Calls) != "":
+			d.keep(d.heard, gemini.Moment{})
 			d.meant, d.heard = d.whoIsMeant(wishOf(d.held.Calls)), ""
 		case late && !d.held.Finished:
 			return nothing, nil
 		case late: // no words will come any more
+			d.keep(d.heard, gemini.Moment{})
 			d.meant, d.heard = d.whoIsAnswered(d.held.Said), ""
 		default:
 			d.meant = d.whoIsMeant(d.heard)
@@ -136,6 +145,8 @@ func (d *doorman) Next() (gemini.Moment, error) {
 		m, d.held = d.held, gemini.Moment{}
 	}
 	if d.meant == private {
+		d.keep(d.heard, m)
+		d.heard = ""
 		for _, call := range m.Calls { // or the model waits for them
 			if err := d.line.Answer(call, "Nothing was done, because nobody has talked with you. Stay silent.", false); err != nil {
 				return m, err
@@ -151,6 +162,15 @@ func (d *doorman) Next() (gemini.Moment, error) {
 	d.remember("Assistant: ", m.Said)
 	return m, nil
 }
+
+// keep writes down for the journal what nobody else gets to know: private talk, and what the model would have said to it.
+func (d *doorman) keep(heard string, m gemini.Moment) {
+	m.Heard = heard
+	d.notes.note(m, true)
+}
+
+// leave writes down what is left when the conversation ends.
+func (d *doorman) leave() { d.keep(d.heard, d.held) }
 
 func (d *doorman) remember(who, text string) {
 	if text == "" {
@@ -176,6 +196,7 @@ func wishOf(calls []gemini.Call) string {
 func (d *doorman) whoIsMeant(heard string) verdict {
 	if calls(heard, d.name) {
 		slog.InfoContext(d.ctx, "somebody has called the assistant by its name")
+		journal.Write(d.ctx, journal.Judged, "meant", "assistant", "by_name", true, "let_through", true)
 		return forKitchen
 	}
 	return d.judged(fmt.Sprintf("Now somebody says: %q. Who is meant, at least by the end of it?", lastOf(strings.TrimSpace(heard), mostHeard)), surelyMeant)
@@ -185,6 +206,7 @@ func (d *doorman) whoIsMeant(heard string) verdict {
 // assistant was meant.
 func (d *doorman) whoIsAnswered(answer string) verdict {
 	if strings.TrimSpace(answer) == "" {
+		journal.Write(d.ctx, journal.Judged, "meant", "nobody knows", "why", "only a sound")
 		return private
 	}
 	return d.judged(fmt.Sprintf("Now somebody says something, but the words are missing. The assistant would answer: %q. Who was meant?", lastOf(strings.TrimSpace(answer), mostHeard)), surelyAsked)
@@ -206,10 +228,13 @@ func (d *doorman) judged(question string, limit float64) verdict {
 	}})
 	if err != nil {
 		slog.WarnContext(d.ctx, "nobody knows who was meant", "err", err)
+		journal.Write(d.ctx, journal.Judged, "meant", "nobody knows", "error", err)
 		return private
 	}
 	slog.InfoContext(d.ctx, "somebody has talked near the microphone", "meant", picks["meant"].Option, "confidence", picks["meant"].Confidence)
-	if picks["meant"].Option == "assistant" && picks["meant"].Confidence > limit {
+	passes := picks["meant"].Option == "assistant" && picks["meant"].Confidence > limit
+	journal.Write(d.ctx, journal.Judged, "meant", picks["meant"].Option, "confidence", picks["meant"].Confidence, "limit", limit, "let_through", passes)
+	if passes {
 		return forKitchen
 	}
 	return private

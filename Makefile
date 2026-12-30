@@ -6,7 +6,7 @@ LOAD_ENV := given=$$(export -p); if [ -f .env ]; then set -a; . ./.env; set +a; 
 NPM := npm --prefix web
 
 .PHONY: help setup dev dev-web build build-web run lint lint-go lint-web fmt test test-go test-web e2e \
-	openapi secrets check backup serve-https build-pi deploy-pi laptop-start laptop-stop
+	openapi secrets check backup journal serve-https build-pi deploy-pi laptop-start laptop-stop
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -76,6 +76,9 @@ check: lint test secrets ## Everything to run before a push (faster with: make -
 
 backup: build ## Snapshot the database and upload it to RCLONE_REMOTE
 	@./scripts/backup.sh
+
+journal: ## Print what people have asked for on a day: make journal DAY=2026-12-30 FROM=18:00 TO=19:30
+	@$(LOAD_ENV); go run ./cmd/server journal $(DAY) $(FROM) $(TO)
 
 serve-https: ## Publish the local server to your tailnet over HTTPS
 	@$(LOAD_ENV); port=$${ADDR##*:}; tailscale serve --bg "http://127.0.0.1:$${port:-8080}"

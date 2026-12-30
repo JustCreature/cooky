@@ -10,6 +10,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/repo"
 )
 
@@ -44,7 +45,11 @@ func (s *Feedback) Store(ctx context.Context, f domain.Feedback) error {
 		return fmt.Errorf("%w: feedback needs a text of up to %d characters", domain.ErrInvalid, maxFeedback)
 	}
 	f.At = s.now()
-	return s.changed(s.repo.Add(ctx, f))
+	err := s.changed(s.repo.Add(ctx, f))
+	if err == nil {
+		journal.Write(ctx, journal.Feedback, "text", f.Text, "source", f.Source, "page", f.Page, "about_request", journal.Last(ctx))
+	}
+	return err
 }
 
 // List returns the feedback, the newest first: all of it, or only what nobody has addressed.

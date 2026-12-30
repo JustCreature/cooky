@@ -155,6 +155,7 @@ func startAlone(t *testing.T, files ...file) kitchen {
 		a.Hub.Close()
 		srv.Close()
 		external.Close()
+		a.Journal.Close() // conversations can still go on for a moment
 		_ = conn.Close()
 	})
 	return kitchen{srv, a.Hub, conn, clk, fake, stop, a, cfg.DataDir}

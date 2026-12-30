@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/repo"
 )
 
@@ -304,6 +306,7 @@ func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
 			// The calls have an order: food is logged, which takes it out of the fridge, and then somebody says how much is left.
 			// Logged again after that, it would be subtracted from what is left.
 			if refused && writes {
+				journal.Write(ctx, journal.Used, "method", call.Method, "path", call.Path, "body", journal.JSON(call.body()), "not_called", true)
 				results, failed = append(results, call.Method+" "+call.Path+"\nNot called, because the change before it was refused."), failed+1
 				continue
 			}
@@ -353,19 +356,25 @@ const (
 
 // run calls one endpoint, describes the result, and says what became of the call.
 func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, allowed []string, photos []image.Image) (string, outcome) {
-	name := call.Method + " " + call.Path
+	name, began := call.Method+" "+call.Path, time.Now()
+	note := func(body string, more ...any) {
+		journal.Write(ctx, journal.Used, append([]any{"method", call.Method, "path", call.Path, "body", journal.JSON(body)}, more...)...)
+	}
 	at := slices.IndexFunc(s.api.Endpoints(), func(e domain.Endpoint) bool { return e.Matches(call.Method, call.Path) })
 	if at < 0 {
+		note(call.body(), "status", http.StatusNotFound, "result", "no such endpoint")
 		return name + "\nStatus 404: there is no such endpoint in the list.", callRefused
 	}
 	if s.api.Endpoints()[at].NeedsYes(call.body()) && !slices.Contains(allowed, name) {
 		s.mu.Lock()
 		s.unclaimed[chatID] = pending{append(s.unclaimed[chatID].calls, name), s.now(), true}
 		s.mu.Unlock()
+		note(call.body(), "waits_for_a_yes", true)
 		return name + "\nNot done yet. Tell the person what exactly will be lost and ask for a yes. Call it again after their answer.", callWaits
 	}
 	body, picture := s.withPicture(ctx, call.body(), photos)
 	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(body))
+	note(body, "status", status, "result", journal.JSON(answer), "ms", time.Since(began).Milliseconds())
 	slog.InfoContext(ctx, "the assistant used the app", "call", call.Method+" "+s.api.Endpoints()[at].Path, "status", status)
 	got := callDone
 	if status < 200 || status >= 300 {

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 const (
@@ -58,6 +59,7 @@ type Found struct {
 // Find returns the product with this barcode.
 func (c *Client) Find(ctx context.Context, barcode string) (Found, error) {
 	data, err := c.get(ctx, c.BaseURL+"/api/v2/product/"+url.PathEscape(barcode)+".json?fields="+fields)
+	journal.Write(ctx, journal.Facts, "barcode", barcode, "answer", journal.JSON(data), "error", err)
 	if err != nil {
 		return Found{}, err
 	}

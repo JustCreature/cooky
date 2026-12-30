@@ -12,6 +12,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/events"
+	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/service"
 )
 
@@ -38,6 +39,7 @@ type Deps struct {
 	Settings     *service.Settings
 	Feedback     *service.Feedback
 	Hub          *events.Hub
+	Journal      *journal.Journal
 	Web          http.Handler // serves everything outside /api/
 }
 
@@ -51,7 +53,7 @@ func New(d Deps) http.Handler {
 	mux.Handle("/", d.Web)
 	// The app has no login (the network is the boundary), so stop other
 	// websites opened in the same browser from changing data.
-	return http.NewCrossOriginProtection().Handler(mux)
+	return http.NewCrossOriginProtection().Handler(inJournal(d.Journal, mux))
 }
 
 // Spec returns the OpenAPI document as YAML.
@@ -67,6 +69,7 @@ func newAPI(mux *http.ServeMux, d Deps) huma.API {
 	cfg.SchemasPath = "" // together with CreateHooks: no "$schema" field in every response
 	cfg.CreateHooks = nil
 	api := humago.New(mux, cfg)
+	api.UseMiddleware(noteChanges(api))
 
 	registerSystem(api, d.System)
 	registerHome(api, d.Home, d.Ambient)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 const (
@@ -171,6 +172,9 @@ func (s *Assistant) Understand(ctx context.Context, message string, history []do
 		"text": text(), "max_minutes": map[string]any{"type": "integer"}, "from_fridge": map[string]any{"type": "boolean"},
 		"about_photos": map[string]any{"type": "boolean"},
 	}, "kind", "text", "max_minutes", "from_fridge", "about_photos"), &intent)
+	if err == nil {
+		journal.Write(ctx, journal.Understood, "as", intent)
+	}
 	return intent, err
 }
 

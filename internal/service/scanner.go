@@ -15,6 +15,7 @@ import (
 	"github.com/JustCreature/cooky/internal/foodfacts"
 	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/images"
+	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/repo"
 )
 
@@ -234,6 +235,7 @@ func (s *Scanner) look(ctx context.Context, photo []byte) (domain.ScanResult, er
 	}
 	var facts domain.ScanResult
 	barcode := images.Barcode(img)
+	journal.Write(ctx, journal.Seen, "photo", journal.Photo(ctx, photo), "barcode", barcode)
 	if barcode != "" {
 		if known, err := s.known(ctx, barcode); err != nil || known != nil {
 			return deref(known), err
