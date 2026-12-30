@@ -33,7 +33,11 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   and how much of that the fridge had (`eaten_grams`, `taken_grams`), so removing it or changing its portion (`times`) puts the right amount
   back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.
 - What somebody ate from a package is a product of the fridge: of a new one, the rest is there (`ProductDraft.Opened`), or it is out when nobody
-  knows what a package holds. A known one loses what was eaten (`Scanner.Package`, `Fridge.Remember`). The app decides, not Gemini, that a barcode goes before the nutrition table. Dishes and estimates stay in the diary.
+  knows what a package holds. A known one loses what was eaten (`Scanner.Package`, `Fridge.Remember`). Dishes and estimates stay in the diary.
+- What a product is gets decided in one place, `decided` in `service/reading.go`, for the chat, the scan and food that was eaten: a nutrition table that was read well goes before Open Food Facts, and what a person has
+  typed before both. When table and database differ, we are less sure (`domain.LabelOrigin`: 98, 95, 85, 80). The model only says what it sees. Sizes are read in code (`ProductDraft.ReadPackage`).
+- Photos of one message are one question to Gemini, with the text and what the barcodes say. What is probably invented is asked about, not stored. After a question of ours, the next message goes to the assistant (`Bot.hasAsked`).
+- The assistant corrects a product with PATCH. PUT is only for the form: whatever it leaves out is gone.
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its list of models, how much they think, and
   how long somebody waits before the next one is asked as well. The lists (strong, fast, live) are in `config/gemini-free.env` and `gemini-paid.env`,
   and `GEMINI_PLAN` chooses between them. What is known about overloaded models is shared by all tasks (`Gemini.tooSlow`). Questions with a fixed set of answers go to the `Judge`.
@@ -50,7 +54,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   the stove (`Session.Follow`) and the shopping list follow in the same transaction. Steps have ids, because a running timer must not end up at another step.
 - A locked recipe is refused in the repo (`errLocked`), for everybody. The endpoint of the lock is not for the assistant (`notForTheAssistant`): people lock what it must not change.
 - Fiber that nobody knows is `NULL` for a product, and never 0. `Macros` carry it through all sums: `fiber`, how much of that is estimated, and the calories without a value (`fiber_unknown_kcal`), so a
-  dish can say "at least". A database goes before a label, and a label before an estimate (`ProductDraft.LearnFiber`). What comes from outside is `GivenMacros`, where the fiber can be missing.
+  dish can say "at least". A label goes before a database, and both before an estimate (`ProductDraft.LearnFiber`). What comes from outside is `GivenMacros`, where the fiber can be missing.
   Only opened details show it, never the cards: the owner wants three nutrients there.
 - Only planning a recipe fills the shopping list, never creating one. Only planned recipes have shopping items: whatever ends a plan
   goes through `unplan` in the repo.
