@@ -6,7 +6,7 @@ LOAD_ENV := given=$$(export -p); if [ -f .env ]; then set -a; . ./.env; set +a; 
 NPM := npm --prefix web
 
 .PHONY: help setup dev dev-web build build-web run lint lint-go lint-web fmt test test-go test-web e2e \
-	openapi secrets check backup journal serve-https build-pi deploy-pi laptop-start laptop-stop
+	exam openapi secrets check backup journal serve-https build-pi deploy-pi laptop-start laptop-stop
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -63,6 +63,13 @@ e2e: build ## Run Playwright against the real binary
 	$(NPM) run e2e -- --shard=1/2 & first=$$!; \
 	E2E_PORT=18190 $(NPM) run e2e -- --shard=2/2 & second=$$!; \
 	wait $$first; status=$$?; wait $$second && exit $$status
+
+# MODEL=gemini-3.1-flash-lite, CASES=timer (part of a name), REPEAT=3, REQUESTS=100 (at most), COMPARE=<earlier results>, RESUME=<results of a run
+# that has stopped>. With RESUME and COMPARE of complete results, it only compares them. Limits of another key: PER_MINUTE=, TOKENS_PER_MINUTE=
+exam: ## Measure the assistant with real Gemini questions and a made-up kitchen; costs about 200 requests
+	@$(LOAD_ENV); go run ./cmd/exam -version "$$(git describe --always --dirty)" $(if $(MODEL),-model "$(MODEL)") $(if $(CASES),-cases "$(CASES)") \
+		$(if $(REPEAT),-repeat "$(REPEAT)") $(if $(REQUESTS),-requests "$(REQUESTS)") $(if $(PER_MINUTE),-per-minute "$(PER_MINUTE)") \
+		$(if $(TOKENS_PER_MINUTE),-tokens-per-minute "$(TOKENS_PER_MINUTE)") $(if $(RESUME),-resume "$(RESUME)") $(if $(COMPARE),-compare "$(COMPARE)")
 
 openapi: web/node_modules ## Regenerate the API spec and TypeScript types after API changes
 	go run ./cmd/server openapi > docs/openapi.yaml.tmp
