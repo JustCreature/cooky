@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { api, change, type Schemas, unwrap } from "../../api/client";
+import { api, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field } from "../../ui/controls";
@@ -14,6 +14,7 @@ import { AmountField, useAmount } from "../fridge/AmountField";
 import type { Product } from "../fridge/products";
 import { gramsOf, type Measure, measuresOf, weighedIn } from "../fridge/quantity";
 import { ByHand, meals } from "./AddFoodSheet";
+import { changeDiary } from "./diary";
 import { addDays, formatDate, type Profile } from "./stats";
 
 /** Reads how much of a product was eaten, such as "2 pcs (120 g)". By now, the product may not know this unit any more. */
@@ -41,7 +42,7 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
   const [percent, setPercent] = useState(String(Math.round((entry.percent ?? 0) * 10) / 10));
   const [busy, run] = useBusy();
   const save = async (body: Schemas["EntryChange"]) => {
-    await change("macros", api.PATCH("/api/macros/diary/{id}", { params: { path: { id: entry.id } }, body: { meal, person, date, ...body } }));
+    await changeDiary(api.PATCH("/api/macros/diary/{id}", { params: { path: { id: entry.id } }, body: { meal, person, date, ...body } }));
     onClose();
   };
   const savePortion = () =>

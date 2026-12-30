@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { api, change, type Schemas } from "../../api/client";
+import { api, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { Button, Card, Note } from "../../ui/controls";
 import { describeOrigin } from "../../ui/origin";
 import { showError } from "../../ui/toast";
 import { type Meal, meals } from "./AddFoodSheet";
+import { changeDiary } from "./diary";
 import { DishParts } from "./DishLine";
 import { EditEntrySheet } from "./EditEntrySheet";
+import { atLeast } from "./receipt";
 import { formatDate, type Profile, sum } from "./stats";
 
 type Entry = Schemas["MacroEntry"];
@@ -54,6 +56,7 @@ function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who
   const dish = entry.dish_id !== undefined;
   const eater = everyone.find(({ person }) => person === entry.person)?.display_name ?? "";
   const grams = (value: number) => Math.round(value);
+  const incomplete = atLeast(entry);
   const line = (
     <View style={styles.row}>
       <Pressable
@@ -70,6 +73,7 @@ function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who
         <Text style={styles.detail}>
           {[who, entry.amount, `C ${grams(entry.carbs)} F ${grams(entry.fat)} P ${grams(entry.protein)}`].filter(Boolean).join(" · ")}
         </Text>
+        {incomplete && <Text style={styles.incomplete}>{incomplete}</Text>}
         <Text style={styles.detail}>{describeOrigin(entry)}</Text>
       </Pressable>
       <Text style={styles.kcal}>{Math.round(entry.kcal)}</Text>
@@ -77,7 +81,7 @@ function Line({ entry, everyone, who }: { entry: Entry; everyone: Profile[]; who
         label="✕"
         name={`Remove ${entry.name}`}
         onPress={() => {
-          change("macros", api.DELETE("/api/macros/diary/{id}", { params: { path: { id: entry.id } } })).catch(showError);
+          changeDiary(api.DELETE("/api/macros/diary/{id}", { params: { path: { id: entry.id } } })).catch(showError);
         }}
       />
       {editing && <EditEntrySheet entry={entry} people={everyone} onClose={() => setEditing(false)} />}
@@ -100,6 +104,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   food: { color: color.text, fontSize: 16 },
   detail: { color: color.muted, fontSize: 13 },
+  incomplete: { color: color.accent, fontSize: 13 },
   arrow: { color: color.accent, fontSize: 12 },
   kcal: { color: color.text, fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
 });

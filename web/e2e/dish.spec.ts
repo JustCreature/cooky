@@ -55,6 +55,50 @@ test("unfolds a dish, and corrects it for one person or for both", async ({ page
   await expect(page.getByText("200 g")).toBeVisible(); // the recipe has not changed
 });
 
+test("a snack of which nobody knows everything says so, and one tap completes it", async ({ page, request }) => {
+  const product = { category: "bakery", stock_status: "have", default_unit: "g", quantity: 500, protein_100g: 10, fat_100g: 5, carbs_100g: 20 };
+  for (const [name, kcal_100g] of [["Burger Buns", 250], ["Ketchup", 100], ["Gherkins", 20]] as const) {
+    await request.post("/api/fridge/products", { data: { ...product, name, kcal_100g } });
+  }
+  const id = await addRecipe(request, "Small burger", [["Burger Buns", 1, "pcs"], ["Ketchup", 40, "g"], ["Pickles", 2, "pcs"]]);
+  await page.goto(`/#cook/${id}`);
+  for (const text of ["weight of a piece unknown", "not in the fridge", /^at least 20 kcal · 2 g protein per serving/]) await expect(page.getByText(text)).toBeVisible();
+
+  await page.goto("/#macros");
+  await page.getByRole("button", { name: "Add food to Snacks" }).click();
+  await page.getByRole("radio", { name: "Recipe" }).click();
+  await page.getByRole("radio", { name: "Small burger" }).click();
+  await page.getByLabel("Percent of the dish").fill("100");
+  await page.getByRole("button", { name: "Save food" }).click();
+  const snacks = page.getByRole("group", { name: "Snacks" });
+  await expect(snacks).toContainText("at least 40 kcal, 2 of 3 ingredients unknown");
+  await snacks.getByRole("button", { name: "Parts of Small burger" }).click();
+  const part = (name: string) => snacks.getByRole("button", { name: `Correct ${name}` });
+  await expect(part("Burger Buns")).toHaveText("Burger Buns1 pcs · weight of a piece unknown?");
+
+  await part("Burger Buns").click();
+  await expect(page.getByRole("textbox", { name: "Grams in the dish" })).toBeFocused();
+  await page.getByRole("textbox", { name: "Grams in the dish" }).fill("60");
+  await page.getByRole("button", { name: "Save what was in the dish" }).click();
+  await expect(part("Burger Buns")).toHaveText("Burger Buns60 of 60 g150");
+  await expect(snacks).toContainText("at least 190 kcal, 1 of 3 ingredients unknown");
+
+  await part("Pickles").click();
+  await page.getByRole("textbox", { name: "Grams in the dish" }).fill("50");
+  await page.getByRole("radio", { name: "Gherkins" }).click();
+  await page.getByRole("button", { name: "Save what was in the dish" }).click();
+  await expect(part("Gherkins")).toHaveText("Gherkins50 of 50 g10");
+  await expect(snacks).not.toContainText("at least");
+
+  await part("Gherkins").click();
+  await page.getByRole("textbox", { name: "Grams in the dish" }).fill("20");
+  await page.getByRole("button", { name: "Save what was in the dish" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Back in the fridge: 30 g Gherkins");
+  await snacks.getByRole("button", { name: "Remove Small burger" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Back in the fridge: 60 g Burger Buns, 20 g Gherkins, 40 g Ketchup");
+  await expect(snacks).not.toContainText("Small burger");
+});
+
 test("whose diary it is stays in sight", async ({ page, request }) => {
   await dinner(request);
   await page.setViewportSize({ width: 744, height: 700 });

@@ -674,7 +674,7 @@ export interface paths {
         /** Everything the household ate on a day */
         get: operations["get-diary"];
         put?: never;
-        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and what the fridge has left */
+        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, which takes its ingredients out unless it was cooked in the app, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and a receipt: what is missing in them, what has left the fridge, and entries that could be duplicates */
         post: operations["log-food"];
         delete?: never;
         options?: never;
@@ -692,11 +692,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a diary entry, and put back what it took out of the fridge */
+        /** Remove a diary entry, and put back what it took out of the fridge, also the ingredients of a recipe that nobody has cooked in the app, when this was the last entry of the dish. Returns a receipt */
         delete: operations["delete-diary-entry"];
         options?: never;
         head?: never;
-        /** Correct a diary entry: its portion, what this person ate of the parts of a dish, calories and nutrients, name, meal, person or day */
+        /** Correct a diary entry: its portion, what this person ate of the parts of a dish, calories and nutrients, name, meal, person or day. Returns a receipt with the entry as it is now */
         patch: operations["correct-diary-entry"];
         trace?: never;
     };
@@ -713,7 +713,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Correct what went into a dish after it was cooked, for everybody who ate from it, and in the fridge. The recipe stays as it is */
+        /** Correct what went into a dish, for everybody who ate from it, and in the fridge, or say how many grams it was of something whose weight nobody knows. The recipe stays as it is. Returns a receipt with the entries of everybody as they are now */
         patch: operations["correct-dish"];
         trace?: never;
     };
@@ -1666,10 +1666,28 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
+        Difference: {
+            /**
+             * @description Not there when it is only in the recipe
+             * @example 150 g
+             */
+            dish?: string;
+            name: string;
+            /**
+             * @description Not there when it is only in the dish
+             * @example 200 g
+             */
+            recipe?: string;
+        };
         DishChange: {
             parts: components["schemas"]["PartAmount"][];
         };
         DishPart: {
+            /**
+             * @description In the whole dish, as the recipe said it. Only as long as nobody has corrected it, and not when it was measured while cooking
+             * @example 1 pcs
+             */
+            amount?: string;
             /** Format: double */
             carbs: number;
             /**
@@ -1703,11 +1721,16 @@ export interface components {
             id: number;
             /**
              * Format: double
-             * @description Grams in the whole dish
+             * @description Grams in the whole dish. 0 when nobody knows the weight
              */
             in_dish: number;
             /** Format: double */
             kcal: number;
+            /**
+             * @description Why its calories count as 0: nobody knows the weight of one piece or package, or the nutrition, or it is not linked to a product of the fridge
+             * @enum {string}
+             */
+            missing?: "weight" | "nutrition" | "product";
             name: string;
             /** Format: int64 */
             product_id?: number;
@@ -1716,9 +1739,62 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
+        DishState: {
+            /** @description In the app, or improvised. Otherwise it was only logged: the fridge gave its ingredients with the first entry, and gets them back with the last one */
+            cooked: boolean;
+            /** @description What is not as its recipe says now */
+            differs: components["schemas"]["Difference"][];
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description How many ingredients it has, also those in missing
+             */
+            parts: number;
+            /** Format: int64 */
+            recipe_id?: number;
+            /** @description The recipe was planned until now. It is off the plan and off the shopping list, because it was eaten */
+            unplanned?: boolean;
+        };
         EatInputBody: {
             /** @description Only when they have said who has eaten how much of it, also when they correct that later. Never assume halves. Without it, the diary keeps what it says about this dish */
             meal?: components["schemas"]["MealLog"];
+        };
+        EatenLine: {
+            /** @example 50% */
+            amount?: string;
+            /** Format: double */
+            carbs: number;
+            /** Format: date */
+            date: string;
+            /** Format: double */
+            fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            kcal: number;
+            /** @enum {string} */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            name: string;
+            /** @enum {string} */
+            person: "person1" | "person2";
+            /** Format: double */
+            protein: number;
         };
         EntryChange: {
             /** @description The portion as text, such as 250 g. It does not change the calories */
@@ -2077,6 +2153,83 @@ export interface components {
         LockInputBody: {
             locked: boolean;
         };
+        LoggedEntry: {
+            /** @example 150 g */
+            amount?: string;
+            /** Format: double */
+            carbs: number;
+            /**
+             * Format: int64
+             * @description How reliable the nutrition is, in percent. Missing when nobody knows
+             */
+            confidence?: number;
+            /** Format: date */
+            date: string;
+            /** @description The dish that they ate from. Not there when it is gone, or when the food was no dish */
+            dish?: components["schemas"]["DishState"];
+            /**
+             * Format: int64
+             * @description The same for everybody who ate from this dish
+             */
+            dish_id?: number;
+            /** @description The diary entries that have changed, as they are now. Empty after a deletion */
+            entries: components["schemas"]["EatenLine"][];
+            /** Format: double */
+            fat: number;
+            /**
+             * Format: double
+             * @description As far as it is known, see fiber_unknown_kcal. The carbs do not include it
+             */
+            fiber: number;
+            /**
+             * Format: double
+             * @description How many grams of the fiber are only an estimate
+             */
+            fiber_estimated?: number;
+            /**
+             * Format: double
+             * @description Calories of the food whose fiber nobody knows. Above 0, there is more fiber than the app can say: at least that much
+             */
+            fiber_unknown_kcal?: number;
+            /** @description What the fridge gave or got back. Products are only here when it knows how much there is of them */
+            fridge: components["schemas"]["StockMove"][];
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            kcal: number;
+            /**
+             * @description What the fridge has of it afterwards. Only in the answer to logging it
+             * @example have, 340 ml
+             */
+            left?: string;
+            /** @enum {string} */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            /** @description What is not in the calories, and why. With anything in here, they are only "at least" */
+            missing: components["schemas"]["Missing"][];
+            name: string;
+            /** @description What was in the dish */
+            parts?: components["schemas"]["DishPart"][];
+            /**
+             * Format: double
+             * @description Of a dish: the portion of this person
+             */
+            percent?: number;
+            /** @enum {string} */
+            person: "person1" | "person2";
+            /** Format: double */
+            protein: number;
+            /**
+             * Format: int64
+             * @description Of a dish. The recipe can be another one by now
+             */
+            recipe_id?: number;
+            /** @description The entry that is gone */
+            removed?: components["schemas"]["EatenLine"];
+            /** @description Other entries of the same food, for the same person, day and meal. When nobody ate a second portion, they are duplicates */
+            similar: components["schemas"]["EatenLine"][];
+            /** @enum {string} */
+            source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
         MacroEntry: {
             /** @example 150 g */
             amount?: string;
@@ -2225,6 +2378,20 @@ export interface components {
              */
             other_id: number;
         };
+        Missing: {
+            /** @example 1 pcs */
+            amount: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Of a dish, to correct it with its grams
+             */
+            part_id?: number;
+            /** @enum {string} */
+            reason: "weight" | "nutrition" | "product";
+            /** @example the weight of one piece of Burger Buns is not known */
+            why: string;
+        };
         Music: {
             /** @description Everyone who has signed in to Spotify here */
             accounts: components["schemas"]["MusicAccount"][];
@@ -2352,8 +2519,8 @@ export interface components {
             fiber_unknown_kcal?: number;
             /** Format: double */
             kcal: number;
-            /** @description Ingredients without nutrition data; the totals do not include them */
-            missing: string[];
+            /** @description Ingredients that the totals do not include, with the reason */
+            missing: components["schemas"]["Missing"][];
             /** Format: double */
             protein: number;
             /** @enum {string} */
@@ -2367,12 +2534,12 @@ export interface components {
             grams: number;
             /**
              * Format: int64
-             * @description Of the part that was different
+             * @description Of the part that was different, or that something is missing about
              */
             id?: number;
             /**
              * Format: int64
-             * @description Instead of id, for something from the fridge that is missing in the dish
+             * @description Instead of id, for something from the fridge that is missing in the dish. Together with the id of a part that is not linked to the fridge, it was this product
              */
             product_id?: number;
         };
@@ -2627,6 +2794,20 @@ export interface components {
             /** @enum {string} */
             person: "person1" | "person2";
         };
+        Receipt: {
+            /** @description The dish that they ate from. Not there when it is gone, or when the food was no dish */
+            dish?: components["schemas"]["DishState"];
+            /** @description The diary entries that have changed, as they are now. Empty after a deletion */
+            entries: components["schemas"]["EatenLine"][];
+            /** @description What the fridge gave or got back. Products are only here when it knows how much there is of them */
+            fridge: components["schemas"]["StockMove"][];
+            /** @description What is not in the calories, and why. With anything in here, they are only "at least" */
+            missing: components["schemas"]["Missing"][];
+            /** @description The entry that is gone */
+            removed?: components["schemas"]["EatenLine"];
+            /** @description Other entries of the same food, for the same person, day and meal. When nobody ate a second portion, they are duplicates */
+            similar: components["schemas"]["EatenLine"][];
+        };
         Recipe: {
             /** @description What was taken back last can be brought again, because nobody has changed it since */
             can_redo: boolean;
@@ -2636,7 +2817,7 @@ export interface components {
             est_total_sec: number;
             /** @description Every ingredient is at home */
             from_fridge: boolean;
-            /** @description The fridge knows the calories of at least one ingredient, so a part of the dish can be logged */
+            /** @description The fridge knows the calories of at least one ingredient */
             has_nutrition: boolean;
             /** Format: int64 */
             id: number;
@@ -2681,7 +2862,7 @@ export interface components {
             est_total_sec: number;
             /** @description Every ingredient is at home */
             from_fridge: boolean;
-            /** @description The fridge knows the calories of at least one ingredient, so a part of the dish can be logged */
+            /** @description The fridge knows the calories of at least one ingredient */
             has_nutrition: boolean;
             /** Format: int64 */
             id: number;
@@ -2868,6 +3049,26 @@ export interface components {
             quantity?: number;
             /** @enum {string} */
             stock_status?: "have" | "low" | "out";
+        };
+        StockMove: {
+            /**
+             * @description What there is now
+             * @example low, 100 g
+             */
+            left: string;
+            name: string;
+            /** Format: int64 */
+            product_id: number;
+            /**
+             * @description Back into it
+             * @example 2 pcs
+             */
+            returned?: string;
+            /**
+             * @description Out of the fridge
+             * @example 200 g
+             */
+            taken?: string;
         };
         Stop: {
             aisle: string;
@@ -5258,7 +5459,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MacroEntry"];
+                    "application/json": components["schemas"]["LoggedEntry"];
                 };
             };
             /** @description Not Found */
@@ -5301,12 +5502,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -5352,12 +5555,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -5403,12 +5608,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
             };
             /** @description Not Found */
             404: {
