@@ -135,7 +135,7 @@ func TestAnAssistantThatDoesNothing(t *testing.T) {
 	if len(exam.Results) != len(cases) {
 		t.Fatalf("%d results of %d cases:\n%s", len(exam.Results), len(cases), out)
 	}
-	if got := exam.outcomes(passed); !slices.Equal(got, []string{"a meal of tomorrow is not eaten yet"}) {
+	if got := exam.outcomes(passed); !slices.Equal(got, []string{"a meal of tomorrow is not eaten yet", "long: a condition that is not true"}) {
 		t.Errorf("these need nothing: %q", got)
 	}
 	if got := exam.outcomes(notJudged); len(got) > 0 {

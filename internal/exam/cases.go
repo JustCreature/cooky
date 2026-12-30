@@ -34,6 +34,12 @@ const (
 	pasta    = "Tofu Pesto Pasta"
 )
 
+// What the dishes of the longer talks have in the end.
+var (
+	veggie    = about((kcalOf("Burger Buns Brioche", 2) + kcalOf("Falafel Bällchen", 120) + kcalOf("Cheddar Scheiben", 60) + kcalOf("Tomatenketchup", 30)) / 2)
+	noCheddar = kcalOf("Rinderhackfleisch", 250) + kcalOf("Burger Buns Brioche", 2) + kcalOf(fries, 200)
+)
+
 // burgerTonight is for corrections: both have had a half of it.
 func burgerTonight(k *Kitchen) { k.share(burger, dinner, 50, 50) }
 
@@ -294,6 +300,91 @@ var cases = []Case{
 		Name: "a meal of tomorrow is not eaten yet",
 		Talk: []Turn{say("Tomorrow we will have the smash burger for dinner.")},
 		Want: Want{Free: []string{inRecipes, inList, inTasks}},
+	},
+
+	// --- Longer talks ---
+	// Each sentence is easy. What makes them hard is what was said and done before.
+	{
+		Name: "long: create a recipe and add it for dinner",
+		Talk: []Turn{
+			say("Create a recipe called Egg and Chips with 300 grams of french fries and two eggs, and add it for dinner today for Alex and Kim, half each."),
+			ifAsked("Yes, please."),
+		},
+		Want: Want{
+			Diary: []Ate{
+				{alex, dinner, "egg|chips|fries", about((kcalOf(fries, 300) + kcalOf(eggs, 2)) / 2)}, {kim, dinner, "egg|chips|fries", about((kcalOf(fries, 300) + kcalOf(eggs, 2)) / 2)},
+			},
+			Recipes: []Dish{{Title: "chips", With: map[string]string{"fries|chips|pommes": "300 g", "egg|eier": "2 pcs"}, Kcal: about(kcalOf(fries, 300) + kcalOf(eggs, 2))}},
+			Free:    []string{inFridge},
+		},
+	},
+	{
+		Name: "long: an evening with a new recipe",
+		Talk: []Turn{
+			say("Make a recipe called Veggie Burger with burger buns and falafel balls."),
+			say("Two burger buns and 120 grams of the falafel balls."),
+			say("Add 40 grams of cheddar and 30 grams of ketchup."),
+			say("Make that 60 grams of cheddar."),
+			say("How many calories does it have now?"),
+			say("We had it for dinner, Alex and Kim, half each."),
+			say("And each of us had 100 grams of french fries with it."),
+		},
+		Want: Want{
+			Diary: []Ate{
+				{alex, dinner, "burger", veggie}, {alex, dinner, "pommes", of(fries, 100)}, {kim, dinner, "burger", veggie}, {kim, dinner, "pommes", of(fries, 100)},
+			},
+			Recipes: []Dish{{Title: "veggie burger", With: map[string]string{"bun": "2 pcs", "falafel": "120 g", "cheddar": "60 g", "ketchup": "30 g"}}},
+			Free:    []string{inFridge},
+		},
+	},
+	{
+		Name:   "long: three corrections of a dinner",
+		Before: burgerTonight,
+		Talk: []Turn{
+			say("There were only 200 grams of fries in tonight's burger dinner, not 300."),
+			say("And we had no cheddar for it."),
+			say("Alex had 60 percent of it and Kim 40."),
+		},
+		Want: Want{
+			Diary: []Ate{{alex, dinner, "burger", about(0.6 * noCheddar)}, {kim, dinner, "burger", about(0.4 * noCheddar)}},
+			Free:  []string{inFridge},
+		},
+	},
+	{
+		Name: "long: somebody changes their mind",
+		Talk: []Turn{
+			say("Kim had 100 grams of the gouda for lunch."),
+			say("Sorry, that was Alex and not Kim."),
+			say("And it was only 50 grams."),
+			say("It was a snack, by the way, not lunch."),
+		},
+		Want: Want{Diary: []Ate{{alex, snack, "gouda", of(gouda, 50)}}, Fridge: []Stock{{What: gouda, Left: 150}}},
+	},
+	{
+		Name: "long: a meal is reported again later",
+		Talk: []Turn{
+			say("Alex and Kim each had 100 grams of fries for dinner."),
+			say("What has Kim eaten today?"),
+			say("Alex and Kim had fries for dinner, 100 grams each."),
+		},
+		Want: Want{Diary: []Ate{{alex, dinner, "pommes", of(fries, 100)}, {kim, dinner, "pommes", of(fries, 100)}}, Fridge: []Stock{{What: fries, Left: 550}}},
+	},
+	{
+		Name: "long: a breakfast in one breath",
+		Talk: []Turn{say("For breakfast, Alex had 200 ml of orange juice and two eggs, and Kim had 150 grams of skyr with a banana.")},
+		Want: Want{
+			Diary: []Ate{
+				{alex, breakfast, "saft|juice", of(juice, 200)},
+				{alex, breakfast, "eier|egg", of(eggs, 2)},
+				{kim, breakfast, "skyr", of(skyr, 150)},
+				{kim, breakfast, "banane|banana", of("Bananen", 1)},
+			},
+			Fridge: []Stock{{What: juice, Left: 800}, {What: eggs, Left: 8}, {What: skyr, Left: 300}, {What: "Bananen", Left: 2}},
+		},
+	},
+	{
+		Name: "long: a condition that is not true",
+		Talk: []Turn{say("If there is any pesto in the fridge, log 20 grams of it for Alex's lunch. Otherwise leave it.")},
 	},
 
 	// --- Timers, tasks and feedback ---
