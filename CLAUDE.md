@@ -29,9 +29,11 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   (`SettlePackage`): what somebody has just typed counts, and otherwise what is printed on the package. A typed size survives the next scan (`LearnPackage`).
 - A dish in the diary is a record of its own (`dishes`, `dish_parts`), which everybody eats a `portion` of. `eaten_parts` has only what somebody ate more or less
   of. So a recipe can change or go without changing the past, and one correction of the dish (`Macros.CorrectDish`) is right for both people and the fridge.
-- Food leaves the fridge in two places: `Cooking.Finish` and logging a product in the diary. A diary entry remembers how much was eaten
-  and how much of that the fridge had (`eaten_grams`, `taken_grams`), so removing it or changing its portion (`times`) puts the right amount
-  back (`MacroEntry.MoveStock`). Parts of a dish take nothing, cooking already did.
+- Food leaves the fridge in `Cooking.Finish`, with a product in the diary, and with a recipe that nobody cooked in the app: once, with its dish (`dishes.is_logged`), which goes with its last entry and gives everything back
+  (`forgetDish`). What was cooked or improvised is gone. For three days, what is left of a cooked dish is eaten from it and takes nothing (`leftovers`). A recipe that is logged and cooked on one day is one dish (`serveDish`).
+  An entry of a product remembers how much was eaten and how much of that the fridge had (`eaten_grams`, `taken_grams`), so a correction puts the right amount back (`MacroEntry.MoveStock`).
+- Nothing is dropped from a dish: `Recipe.Parts` keeps what the app cannot calculate, with the reason (`DishPart.Missing`), and it counts 0 kcal. When the fridge learns the fact by the next day, `CompleteDishes` fills it in.
+- Every change of the diary answers with a `domain.Receipt`, written in the same transaction (`repo.Macros.change`). Whoever reports a change takes the numbers from there.
 - What somebody ate from a package is a product of the fridge: of a new one, the rest is there (`ProductDraft.Opened`), or it is out when nobody
   knows what a package holds. A known one loses what was eaten (`Scanner.Package`, `Fridge.Remember`). Dishes and estimates stay in the diary.
 - What a product is gets decided in one place, `decided` in `service/reading.go`, for the chat, the scan and food that was eaten: a nutrition table that was read well goes before Open Food Facts, and what a person has
