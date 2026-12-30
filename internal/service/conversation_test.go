@@ -37,8 +37,8 @@ func TestAConversationEndsWhenEverybodyIsQuiet(t *testing.T) {
 			time.Sleep(5 * time.Second)
 			microphone <- []byte{1, 2} // and only makes noise now
 		}()
-		if err := (&Voice{}).talkOn(t.Context(), line, 30*time.Second, microphone, screen); err != nil {
-			t.Fatal(err)
+		if reason, err := (&Voice{}).talkOn(t.Context(), line, 30*time.Second, microphone, screen, &scribe{ctx: t.Context()}); err != nil || reason != endSilence {
+			t.Fatalf("ended because of %s, %v", reason, err)
 		}
 		if took := time.Since(begun); took != 75*time.Second || screen.typ != domain.VoiceEnd {
 			t.Errorf("the conversation ended after %s with %q, want 30 s after the last words", took, screen.typ)

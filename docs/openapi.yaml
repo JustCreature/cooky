@@ -6495,6 +6495,16 @@ paths:
           schema:
             description: The microphone is always on, so Gemini only answers when it is meant
             type: boolean
+        - description: What the screen shows, for the journal
+          explode: false
+          in: query
+          name: page
+          schema:
+            description: What the screen shows, for the journal
+            examples:
+              - "#cook/12"
+            maxLength: 100
+            type: string
       responses:
         "101":
           content:

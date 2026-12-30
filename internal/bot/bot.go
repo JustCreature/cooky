@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/service"
 	"github.com/JustCreature/cooky/internal/telegram"
 )
@@ -169,6 +170,12 @@ func (b *Bot) accepts(ctx context.Context, m telegram.Message) bool {
 }
 
 func (b *Bot) answer(ctx context.Context, t *turn) {
+	began := time.Now()
+	ctx = journal.WithRequest(ctx, fmt.Sprint("chat ", t.message.Chat.ID))
+	if !t.feedback { // that is about the message before it
+		journal.Remember(ctx)
+	}
+	journal.Write(ctx, journal.Message, "person", b.person(t.message.From.ID), "text", t.String())
 	var reply, noted string
 	var err error
 	var naming bool
@@ -194,6 +201,7 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 	} else {
 		reply += b.nameQuestion(ctx, t.message, reply)
 	}
+	journal.Write(ctx, journal.Reply, "text", reply, "error", err, "ms", time.Since(began).Milliseconds())
 	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), cmp.Or(noted, reply)) // first, because the next message can follow at once
 	b.send(ctx, t.message.Chat.ID, reply)
 }
@@ -201,6 +209,7 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 	if err := b.telegram.Send(ctx, chatID, text); err != nil {
 		slog.WarnContext(ctx, "telegram reply failed", "err", err)
+		journal.Write(ctx, journal.Reply, "not_sent", true, "error", err)
 	}
 }
 
@@ -347,6 +356,9 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string, files []*chatFile)
 		if err != nil {
 			return "", err
 		}
+		for _, f := range attached {
+			journal.Write(ctx, journal.Seen, "photo", journal.Photo(ctx, f.Data), "video", f.IsVideo())
+		}
 		write = func() (domain.Recipe, error) { return b.videos.FromFiles(ctx, wish, attached) }
 	}
 	b.send(ctx, m.Chat.ID, "Writing the recipe, this can take a minute…")
@@ -372,6 +384,7 @@ func (b *Bot) store(ctx context.Context, m telegram.Message) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	journal.Write(ctx, journal.Seen, "photo", journal.Photo(ctx, picture))
 	command, text := splitCommand(m.Caption)
 	if command == "/aisle" {
 		return b.addAisle(ctx, text, picture)

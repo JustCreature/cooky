@@ -10,6 +10,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/images"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 // fileNote tells the assistant about an attached photo or video.
@@ -67,6 +68,7 @@ func (s *Operator) describe(ctx context.Context, files []domain.ChatFile, photos
 			note.Kind = "video"
 		} else {
 			note.Barcode = images.Barcode(photos[i])
+			journal.Write(ctx, journal.Seen, "photo", journal.Photo(ctx, f.Data), "barcode", note.Barcode)
 		}
 		if note.Barcode != "" {
 			note.Product = s.product(ctx, note.Barcode)

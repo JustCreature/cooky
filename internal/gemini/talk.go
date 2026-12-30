@@ -50,6 +50,7 @@ type Moment struct {
 
 // Talk is an open conversation by voice.
 type Talk struct {
+	Model   string
 	session *genai.Session
 	writing sync.Mutex // the connection allows only one writer
 	speaks  bool       // the model has begun to say something
@@ -90,7 +91,7 @@ func (c *Client) Talk(ctx context.Context, instructions string, tools []Tool, na
 		if err == nil {
 			c.shared.answered(t.model, 0, c.task.Patience) // connecting shows that it works again
 			slog.InfoContext(ctx, "gemini talks", "model", t.model)
-			return &Talk{session: session}, nil
+			return &Talk{Model: t.model, session: session}, nil
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -107,8 +108,16 @@ func invalid(err error) bool {
 	return errors.As(err, &closed) && closed.Code == websocket.CloseInvalidFramePayloadData
 }
 
-// connect gives up after a while, which the SDK does not.
-func (c *Client) connect(ctx context.Context, model string, cfg *genai.LiveConnectConfig) (*genai.Session, error) {
+func (c *Client) connect(ctx context.Context, model string, cfg *genai.LiveConnectConfig) (session *genai.Session, err error) {
+	question{task: c.task.Name, purpose: "Start to talk", model: model}.note(ctx, func(*tokens) (any, error) {
+		session, err = c.dial(ctx, model, cfg)
+		return nil, err
+	})
+	return session, err
+}
+
+// dial gives up after a while, which the SDK does not.
+func (c *Client) dial(ctx context.Context, model string, cfg *genai.LiveConnectConfig) (*genai.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectTime)
 	defer cancel()
 	type result struct {

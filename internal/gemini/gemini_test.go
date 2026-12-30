@@ -16,6 +16,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 // google is a fake of the API. Each model behaves as its handler says; the others answer with their name.
@@ -356,5 +357,34 @@ func TestARestGetsLongerOnlyWhenTheOverloadGoesOn(t *testing.T) {
 		rests(40 * time.Minute)
 		time.Sleep(8 * time.Hour) // the next morning
 		rests(10 * time.Minute)
+	})
+}
+
+// Every question costs a request, also when nobody waits for its answer.
+func TestTheJournalHasAllQuestions(t *testing.T) {
+	counted := func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"good"}]}}],"usageMetadata":{"promptTokenCount":900,"thoughtsTokenCount":40,"candidatesTokenCount":7}}`)
+	}
+	with(t, map[string]http.HandlerFunc{"busy": fails(503, "high demand", ""), "best": takes(40*time.Second, says("best")), "good": takes(time.Second, counted)}, func(t *testing.T, _ *google, g *gemini.Gemini) {
+		book := &journal.Journal{Dir: t.TempDir(), Zone: time.UTC, Now: time.Now}
+		client := task("busy", "best", "good")
+		client.Name = "talking"
+		if _, err := g.For(client).Chat(book.Into(t.Context()), "Be nice. Here is what they said: a secret", []domain.ChatMessage{{Role: domain.ChatUser, Text: "Hi"}}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		var out strings.Builder
+		if err := book.Print(&out, "", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"gemini task=talking purpose=Be nice model=busy (0.0 s) error=503 high demand\n",
+			"gemini task=talking purpose=Be nice model=good as well (1.0 s) in=900 thoughts=40 out=7 answer=good\n",
+			"gemini task=talking purpose=Be nice model=best (9.0 s) nobody waited error=",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("no %q in\n%s", want, out.String())
+			}
+		}
 	})
 }

@@ -63,6 +63,7 @@ func Connect(ctx context.Context, key, baseURL string, client *http.Client) (*Ge
 
 // Task is a kind of question.
 type Task struct {
+	Name     string   // for the journal
 	Models   []string // the best one first
 	Thinking genai.ThinkingLevel
 	Patience time.Duration // after this the next model is asked as well, and the first answer counts
@@ -105,8 +106,8 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out an
 func (c *Client) Converse(ctx context.Context, system string, messages []domain.ChatMessage, schema, out any, attachments ...Attachment) error {
 	contents := conversation(messages)
 	contents[0].Parts = append(attached(attachments), contents[0].Parts...)
-	raw, err := first(ctx, c, func(ctx context.Context, model string) (string, error) {
-		text, err := c.generate(ctx, model, contents, genai.GenerateContentConfig{
+	raw, err := first(ctx, c, purpose(system), func(ctx context.Context, model string, used *tokens) (string, error) {
+		text, err := c.generate(ctx, model, contents, used, genai.GenerateContentConfig{
 			SystemInstruction:  genai.NewContentFromText(system, genai.RoleUser),
 			ResponseMIMEType:   "application/json",
 			ResponseJsonSchema: schema,
@@ -127,8 +128,8 @@ func (c *Client) Converse(ctx context.Context, system string, messages []domain.
 
 // Chat continues a conversation.
 func (c *Client) Chat(ctx context.Context, system string, messages []domain.ChatMessage) (string, error) {
-	return first(ctx, c, func(ctx context.Context, model string) (string, error) {
-		return c.generate(ctx, model, conversation(messages), genai.GenerateContentConfig{
+	return first(ctx, c, purpose(system), func(ctx context.Context, model string, used *tokens) (string, error) {
+		return c.generate(ctx, model, conversation(messages), used, genai.GenerateContentConfig{
 			SystemInstruction: genai.NewContentFromText(system, genai.RoleUser),
 		})
 	})
@@ -137,8 +138,8 @@ func (c *Client) Chat(ctx context.Context, system string, messages []domain.Chat
 // Transcribe writes down a recording. It needs models that do nothing else: they take no instructions.
 func (c *Client) Transcribe(ctx context.Context, recording Attachment) (string, error) {
 	contents := []*genai.Content{genai.NewContentFromParts(attached([]Attachment{recording}), genai.RoleUser)}
-	return first(ctx, c, func(ctx context.Context, model string) (string, error) {
-		return c.generate(ctx, model, contents, genai.GenerateContentConfig{})
+	return first(ctx, c, "Write down a recording", func(ctx context.Context, model string, used *tokens) (string, error) {
+		return c.generate(ctx, model, contents, used, genai.GenerateContentConfig{})
 	})
 }
 
@@ -174,10 +175,13 @@ var (
 	errBroken = errors.New("invalid JSON")
 )
 
-func (c *Client) generate(ctx context.Context, model string, contents []*genai.Content, cfg genai.GenerateContentConfig) (string, error) {
+func (c *Client) generate(ctx context.Context, model string, contents []*genai.Content, used *tokens, cfg genai.GenerateContentConfig) (string, error) {
 	res, err := c.think(ctx, model, contents, cfg)
 	if err != nil {
 		return "", err
+	}
+	if u := res.UsageMetadata; u != nil {
+		*used = tokens{in: u.PromptTokenCount, thoughts: u.ThoughtsTokenCount, out: u.CandidatesTokenCount}
 	}
 	text := res.Text()
 	if text == "" {
@@ -186,8 +190,8 @@ func (c *Client) generate(ctx context.Context, model string, contents []*genai.C
 		}
 		return "", errEmpty
 	}
-	if used := res.UsageMetadata; used != nil {
-		slog.InfoContext(ctx, "gemini answered", "model", cmp.Or(res.ModelVersion, model), "in", used.PromptTokenCount, "thoughts", used.ThoughtsTokenCount, "out", used.CandidatesTokenCount)
+	if *used != (tokens{}) {
+		slog.InfoContext(ctx, "gemini answered", "model", cmp.Or(res.ModelVersion, model), "in", used.in, "thoughts", used.thoughts, "out", used.out)
 	}
 	return text, nil
 }

@@ -40,7 +40,7 @@ type Pick struct {
 // Choose answers all questions, which have IDs like the options. The situation is what all of them are about. Every pick is one
 // of the options, and a question can stay without one.
 func (j *Judge) Choose(ctx context.Context, situation string, questions map[string]Choice) (map[string]Pick, error) {
-	picks, err := first(ctx, j.decide, func(ctx context.Context, model string) (map[string]Pick, error) {
+	picks, err := first(ctx, j.decide, "Choose "+strings.Join(slices.Sorted(maps.Keys(questions)), ", "), func(ctx context.Context, model string, _ *tokens) (map[string]Pick, error) {
 		return j.decide.decide(ctx, model, situation, questions)
 	})
 	if err != nil && !hopeless(err) && ctx.Err() == nil {

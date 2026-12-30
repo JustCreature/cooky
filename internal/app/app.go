@@ -16,6 +16,7 @@ import (
 	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/handler"
 	"github.com/JustCreature/cooky/internal/ical"
+	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/photos"
 	"github.com/JustCreature/cooky/internal/repo"
 	"github.com/JustCreature/cooky/internal/service"
@@ -30,6 +31,7 @@ import (
 type App struct {
 	Hub     *events.Hub
 	Handler http.Handler
+	Journal *journal.Journal            // nil when nobody wants one
 	Explain func(context.Context) error // what new products are. Run does that by itself, but not at once
 
 	jobs []func(context.Context)
@@ -37,6 +39,7 @@ type App struct {
 
 // Run does the background work until ctx ends: timer alerts, the Telegram bot and cleaning up.
 func (a *App) Run(ctx context.Context) {
+	ctx = a.Journal.Into(ctx)
 	var running sync.WaitGroup
 	for _, job := range a.jobs {
 		running.Go(func() { job(ctx) })
@@ -64,6 +67,10 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	recipeRepo, cookingRepo, productRepo := repo.NewRecipes(db), repo.NewCooking(db), repo.NewProducts(db)
 	recipes := service.NewRecipes(recipeRepo, productRepo, hub, now)
 	uploads := service.NewUploads(cfg.UploadDir(), systemRepo, now)
+	book := NewJournal(cfg, now)
+	if cfg.JournalDays == 0 {
+		book = nil
+	}
 	g, err := gemini.Connect(ctx, cfg.GeminiKey, cfg.GeminiURL, nil)
 	if err != nil {
 		return nil, err
@@ -72,15 +79,15 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		slog.Info("gemini models", "plan", cfg.Gemini.Plan, "strong", cfg.Gemini.Strong, "spoken", cfg.Gemini.Spoken, "listening", cfg.Gemini.Listening)
 	}
 	// The best models are often overloaded. How long to wait for them depends on what somebody is doing meanwhile.
-	writing := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 20 * time.Second, Timeout: 2 * time.Minute})
-	watching := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 30 * time.Second, Timeout: 3 * time.Minute})
-	looking := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 10 * time.Second, Timeout: 75 * time.Second}) // at photos
-	talking := g.For(gemini.Task{Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 45 * time.Second})
-	hurried := g.For(gemini.Task{Models: cfg.Gemini.Spoken, Thinking: gemini.Medium, Patience: 3 * time.Second, Timeout: 30 * time.Second}) // out loud
-	quick := g.For(gemini.Task{Models: cfg.Gemini.Fast, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
-	speech := g.For(gemini.Task{Models: cfg.Gemini.Speech, Patience: 5 * time.Second, Timeout: 15 * time.Second})
-	live, listening := g.For(gemini.Task{Models: cfg.Gemini.Live}), g.For(gemini.Task{Models: cfg.Gemini.Listening})
-	judge := gemini.NewJudge(g.For(gemini.Task{Models: cfg.Gemini.Decision, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
+	writing := g.For(gemini.Task{Name: "writing", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 20 * time.Second, Timeout: 2 * time.Minute})
+	watching := g.For(gemini.Task{Name: "watching", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 30 * time.Second, Timeout: 3 * time.Minute})
+	looking := g.For(gemini.Task{Name: "looking", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 10 * time.Second, Timeout: 75 * time.Second}) // at photos
+	talking := g.For(gemini.Task{Name: "talking", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 45 * time.Second})
+	hurried := g.For(gemini.Task{Name: "hurried", Models: cfg.Gemini.Spoken, Thinking: gemini.Medium, Patience: 3 * time.Second, Timeout: 30 * time.Second}) // out loud
+	quick := g.For(gemini.Task{Name: "quick", Models: cfg.Gemini.Fast, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
+	speech := g.For(gemini.Task{Name: "speech", Models: cfg.Gemini.Speech, Patience: 5 * time.Second, Timeout: 15 * time.Second})
+	live, listening := g.For(gemini.Task{Name: "live", Models: cfg.Gemini.Live}), g.For(gemini.Task{Name: "listening", Models: cfg.Gemini.Listening})
+	judge := gemini.NewJudge(g.For(gemini.Task{Name: "deciding", Models: cfg.Gemini.Decision, Patience: 4 * time.Second, Timeout: 8 * time.Second}), quick)
 	matcher := service.NewMatcher(judge)
 	fridge := service.NewFridge(productRepo, repo.NewShopping(db), uploads, matcher, hub, now)
 	cooking := service.NewCooking(cookingRepo, recipes, fridge, hub, cfg.Zone, now)
@@ -109,12 +116,15 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Improviser: improviser, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Journal: book, Web: web,
 	})
 
 	var notify func(context.Context, string) error
 	infos := service.NewProductInfos(productRepo, quick, settings, hub)
 	jobs := []func(context.Context){uploads.Run, infos.Run, improviser.Run}
+	if book != nil {
+		jobs = append(jobs, book.Run)
+	}
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
 			service.NewGroceries(scanner, fridge, matcher, looking), operator, mediaRecipes, feedback, macros, now)
@@ -125,5 +135,13 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	}
 	jobs = append(jobs, media.Run, mediaRecipes.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, timersRepo, hub, notify, now).Run)
 
-	return &App{jobs: jobs, Hub: hub, Handler: local.Handler, Explain: infos.Explain}, nil
+	return &App{jobs: jobs, Hub: hub, Handler: local.Handler, Journal: book, Explain: infos.Explain}, nil
+}
+
+// NewJournal returns the journal of a kitchen, also one that is not written any more.
+func NewJournal(cfg config.Config, now func() time.Time) *journal.Journal {
+	return &journal.Journal{
+		Dir: cfg.JournalDir(), Zone: cfg.Zone, Now: now, Days: cfg.JournalDays, Private: cfg.JournalPrivate,
+		Secrets: append([]string{cfg.GeminiKey, cfg.TelegramToken}, cfg.CalendarURLs...),
+	}
 }

@@ -7678,6 +7678,8 @@ export interface operations {
             query?: {
                 /** @description The microphone is always on, so Gemini only answers when it is meant */
                 always?: boolean;
+                /** @description What the screen shows, for the journal */
+                page?: string;
             };
             header?: never;
             path?: never;

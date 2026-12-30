@@ -14,6 +14,7 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
 	"github.com/JustCreature/cooky/internal/images"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 const (
@@ -95,6 +96,7 @@ func (s *Groceries) recognise(ctx context.Context, photos [][]byte) ([]grocery, 
 			return nil, err
 		}
 		photo := groceryPhoto{Image: img, barcode: images.Barcode(img)}
+		journal.Write(ctx, journal.Seen, "photo", journal.Photo(ctx, data), "barcode", photo.barcode)
 		if photo.barcode != "" {
 			result, err := s.scanner.byBarcode(ctx, photo.barcode)
 			if err == nil && result.Source != domain.SourceShopping {
@@ -286,6 +288,7 @@ func (s *Groceries) store(ctx context.Context, g grocery, done *domain.Groceries
 	}
 	names, err := s.fridge.buyAs(ctx, product.ID, g.list...)
 	done.Bought = append(done.Bought, names...)
+	journal.Write(ctx, journal.Stored, "product", product, "was_known", g.known != nil, "checked_off", strings.Join(names, ", "), "error", err)
 	return err
 }
 

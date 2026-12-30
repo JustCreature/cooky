@@ -13,6 +13,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/journal"
 )
 
 // What people can ask for by voice.
@@ -130,6 +131,18 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 	if len(recording) > 0 && !isWAV(recording) {
 		return domain.VoiceReply{}, fmt.Errorf("%w: the recording must be a WAV file", domain.ErrInvalid)
 	}
+	began := time.Now()
+	ctx = journal.WithRequest(ctx, journal.Kitchen)
+	journal.Remember(ctx)
+	reply, err := s.obey(ctx, sentence, recording)
+	journal.Write(ctx, journal.Reply, "text", reply.Text, "error", err, "ms", time.Since(began).Milliseconds())
+	return reply, err
+}
+
+func (s *Voice) obey(ctx context.Context, sentence string, recording []byte) (domain.VoiceReply, error) {
+	if sentence != "" {
+		journal.Write(ctx, journal.Heard, "text", sentence)
+	}
 	wish, known := phrase(sentence)
 	if !known {
 		var err error
@@ -137,6 +150,7 @@ func (s *Voice) Say(ctx context.Context, sentence string, recording []byte) (dom
 			return domain.VoiceReply{}, err
 		}
 	}
+	journal.Write(ctx, journal.Understood, "as", wish) // it has the words of a recording
 	return s.act(ctx, wish)
 }
 
