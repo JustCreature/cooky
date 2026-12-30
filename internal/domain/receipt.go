@@ -39,9 +39,25 @@ type DishState struct {
 	ID        int64        `json:"id"`
 	RecipeID  *int64       `json:"recipe_id,omitempty"`
 	Cooked    bool         `json:"cooked" doc:"In the app, or improvised. Otherwise it was only logged: the fridge gave its ingredients with the first entry, and gets them back with the last one"`
+	CookedOn  string       `json:"cooked_on" format:"date" doc:"Or logged, when nobody has cooked it. A cooked dish from a day before the entry means that they ate leftovers, and nothing has left the fridge"`
+	Left      *float64     `json:"left_percent,omitempty" example:"20" doc:"How much of a cooked dish nobody has logged yet. Below 0, people have logged more than there was"`
 	Parts     int          `json:"parts" doc:"How many ingredients it has, also those in missing"`
 	Differs   []Difference `json:"differs" nullable:"false" doc:"What is not as its recipe says now"`
 	Unplanned bool         `json:"unplanned,omitempty" doc:"The recipe was planned until now. It is off the plan and off the shopping list, because it was eaten"`
+}
+
+// Portions are never exact: three times 33.4% are all of a dish.
+const portionSlack = 0.005
+
+// Serves reports whether there is enough of a dish left for another portion, after these portions together.
+func Serves(eaten, portion float64) bool { return eaten+portion <= 1+portionSlack }
+
+// LeftOf is how many percent of a dish are left after these portions together.
+func LeftOf(eaten float64) float64 {
+	if math.Abs(1-eaten) <= portionSlack {
+		return 0
+	}
+	return hundredths(100 * (1 - eaten))
 }
 
 // Difference is something that a dish has in another amount than its recipe.

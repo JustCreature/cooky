@@ -48,30 +48,60 @@ func dishParts(ctx context.Context, q querier, dishID, logID int64) ([]domain.Di
 		FROM dish_parts p LEFT JOIN eaten_parts e ON e.part_id = p.id AND e.log_id = ? WHERE p.dish_id = ? ORDER BY p.id`, logID, dishID)
 }
 
-// eatenFrom is true for a dish d that somebody has eaten from in a period, also when they have typed other values since then.
-const eatenFrom = "EXISTS (SELECT 1 FROM macro_logs l WHERE d.id IN (l.dish_id, l.typed_over) AND l.log_date BETWEEN ? AND ?)"
-
 // eatersOf finds the diary entries of a dish.
 const eatersOf = "dish_id = ? ORDER BY id"
 
+// eatenOf is how much of a dish d people have eaten on all days, also where they have typed other values since then: 1 is all of it.
+const eatenOf = "(SELECT coalesce(sum(l.portion), 0) FROM macro_logs l WHERE d.id IN (l.dish_id, l.typed_over))"
+
 // findDish returns the newest dish that fits, or 0.
 func findDish(ctx context.Context, tx *sql.Tx, where string, args ...any) (id int64, err error) {
-	err = tx.QueryRowContext(ctx, "SELECT d.id FROM dishes d WHERE "+where+" ORDER BY d.id DESC LIMIT 1", args...).Scan(&id)
+	err = tx.QueryRowContext(ctx, "SELECT d.id FROM dishes d WHERE "+where+" ORDER BY d.cooked_on DESC, d.id DESC LIMIT 1", args...).Scan(&id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("find dish: %w", err)
 	}
 	return id, nil
 }
 
-// AddPortion logs a part of a recipe. When it was cooked on that day, or somebody eats from it already, everybody eats from the same dish. Otherwise
-// it is a new one with these parts, and the fridge gives them once. A recipe that was eaten is not planned any more. The check can refuse the entry
-// before it is stored.
+// ofRecipe is true for a dish d of the recipe ?1, which can have been written of a dish that somebody has improvised.
+const ofRecipe = "(d.recipe_id = ?1 OR d.recipe_id IN (SELECT recipe_id FROM improvisations WHERE written_id = ?1))"
+
+// dishOfDay returns the dish of a recipe that was cooked or logged on the day of an entry, or 0. Of leftovers, it is the one that somebody eats at the
+// same meal, whatever the portions add up to: two people at one table do not eat two dishes.
+func dishOfDay(ctx context.Context, tx *sql.Tx, recipeID int64, e domain.MacroEntry) (int64, error) {
+	return findDish(ctx, tx, ofRecipe+` AND (NOT d.is_logged AND d.cooked_on = ?2 OR EXISTS (SELECT 1 FROM macro_logs l
+		WHERE d.id IN (l.dish_id, l.typed_over) AND l.log_date = ?2 AND (d.is_logged OR l.meal_type = ?3)))`, recipeID, e.Date, e.Meal)
+}
+
+// leftovers returns the newest dish of a recipe that was cooked in the three days before and has enough left for a portion, or 0. While the recipe is
+// on the stove again, people eat that.
+func leftovers(ctx context.Context, tx *sql.Tx, recipeID int64, e domain.MacroEntry, portion float64) (int64, error) {
+	type rest struct {
+		id    int64
+		eaten float64
+	}
+	dishes, err := collect(ctx, tx, func(rows *sql.Rows) (r rest, err error) { return r, rows.Scan(&r.id, &r.eaten) }, "SELECT d.id, "+eatenOf+" FROM dishes d WHERE "+ofRecipe+`
+		AND NOT d.is_logged AND d.cooked_on BETWEEN date(?2, '-3 days') AND date(?2, '-1 day') AND EXISTS (SELECT 1 FROM dish_parts p WHERE p.dish_id = d.id)
+		AND NOT EXISTS (SELECT 1 FROM cooking_sessions s WHERE s.status = 'active' AND s.recipe_id = ?1) ORDER BY d.cooked_on DESC, d.id DESC`, recipeID, e.Date)
+	if err != nil {
+		return 0, err
+	}
+	if at := slices.IndexFunc(dishes, func(r rest) bool { return domain.Serves(r.eaten, portion) }); at >= 0 {
+		return dishes[at].id, nil
+	}
+	return 0, nil
+}
+
+// AddPortion logs a part of a recipe. When it was cooked on that day, or somebody eats from it already, everybody eats from the same dish, and otherwise
+// from what is left of a dish that was cooked shortly before. Without any of these, it is a new one with these parts, and the fridge gives them once.
+// A recipe that was eaten is not planned any more. The check can refuse the entry before it is stored.
 func (r *Macros) AddPortion(ctx context.Context, e domain.MacroEntry, recipe domain.Recipe, portion float64, parts []domain.DishPart, check func(domain.MacroEntry) error) (domain.LoggedEntry, error) {
 	unplanned := false
 	logged, err := r.add(ctx, func(tx *sql.Tx) (int64, error) {
-		// The recipe can have been written of a dish that somebody has improvised on that day.
-		dish, err := findDish(ctx, tx, `(d.recipe_id = ? OR d.recipe_id IN (SELECT recipe_id FROM improvisations WHERE written_id = ?))
-			AND (NOT d.is_logged AND d.cooked_on = ? OR `+eatenFrom+")", recipe.ID, recipe.ID, e.Date, e.Date, e.Date)
+		dish, err := dishOfDay(ctx, tx, recipe.ID, e)
+		if err == nil && dish == 0 {
+			dish, err = leftovers(ctx, tx, recipe.ID, e, portion)
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -104,7 +134,8 @@ func (r *Macros) AddPortion(ctx context.Context, e domain.MacroEntry, recipe dom
 // serveDish makes a dish of the diary of what was cooked, and takes it out of the fridge. When somebody has logged this recipe since they began to cook,
 // that was the same food: their dish becomes this one, so that the fridge gives nothing twice.
 func serveDish(ctx context.Context, tx *sql.Tx, recipeID int64, s Served, parts []domain.DishPart) (int64, error) {
-	dish, err := findDish(ctx, tx, "d.is_logged AND d.recipe_id = ? AND "+eatenFrom, recipeID, s.Since, s.On)
+	dish, err := findDish(ctx, tx, `d.is_logged AND d.recipe_id = ?
+		AND EXISTS (SELECT 1 FROM macro_logs l WHERE d.id IN (l.dish_id, l.typed_over) AND l.log_date BETWEEN ? AND ?)`, recipeID, s.Since, s.On)
 	if err != nil {
 		return 0, err
 	}
@@ -133,7 +164,7 @@ func serveDish(ctx context.Context, tx *sql.Tx, recipeID int64, s Served, parts 
 	if err := setUnknown(ctx, tx, dish, s.Unknown); err != nil {
 		return 0, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE dishes SET is_logged = 0, cooked_on = ? WHERE id = ?", s.On, dish); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE dishes SET is_logged = 0, cooked_on = min(cooked_on, ?) WHERE id = ?", s.On, dish); err != nil {
 		return 0, fmt.Errorf("cook a logged dish: %w", err)
 	}
 	if len(s.Eaten) > 0 { // now they say who has eaten how much of it at this meal

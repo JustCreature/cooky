@@ -674,7 +674,7 @@ export interface paths {
         /** Everything the household ate on a day */
         get: operations["get-diary"];
         put?: never;
-        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, which takes its ingredients out unless it was cooked in the app, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and a receipt: what is missing in them, what has left the fridge, and entries that could be duplicates */
+        /** Log what somebody ate: a product_id of the fridge, which also takes it out of there, a part of a recipe, which takes its ingredients out unless it was cooked in the app on that day or there is enough left of it from the three days before, or anything else with a name and macros, or with a name, amount and per_100g. A package that the fridge does not know, with a barcode or values from a nutrition table, is there afterwards with what is left of it, or as out when nobody knows what a package holds. Returns the entry with its calories, and a receipt: what is missing in them, what has left the fridge, and entries that could be duplicates */
         post: operations["log-food"];
         delete?: never;
         options?: never;
@@ -1742,10 +1742,21 @@ export interface components {
         DishState: {
             /** @description In the app, or improvised. Otherwise it was only logged: the fridge gave its ingredients with the first entry, and gets them back with the last one */
             cooked: boolean;
+            /**
+             * Format: date
+             * @description Or logged, when nobody has cooked it. A cooked dish from a day before the entry means that they ate leftovers, and nothing has left the fridge
+             */
+            cooked_on: string;
             /** @description What is not as its recipe says now */
             differs: components["schemas"]["Difference"][];
             /** Format: int64 */
             id: number;
+            /**
+             * Format: double
+             * @description How much of a cooked dish nobody has logged yet. Below 0, people have logged more than there was
+             * @example 20
+             */
+            left_percent?: number;
             /**
              * Format: int64
              * @description How many ingredients it has, also those in missing
@@ -2172,6 +2183,11 @@ export interface components {
              * @description The same for everybody who ate from this dish
              */
             dish_id?: number;
+            /**
+             * Format: double
+             * @description Of food from the fridge: how much of it that was
+             */
+            eaten_grams?: number;
             /** @description The diary entries that have changed, as they are now. Empty after a deletion */
             entries: components["schemas"]["EatenLine"][];
             /** Format: double */
@@ -2216,6 +2232,11 @@ export interface components {
             percent?: number;
             /** @enum {string} */
             person: "person1" | "person2";
+            /**
+             * Format: int64
+             * @description Something from the fridge, as long as that has it
+             */
+            product_id?: number;
             /** Format: double */
             protein: number;
             /**
