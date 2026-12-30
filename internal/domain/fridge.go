@@ -73,7 +73,14 @@ type Groceries struct {
 	Products  []Product // in the fridge now
 	Bought    []string  // checked off the shopping list
 	Uncounted []string  // products of which nobody knows how many pieces are in a package
-	Doubtful  []string  // probably only a part of another product, so they are not in the fridge
+	Unsized   []Packages
+	Doubtful  []string // probably only a part of another product, so they are not in the fridge
+}
+
+// Packages are several packages of a product, and nobody knows how much is in one.
+type Packages struct {
+	Name  string
+	Count float64
 }
 
 // ProductChange corrects a product. What is missing stays as it was.

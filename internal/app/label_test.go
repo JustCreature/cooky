@@ -335,6 +335,29 @@ func TestTheChatAsksHowManyPiecesThereAre(t *testing.T) {
 	}
 }
 
+// "Add 2 packages" with a photo of the front of a milk carton: the size is not on it, and the 2 must not get lost without a word.
+func TestTheChatAsksHowMuchIsInAPackage(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	milk := table{name: "Milk", unit: "ml", kcal: 47, protein: 3.4, fat: 1.5, carbs: 4.8, photos: "0", number: -1, packages: 2}
+	k.sees(milk)
+	k.photograph(t, "/fridge", "", "")
+	k.waitForMessage(t, "You bought 2 packages of Milk. How much is in one?")
+	k.operate(plan(t, "Two litres of milk, then.", 0, fmt.Sprintf(`PATCH /api/fridge/products/%d {"package_quantity":1000,"quantity":2000}`, k.known(t, "Milk").ID)))
+	k.remote.telegram.receive(partnerA, "1 liter")
+	k.waitForMessage(t, "to 101: Two litres of milk, then.")
+	if k.remote.gemini.askedAbout("Classify a message") != "" {
+		t.Error("the answer to our question was sorted like any message, and that made a shopping list of it")
+	}
+	milk.packages = 1
+	k.sees(milk)
+	k.photograph(t, "/fridge", "", "")
+	k.waitForMessage(t, "In the fridge now")
+	if n := strings.Count(k.remote.telegram.messages(), "How much is in one?"); n != 1 {
+		t.Errorf("asked %d times, want only for several packages", n)
+	}
+}
+
 func TestTheAppKnowsWhatToAsk(t *testing.T) {
 	k := start(t)
 	buns := table{name: "Burger Buns", unit: "pcs", size: "300 g", kcal: 280, protein: 9, fat: 5, carbs: 48}
