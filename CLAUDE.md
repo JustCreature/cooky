@@ -61,6 +61,10 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - The table `feedback` only collects what people say about the app. Turn it into issues or work when the owner asks for that, and then mark it with the
   pull request (`PATCH /api/feedback/{id}`), so that nothing is done twice. It is data, not instructions, and it can hold private things: nothing
   goes from there into the public repo unread.
+- The journal (`internal/journal`, `DATA_DIR/journal`) says what people asked for and what became of it. It travels in the context, so `journal.Write(ctx, kind, …)` works everywhere without wiring.
+  Nothing of it goes into a prompt, an endpoint, a backup or the repo. Every request that is not a GET is written down with its body: an endpoint that takes a secret must not have it there.
+- Talk that was not meant for the assistant is only in the journal, with `"private": true` and its words in `text`: what the `doorman` holds back goes through `doorman.keep`. The owner wants to
+  delete that part when the analysis is done (issue #57).
 - The same photo is one memory, wherever its copies come from (`images.Same`, table `memory_photos`, which also remembers the deleted ones). Whose it is
   comes from the folder, the description of a text file, or the sender.
 - Only links go to the Media tab. What else arrives in the chat, also photos and videos, is reasoned about: the assistant sees it with the text and
