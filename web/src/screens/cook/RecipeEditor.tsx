@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { api, change, type Schemas } from "../../api/client";
+import { api, change, type Schemas, unwrap } from "../../api/client";
+import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, NumberField } from "../../ui/controls";
 import { Scroller } from "../../ui/Scroller";
+import { parseAmount } from "../../ui/numbers";
 import { useBusy } from "../../ui/useBusy";
-import { changesOf, formOf, type IngredientLine, nextUnit, type RecipeForm, type StepLine } from "./edit";
+import type { Product } from "../fridge/products";
+import { meaningOf } from "../fridge/quantity";
+import { changesOf, formOf, type IngredientLine, nextUnit, productOf, type RecipeForm, type StepLine } from "./edit";
 
 /** Changes a recipe by hand, also while it is being cooked. */
 export function RecipeEditor({ recipe, onClose }: { recipe: Schemas["Recipe"]; onClose: () => void }) {
   const [before] = useState(() => formOf(recipe)); // as it was when somebody began to type
   const [form, setForm] = useState(before);
+  const { data: products } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
   const [busy, run] = useBusy();
   const set = (some: Partial<RecipeForm>) => setForm({ ...form, ...some });
   const newKey = 1 + Math.max(-1, ...form.ingredients.map(({ key }) => key), ...form.steps.map(({ key }) => key));
@@ -48,6 +53,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Schemas["Recipe"]; o
               key={line.key}
               line={line}
               name={line.name || `Ingredient ${at + 1}`}
+              product={productOf(line, products)}
               onChange={(some) => set({ ingredients: form.ingredients.map((one) => (one === line ? { ...line, ...some } : one)) })}
               onRemove={() => set({ ingredients: form.ingredients.filter((one) => one !== line) })}
             />
@@ -77,19 +83,37 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Schemas["Recipe"]; o
 interface IngredientRowProps {
   line: IngredientLine;
   name: string;
+  /** What it is in the fridge. */
+  product?: Product;
   onChange: (some: Partial<IngredientLine>) => void;
   onRemove: () => void;
 }
 
-function IngredientRow({ line, name, onChange, onRemove }: IngredientRowProps) {
+function IngredientRow({ line, name, product, onChange, onRemove }: IngredientRowProps) {
   return (
     <View style={styles.row}>
-      <Field aria-label={`Name of ${name}`} placeholder="Ingredient" value={line.name} onChangeText={(text) => onChange({ name: text })} autoFocus={line.id === undefined} />
+      <Field
+        aria-label={`Name of ${name}`}
+        placeholder="Ingredient"
+        value={line.name}
+        onChangeText={(text) => onChange({ name: text, product_id: undefined })}
+        autoFocus={line.id === undefined}
+        style={styles.name}
+      />
       <Field aria-label={`Amount of ${name}`} placeholder="to taste" inputMode="decimal" value={line.amount} onChangeText={(amount) => onChange({ amount })} style={styles.amount} />
-      <Button label={line.unit} name={`Unit of ${name}: ${line.unit}`} onPress={() => onChange({ unit: nextUnit(line.unit) })} />
+      <Button label={line.unit} name={`Unit of ${name}: ${line.unit}`} onPress={() => onChange({ unit: nextUnit(line.unit, product) })} />
       <Button label="✕" name={`Remove ${name}`} onPress={onRemove} />
+      {product && <Text style={styles.meaning}>{explain(product, line)}</Text>}
     </View>
   );
+}
+
+/** What an ingredient adds to the dish, or what the fridge has to know first. */
+function explain(product: Product, { amount, unit }: IngredientLine): string | undefined {
+  const value = parseAmount(amount);
+  if (!value) return undefined;
+  const missing = unit === "pcs" ? "what one weighs" : unit === "pack" ? "what a package holds" : undefined;
+  return meaningOf(product, value, unit) ?? (missing && `The fridge does not know ${missing}`);
 }
 
 interface StepRowProps {
@@ -120,6 +144,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
   title: { minWidth: 200, fontSize: 20, fontWeight: "700" },
+  name: { minWidth: 140 },
+  meaning: { width: "100%", color: color.muted, fontSize: 13 },
   amount: { flexGrow: 0, flexShrink: 0, flexBasis: 84, textAlign: "right" },
   unit: { color: color.muted, fontSize: 14 },
   step: { gap: 8, paddingBottom: 12 },

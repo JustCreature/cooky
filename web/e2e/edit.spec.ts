@@ -48,6 +48,38 @@ test("changes a recipe while it is being cooked, and takes it back", async ({ pa
   await expect(page.getByRole("button", { name: "Redo the change" })).toBeDisabled();
 });
 
+test("says what pieces and packages mean, or what the fridge does not know about them", async ({ page, request }) => {
+  const product = { category: "protein", stock_status: "have", default_unit: "g", kcal_100g: 200, protein_100g: 16, fat_100g: 10, carbs_100g: 11 };
+  await request.post("/api/fridge/products", { data: { ...product, name: "Patties", package_quantity: 400, pieces_per_package: 4 } });
+  await request.post("/api/fridge/products", { data: { ...product, name: "Buns" } });
+  const id = await addRecipe(request, "Burger", [["Patties", 2, "pcs"], ["Buns", 2, "pcs"]]);
+  await page.goto(`/#cook/${id}`);
+  await choose(page, "Edit recipe");
+  await expect(page.getByText("= 200 g, 400 kcal")).toBeVisible();
+  await expect(page.getByText("The fridge does not know what one weighs")).toBeVisible();
+  await page.getByRole("textbox", { name: "Amount of Patties" }).fill("0.5");
+  await page.getByRole("button", { name: "Unit of Patties: pcs" }).click();
+  await expect(page.getByText("= 200 g, 400 kcal")).toBeVisible(); // half a package
+  await page.getByRole("button", { name: "Save recipe" }).first().click();
+  await expect(page.getByText("0.5 pack")).toBeVisible();
+
+  await page.getByRole("button", { name: "Start cooking" }).click();
+  await expect(page.getByLabel("Grams of Patties")).toHaveValue("200");
+  await page.getByRole("button", { name: "Unit of Patties: g" }).click();
+  const pieces = page.getByLabel("Amount of Patties");
+  await expect(pieces).toHaveValue("2");
+  await pieces.fill("3");
+  await pieces.press("Enter");
+  await expect(page.getByText("Total 600 kcal")).toBeVisible();
+  await page.getByRole("button", { name: "Add used product" }).click();
+  await page.getByRole("radio", { name: "Patties" }).click();
+  await page.getByRole("textbox", { name: "Amount", exact: true }).fill("1");
+  await page.getByRole("radio", { name: "Pieces" }).click();
+  await expect(page.getByText("= 100 g, 200 kcal")).toBeVisible();
+  await page.getByRole("button", { name: "Save used product" }).click();
+  await expect(page.getByText("Total 800 kcal")).toBeVisible();
+});
+
 test("a locked recipe cannot be changed, but the dish can become a new one", async ({ page, request }) => {
   const id = await addRecipe(request, "Miso Ramen");
   await page.goto(`/#cook/${id}`);

@@ -10,6 +10,7 @@ import { parseAmount, readAmount } from "../../ui/numbers";
 import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
+import { AmountField, useAmount } from "../fridge/AmountField";
 import { lacksNutrition, per100 } from "../fridge/products";
 import { formatQuantity } from "../fridge/quantity";
 import type { Person, Profile } from "./stats";
@@ -74,10 +75,9 @@ type OnAdd = (food: () => Partial<NewEntry>) => void;
 function FromFridge({ onAdd }: { onAdd: OnAdd }) {
   const { data } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
   const [id, setId] = useState<number>();
-  const [amount, setAmount] = useState("");
   const products = data?.filter((product) => !lacksNutrition(product));
   const product = products?.find((candidate) => candidate.id === id);
-  const value = parseAmount(amount);
+  const amount = useAmount(product);
   return (
     <>
       <Chooser
@@ -88,24 +88,15 @@ function FromFridge({ onAdd }: { onAdd: OnAdd }) {
         onSelect={setId}
       />
       {product && (
-        <View style={styles.row}>
-          <Field
-            key={product.id}
-            aria-label="Amount"
-            placeholder={`Amount in ${product.default_unit}`}
-            inputMode="decimal"
-            value={amount}
-            onChangeText={setAmount}
-            autoFocus
-          />
+        <AmountField key={product.id} product={product} amount={amount} autoFocus>
           <Button
             label="Add"
             name="Save food"
             kind="primary"
-            disabled={!value}
-            onPress={() => onAdd(() => ({ product_id: product.id, amount: value, unit: product.default_unit }))}
+            disabled={!amount.value}
+            onPress={() => onAdd(() => ({ product_id: product.id, amount: amount.value, unit: amount.unit }))}
           />
-        </View>
+        </AmountField>
       )}
       {product?.quantity !== undefined && (
         <Note>{`${formatQuantity(product.quantity, product.default_unit)} at home. What you add here goes out of the fridge.`}</Note>
@@ -159,9 +150,11 @@ const byHand = [
   { key: "fiber", label: "Fiber g" },
 ] as const;
 
+type Numbers = Record<(typeof byHand)[number]["key"], string>;
+
 interface ByHandProps {
   label: string;
-  /** What to correct. */
+  /** What to correct. What nobody has typed over follows it. */
   entry?: Schemas["MacroEntry"];
   onSave: (food: () => { name: string; macros: Schemas["GivenMacros"] }) => void;
 }
@@ -169,11 +162,13 @@ interface ByHandProps {
 /** Name and nutrition of what somebody ate, typed in. */
 export function ByHand({ label, entry, onSave }: ByHandProps) {
   const [name, setName] = useState(entry?.name ?? "");
+  const [typed, setTyped] = useState<Partial<Numbers>>({});
   const show = (value?: number) => (value === undefined ? "" : String(Math.round(value * 10) / 10));
-  const [numbers, setNumbers] = useState({
+  const numbers: Numbers = {
     kcal: show(entry?.kcal), carbs: show(entry?.carbs), fat: show(entry?.fat), protein: show(entry?.protein),
     fiber: entry?.fiber_unknown_kcal ? "" : show(entry?.fiber), // empty means that nobody knows it
-  });
+    ...typed,
+  };
   const read = () => ({
     kcal: readAmount(numbers.kcal, "Kcal") ?? 0,
     carbs: readAmount(numbers.carbs, "Carbs") ?? 0,
@@ -186,7 +181,7 @@ export function ByHand({ label, entry, onSave }: ByHandProps) {
       <Field aria-label="Food name" placeholder="What was it?" value={name} onChangeText={setName} />
       <View style={styles.row}>
         {byHand.map(({ key, label }) => (
-          <NumberField key={key} label={label} placeholder={key === "fiber" ? "?" : undefined} value={numbers[key]} onChange={(value) => setNumbers({ ...numbers, [key]: value })} />
+          <NumberField key={key} label={label} placeholder={key === "fiber" ? "?" : undefined} value={numbers[key]} onChange={(value) => setTyped({ ...typed, [key]: value })} />
         ))}
       </View>
       <View style={styles.end}>

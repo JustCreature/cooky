@@ -82,6 +82,35 @@ test("knows how much there is, and adds what is bought", async ({ page }) => {
   await expect(flour).not.toContainText("200 g");
 });
 
+test("two numbers about a package give the third", async ({ page, request }) => {
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: /product$/ });
+  const [size, pieces, weight] = [form.getByLabel("Package size"), form.getByLabel("Pieces in a package"), form.getByLabel("Grams per piece")];
+  await form.getByLabel("Product name").fill("Patties");
+  await form.getByLabel("Quantity at home").fill("200 g");
+  await size.fill("400 g");
+  await pieces.fill("4");
+  await expect(weight).toHaveValue("100");
+  await size.fill("500 g");
+  await expect(weight).toHaveValue("125");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const patties = page.getByRole("group", { name: "Patties" });
+  await expect(patties).toContainText("200 g · 1.6 pcs");
+
+  await page.getByRole("button", { name: "Edit Patties" }).click();
+  await expect(pieces).toHaveValue("4");
+  await form.getByRole("radio", { name: "Pieces" }).click(); // from now on, they are counted
+  await expect(form.getByLabel("Quantity at home")).toHaveValue("1.6 pcs");
+  await weight.fill("100");
+  await expect(size).toHaveValue("400 g");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const [saved] = await (await request.get("/api/fridge/products")).json();
+  expect(saved).toMatchObject({ default_unit: "pcs", quantity: 1.6, package_quantity: 4, pieces_per_package: 4, grams_per_piece: 100 });
+});
+
 test("something new from the shopping list lands in the fridge", async ({ page }) => {
   await page.goto("/#fridge");
   await page.getByLabel("New shopping item").fill("Miso paste");
