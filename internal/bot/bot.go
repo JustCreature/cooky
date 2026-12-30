@@ -61,6 +61,9 @@ What should the app call you? /name Alex
 Something in this app does not work well, or is missing? /feedback the timer is too small. We collect it and plan with it later.`
 )
 
+// answerTime is how long the next message counts as the answer to a question of ours.
+const answerTime = 30 * time.Minute
+
 // Bot answers the people on the allowlist and ignores everyone else.
 type Bot struct {
 	telegram  *telegram.Client
@@ -258,6 +261,9 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if len(open) == 0 && b.hasAsked(history) { // sorted by its words alone, the answer "1 liter" went to the shopping list
+		return b.ask(ctx, m, text, nil)
+	}
 	intent, err := b.assistant.Understand(ctx, text, history, len(open))
 	if err != nil {
 		return "", err
@@ -283,6 +289,15 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 		}
 	}
 	return b.ask(ctx, m, text, nil)
+}
+
+// hasAsked reports whether the last message was a question of ours, so that the next one is probably the answer.
+func (b *Bot) hasAsked(history []domain.SaidMessage) bool {
+	if len(history) == 0 {
+		return false
+	}
+	last := history[len(history)-1]
+	return last.Role == domain.ChatAssistant && strings.HasSuffix(strings.TrimSpace(last.Text), "?") && b.now().Sub(last.At) < answerTime
 }
 
 // meant returns the open files when a wish for a recipe is about them: "/cook" and "/cook make it vegetarian" are, but a

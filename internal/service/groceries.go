@@ -368,6 +368,9 @@ func (s *Groceries) store(ctx context.Context, g grocery, counted map[int64]floa
 	}
 	if !slices.ContainsFunc(done.Products, func(p domain.Product) bool { return p.ID == product.ID }) {
 		done.Products = append(done.Products, product)
+		if g.packages > 1 && g.loose == "" && product.Quantity == nil {
+			done.Unsized = append(done.Unsized, domain.Packages{Name: product.Name, Count: g.packages})
+		}
 		if g.Counted && g.loose == "" && product.Pieces == nil {
 			done.Uncounted = append(done.Uncounted, product.Name)
 		}

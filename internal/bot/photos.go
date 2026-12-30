@@ -229,6 +229,9 @@ func describeGroceries(done domain.Groceries) string {
 	switch { // one question at a time, and the answer goes to the assistant like any message
 	case len(done.Doubtful) > 0:
 		fmt.Fprintf(&s, "\n\nThe photos seem to show %s as well, but I am not sure, so it is not in the fridge. Did you buy it?", strings.Join(done.Doubtful, ", "))
+	case len(done.Unsized) > 0: // with the number, because nothing else remembers it
+		p := done.Unsized[0]
+		fmt.Fprintf(&s, "\n\nYou bought %g packages of %s. How much is in one?", p.Count, p.Name)
 	case len(done.Uncounted) > 0:
 		fmt.Fprintf(&s, "\n\nHow many pieces are in a package of %s?", strings.Join(done.Uncounted, ", and of "))
 	}
