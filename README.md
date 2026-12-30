@@ -142,6 +142,7 @@ only a tap on the lock opens it again. When you cook a locked recipe in another 
 **A dish in the diary** unfolds with a tap and shows what was in it. Tap a part to correct it: only for you, because you left the sauce, or for the whole
 dish, because it was never in there. The second one is right for both of you and puts the food back into the fridge. *Portion* changes how much of the dish
 you had, and *Open recipe* goes to its recipe, which none of this changes. The assistant and the bot do the same: "I did not eat the sauce", "there were only 400 g of chicken in it".
+"At least 80 kcal, 3 of 5 ingredients unknown" means that the app does not know what a piece weighs, or the product. Tap the ingredient and enter its grams, or enter the weight of a piece in the fridge: the dish of today follows.
 
 ## Fiber
 
@@ -184,6 +185,8 @@ A product can also have a quantity, in grams, millilitres or pieces. Enter it in
   a package the product becomes *Low*, at zero *Out*. Abandoned dishes take nothing.
 - **Eating** something from the fridge takes it out when you log it in the diary, on the screen or with "I ate 100 g of the cheese". Remove the
   entry or change its portion, and the difference goes back. A döner from outside and a part of a cooked dish take nothing.
+- **A recipe that you log without cooking it in the app** takes its ingredients out once for both of you. Remove the last entry, and they are back. For three days, leftovers of a dish that you
+  did cook count as a part of that dish and take nothing.
 - **Buying** adds what the shopping list or your message says ("2 l"), otherwise one package. The size of a package comes from the
   barcode, from the photo, or from you. When it is not known, the quantity becomes unknown instead of wrong.
 - **Planning** a recipe puts only what is missing on the list: with 100 g at home, a recipe for 250 g asks for 150 g.
