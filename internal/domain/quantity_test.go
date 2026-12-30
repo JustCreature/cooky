@@ -34,6 +34,10 @@ func TestAmounts(t *testing.T) {
 		{eggs, "10 шт.", "10"},
 		{milk, "2 l", "2000"},
 		{milk, "33cl", "330"},
+		{flour, "2 x 500 g", "1000"},
+		{flour, "1.000 g", "1000"}, // as Germans write a thousand
+		{flour, "1.000 kg", "1000"},
+		{milk, "0.750 l", "750"},
 		{milk, "2", "-"},
 		{milk, "2 pcs", "-"},
 		{milk, "2 packages", "-"},
@@ -90,6 +94,39 @@ func TestStockAndQuantityAgree(t *testing.T) {
 		c.change(&c.before)
 		if got := c.before.Level(); got != c.want {
 			t.Errorf("%s = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestReadingWhatAPackageSays(t *testing.T) {
+	show := func(v *float64) string {
+		if v == nil {
+			return "?"
+		}
+		return fmt.Sprint(*v)
+	}
+	for _, c := range []struct{ unit, text, want string }{
+		{"g", "400 g", "400 g, ? pcs of ?"},
+		{"g", "4 pcs, 400 g", "400 g, 4 pcs of 100"},
+		{"g", "320 g (8 x 40 g)", "320 g, 8 pcs of 40"},
+		{"g", "8 x 40 g", "320 g, 8 pcs of 40"},
+		{"g", "6 Stück à 50 g", "300 g, 6 pcs of 50"},
+		{"g", "Nettofüllmenge: 1.000 g ℮, Abtropfgewicht: 600 g", "1000 g, ? pcs of ?"},
+		{"g", "1 l", "1000 ml, ? pcs of ?"},
+		{"ml", "6 x 1,5 l", "9000 ml, 6 pcs of 1500"},
+		{"ml", "1 ml", "? ml, ? pcs of ?"}, // impossible
+		{"g", "4 Stück", "? g, 4 pcs of ?"},
+		{"g", "", "? g, ? pcs of ?"},
+		{"g", "3,5 % Fett", "? g, ? pcs of ?"},
+		{"pcs", "10 Stück", "10 pcs, 10 pcs of 60"},
+		{"pcs", "10 Stück, 530 g", "10 pcs, 10 pcs of 53"},
+		{"pcs", "530 g", "530 g, ? pcs of ?"},
+		{"pcs", "", "? pcs, ? pcs of 60"},
+	} {
+		d := domain.ProductDraft{DefaultUnit: c.unit, GramsPerPiece: new(60.0)} // a guess
+		d.ReadPackage(c.text)
+		if got := fmt.Sprintf("%s %s, %s pcs of %s", show(d.Package), d.DefaultUnit, show(d.Pieces), show(d.GramsPerPiece)); got != c.want {
+			t.Errorf("%q (%s) = %s, want %s", c.text, c.unit, got, c.want)
 		}
 	}
 }

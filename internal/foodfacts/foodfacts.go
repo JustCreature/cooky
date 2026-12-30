@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -22,7 +23,10 @@ const (
 	domainName = "openfoodfacts.org" // pictures are on "images." or "static."
 	maxBytes   = 5 << 20
 	// Without "quantity", the answer has no product_quantity either.
-	fields = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,quantity,product_quantity,product_quantity_unit"
+	fields = "product_name,product_name_de,brands,categories_tags,nutriments,image_front_url,quantity,product_quantity,product_quantity_unit,serving_size"
+
+	// A quantity without a unit is in g or ml when it is between these. "6" can be six bottles, and "1.5" kilograms.
+	leastBare, mostBare = 20, 5000
 )
 
 // Client looks up products.
@@ -37,8 +41,10 @@ type product struct {
 	Brands     string   `json:"brands"`
 	Categories []string `json:"categories_tags"`
 	Image      string   `json:"image_front_url"`
-	Quantity   any      `json:"product_quantity"` // a number, or a text with one
+	Printed    string   `json:"quantity"`         // as volunteers have typed it, such as "320 g (8 x 40 g)" or "750"
+	Quantity   any      `json:"product_quantity"` // a number, or a text with one, and often missing
 	Unit       string   `json:"product_quantity_unit"`
+	Serving    string   `json:"serving_size"`
 	Nutriments struct {
 		Kcal    *float64 `json:"energy-kcal_100g"`
 		KJ      *float64 `json:"energy-kj_100g"`
@@ -94,13 +100,10 @@ func (p product) draft() domain.ProductDraft {
 	if brand = strings.TrimSpace(brand); brand != "" && d.Name != "" && !strings.Contains(strings.ToLower(d.Name), strings.ToLower(brand)) {
 		d.Name += " (" + brand + ")"
 	}
-	if p.Unit == "ml" || p.Unit == "l" || p.Unit == "cl" {
+	if p.Unit == "ml" || p.Unit == "l" || p.Unit == "cl" || p.Unit == "" && slices.Contains(p.Categories, "en:beverages") {
 		d.DefaultUnit = "ml"
 	}
-	// What the entry says without a unit is in g or ml.
-	if amount, ok := d.Amount(strings.TrimSpace(fmt.Sprint(p.Quantity, " ", cmp.Or(p.Unit, d.DefaultUnit)))); ok && amount > 0 {
-		d.Package = &amount
-	}
+	p.measure(&d)
 	switch {
 	case p.Nutriments.Kcal != nil:
 		d.Kcal = *p.Nutriments.Kcal
@@ -108,6 +111,28 @@ func (p product) draft() domain.ProductDraft {
 		d.Kcal = *p.Nutriments.KJ / 4.184
 	}
 	return d
+}
+
+// measure reads how much a package holds. What volunteers have typed also says how many pieces there are.
+func (p product) measure(d *domain.ProductDraft) {
+	d.ReadPackage(p.Printed)
+	if d.Package == nil && d.Pieces == nil {
+		// What the entry says without a unit is in g or ml.
+		if amount, ok := d.Amount(strings.TrimSpace(fmt.Sprint(p.Quantity, " ", cmp.Or(p.Unit, d.DefaultUnit)))); ok && amount >= domain.LeastPackage {
+			d.Package = &amount
+		} else if amount, unit, ok := domain.ParseAmount(p.Printed); ok && unit == "" && amount >= leastBare && amount <= mostBare {
+			d.Package = &amount
+		}
+	}
+	// A serving is often a piece, but just as often 100 g, so it counts only when it says that itself: "1 Stück (40 g)".
+	one := domain.ProductDraft{DefaultUnit: "g"}
+	if one.ReadPackage(p.Serving); d.GramsPerPiece == nil && one.Pieces != nil && one.GramsPerPiece != nil {
+		d.GramsPerPiece = one.GramsPerPiece
+		d.SettlePackage(nil)
+		if d.Pieces != nil && math.Abs(*d.Pieces-math.Round(*d.Pieces)) > 0.1 { // half a piece in a package: one of the numbers is wrong
+			d.Pieces, d.GramsPerPiece = nil, nil
+		}
+	}
 }
 
 // category maps their thousands of categories to ours. The first match wins.
