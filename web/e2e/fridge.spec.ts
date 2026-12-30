@@ -176,18 +176,18 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   const form = page.getByRole("dialog");
   await expect(form.getByLabel("Product name")).toHaveValue("Miso paste");
   await expect(form.getByLabel("Barcode", { exact: true })).toHaveValue("4012345678901");
-  await expect(form.getByText("Open Food Facts · 95% sure")).toBeVisible();
+  await expect(form.getByText("Open Food Facts · 85% sure")).toBeVisible();
   await form.getByRole("button", { name: "Save product" }).click();
   const miso = page.getByRole("group", { name: "Miso paste" });
   await expect(miso).toContainText("198 kcal");
-  await expect(miso).toContainText("Open Food Facts · 95% sure");
+  await expect(miso).toContainText("Open Food Facts · 85% sure");
 
   // The source belongs to the numbers: another name keeps it, other numbers are the person's own.
   await page.getByRole("button", { name: "Edit Miso paste" }).click();
   await form.getByLabel("Kcal").fill("200");
   await expect(form.getByText("Typed in · 100% sure")).toBeVisible();
   await form.getByLabel("Kcal").fill("198,0"); // the same number
-  await expect(form.getByText("Open Food Facts · 95% sure")).toBeVisible();
+  await expect(form.getByText("Open Food Facts · 85% sure")).toBeVisible();
   await form.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: "Add product" }).click();
@@ -201,6 +201,25 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByRole("group", { name: "Lemon" })).toContainText("29 kcal");
   await expect(page.getByRole("group", { name: "Lemon" })).toContainText("Estimated by Gemini · 80% sure");
+});
+
+test("asks how many pieces are in a scanned package", async ({ page }) => {
+  // What the server says about buns when the package shows only the weight.
+  const draft = { name: "Burger Buns", category: "bakery", stock_status: "have", default_unit: "g", kcal_100g: 280, protein_100g: 9, fat_100g: 5, carbs_100g: 48 };
+  await page.route("**/api/fridge/scan", (route) =>
+    route.fulfill({ json: { draft: { ...draft, quantity: 300, package_quantity: 300 }, source: "label", confidence: 95, ask_pieces: true } }),
+  );
+  await page.goto("/#fridge");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Scan product" }).click();
+  await (await chooser).setFiles("e2e/barcode.png");
+  const form = page.getByRole("dialog");
+  await expect(form.getByText("How many are in it?")).toBeVisible();
+  await form.getByLabel("Pieces in a package").fill("6");
+  await expect(form.getByText("How many are in it?")).toBeHidden();
+  await expect(form.getByLabel("Grams per piece")).toHaveValue("50");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("group", { name: "Burger Buns" })).toContainText("300 g · 6 pcs");
 });
 
 test("keeps the next shopping item that somebody types while the last one is being saved", async ({ page }) => {

@@ -186,7 +186,13 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
         </View>
       </View>
       <View style={styles.row}>
-        <NumberField label="Pieces in a package" placeholder="?" value={pack.pieces} onChange={typePack("pieces")} />
+        <NumberField
+          label="Pieces in a package"
+          placeholder="?"
+          missing={start.ask_pieces ? "How many are in it?" : undefined}
+          value={pack.pieces}
+          onChange={typePack("pieces")}
+        />
         <NumberField label={draft.default_unit === "ml" ? "Millilitres per piece" : "Grams per piece"} placeholder="?" value={pack.weight} onChange={typePack("weight")} />
       </View>
       <View style={styles.identity}>

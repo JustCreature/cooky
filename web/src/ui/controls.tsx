@@ -66,14 +66,18 @@ interface NumberFieldProps {
   value: string;
   /** What an empty field means. */
   placeholder?: string;
+  /** Somebody should fill it in, for this reason. */
+  missing?: string;
   onChange: (value: string) => void;
 }
 
-export function NumberField({ label, value, placeholder = "0", onChange }: NumberFieldProps) {
+export function NumberField({ label, value, placeholder = "0", missing, onChange }: NumberFieldProps) {
+  const marked = missing !== undefined && value.trim() === "";
   return (
     <View style={styles.number}>
       <Text style={styles.numberLabel}>{label}</Text>
-      <Field aria-label={label} placeholder={placeholder} inputMode="decimal" value={value} onChangeText={onChange} />
+      <Field aria-label={label} placeholder={placeholder} inputMode="decimal" value={value} onChangeText={onChange} style={marked && styles.missing} />
+      {marked && <Text style={styles.why}>{missing}</Text>}
     </View>
   );
 }
@@ -85,6 +89,8 @@ export function Note({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   number: { flex: 1, minWidth: 90, gap: 4 },
   numberLabel: { color: color.muted, fontSize: 14 },
+  missing: { borderColor: color.accent },
+  why: { color: color.accent, fontSize: 14 },
   card: {
     padding: 16,
     gap: 8,
