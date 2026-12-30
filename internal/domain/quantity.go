@@ -13,7 +13,13 @@ const MaxAmount = 100_000
 // lowShare is the part of a package that is left when a product runs low.
 const lowShare = 0.25
 
-var amountPattern = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)\s*(\p{L}*)\.?$`)
+var (
+	amountPattern = regexp.MustCompile(`^` + printedAmount + `\.?$`)
+	thousands     = regexp.MustCompile(`^[1-9]\d{0,2}[.,]\d{3}$`)
+)
+
+// printedAmount is an amount such as "400 g", "8 x 40 g" or "8 Stück à 40 g", in lower case.
+const printedAmount = `(?:(\d+)\s*(?:stück|stk\.?|pcs|pieces)?\s*(?:[x×*]|à|je)\s*)?(\d+(?:[.,]\d+)?)\s*(\p{L}*)`
 
 // unitNames maps what people and labels write to our units, and how many of them one is.
 var unitNames = map[string]struct {
@@ -30,18 +36,31 @@ var unitNames = map[string]struct {
 	"": {"", 1},
 }
 
-// ParseAmount reads an amount such as "200 g", "1,5 l" or "2 pcs". The unit is empty for a number alone.
+// ParseAmount reads an amount such as "200 g", "1,5 l", "2 pcs" or "2 x 500 g". The unit is empty for a number alone.
 func ParseAmount(text string) (amount float64, unit string, ok bool) {
 	parts := amountPattern.FindStringSubmatch(strings.ToLower(strings.TrimSpace(text)))
 	if parts == nil {
 		return 0, "", false
 	}
-	known, ok := unitNames[parts[2]]
-	amount, err := strconv.ParseFloat(strings.Replace(parts[1], ",", ".", 1), 64)
-	if !ok || err != nil {
-		return 0, "", false
+	times, amount, unit, ok := readAmount(parts)
+	return max(times, 1) * amount, unit, ok
+}
+
+// readAmount reads what printedAmount has found. Times is 0 when there is no "8 x".
+func readAmount(parts []string) (times, amount float64, unit string, ok bool) {
+	known, ok := unitNames[parts[3]]
+	digits := parts[2]
+	if known.factor == 1 && known.unit != "" && thousands.MatchString(digits) { // "1.000 g" are a thousand, but "1.000 kg" is one
+		digits = strings.NewReplacer(".", "", ",", "").Replace(digits)
 	}
-	return amount * known.factor, known.unit, true
+	amount, err := strconv.ParseFloat(strings.Replace(digits, ",", ".", 1), 64)
+	if !ok || err != nil {
+		return 0, 0, "", false
+	}
+	if parts[1] != "" {
+		times, err = strconv.ParseFloat(parts[1], 64)
+	}
+	return times, amount * known.factor, known.unit, err == nil
 }
 
 // FormatAmount is the opposite, for people: 1500 g are "1.5 kg".
@@ -124,6 +143,21 @@ func (d *ProductDraft) Bought(amount *float64) {
 		sum += *d.Quantity
 	}
 	d.Measure(sum)
+}
+
+// Left is how much there is, as far as somebody knows.
+func (d ProductDraft) Left() float64 {
+	if d.Quantity == nil {
+		return 0
+	}
+	return *d.Quantity
+}
+
+// Forget takes back what was counted before somebody knew better.
+func (d *ProductDraft) Forget(counted float64) {
+	if d.Quantity != nil && counted > 0 {
+		d.Quantity = new(max(0, *d.Quantity-counted))
+	}
 }
 
 // Use takes away what went into a dish or was eaten, and returns how many grams of that were there. Without a quantity there

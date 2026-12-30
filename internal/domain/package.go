@@ -1,6 +1,10 @@
 package domain
 
-import "math"
+import (
+	"math"
+	"regexp"
+	"strings"
+)
 
 const (
 	inPieces   = "pcs"
@@ -9,7 +13,83 @@ const (
 	sameSize   = 0.01 // sizes that differ less than this part are the same, because of rounding
 	aboutSame  = 0.35 // when only a guess of what a piece weighs compares them
 	leastPiece = 0.1  // grams
+
+	// LeastPackage is how many g or ml a package holds at least. Less is a mistake, such as "1 l" that became 1 ml.
+	LeastPackage = 2
 )
+
+var printedAmounts = regexp.MustCompile(printedAmount)
+
+// ReadPackage understands what is printed on a package about how much it holds, such as "400 g", "8 x 40 g", "1 l" or "4 pcs, 400 g". Whoever has read it
+// says in DefaultUnit whether people count this food, and in GramsPerPiece what one typically weighs, which is only good enough when nothing better is known.
+func (d *ProductDraft) ReadPackage(text string) {
+	var size, pieces, weight *float64
+	measured := "g"
+	for _, parts := range printedAmounts.FindAllStringSubmatch(strings.ToLower(text), -1) {
+		times, amount, unit, ok := readAmount(parts)
+		switch {
+		case !ok || amount <= 0:
+		case unit == inPieces && pieces == nil:
+			pieces = new(max(times, 1) * amount)
+		case unit != "g" && unit != "ml":
+		case times > 0 && weight == nil:
+			measured, weight = unit, &amount
+			if pieces == nil {
+				pieces = &times
+			}
+		case times == 0 && size == nil:
+			measured, size = unit, &amount
+		}
+	}
+	if size == nil && pieces != nil && weight != nil {
+		size = new(*pieces * *weight)
+	}
+	if size != nil && (*size < LeastPackage || *size > MaxAmount) {
+		size, weight = nil, nil
+	}
+	counted := d.DefaultUnit == inPieces
+	switch {
+	case size == nil && pieces == nil:
+		if !counted {
+			d.GramsPerPiece = nil
+		}
+		return
+	case size == nil && counted:
+		d.Package = pieces
+	case counted && pieces != nil:
+		d.Package, d.GramsPerPiece = pieces, quotient(*size, *pieces)
+	default: // without the number of pieces, nobody can count them
+		d.Package, d.Pieces, d.GramsPerPiece = size, pieces, weight
+		if size != nil {
+			d.DefaultUnit = measured
+		}
+	}
+	d.SettlePackage(nil)
+}
+
+// ChangeUnit counts a product in another unit. Without the weight of a piece, only g and ml can take each other's place, and it returns false.
+func (d *ProductDraft) ChangeUnit(unit string) bool {
+	if (unit == inPieces) != (d.DefaultUnit == inPieces) && d.GramsPerPiece == nil {
+		return false
+	}
+	changed := *d
+	changed.DefaultUnit = unit
+	for _, amount := range []**float64{&changed.Quantity, &changed.Package} {
+		if *amount != nil {
+			grams, _ := d.Grams(**amount, d.DefaultUnit)
+			converted, _ := changed.InUnit(grams, "g")
+			*amount = &converted
+		}
+	}
+	changed.SettlePackage(nil)
+	*d = changed
+	return true
+}
+
+// TinyPackage reports whether a package holds so little that somebody has made a mistake.
+func (d ProductDraft) TinyPackage() bool {
+	return d.Package != nil && d.DefaultUnit != inPieces && *d.Package < LeastPackage
+}
 
 // SettlePackage makes the size of a package, the pieces in it and the weight of one agree: two of them give the third. When all three are there and
 // contradict each other, what is different from before counts, because somebody has just typed it, and otherwise the size and the pieces, which are
