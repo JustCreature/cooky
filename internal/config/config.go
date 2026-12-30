@@ -48,6 +48,9 @@ type Config struct {
 
 	TelegramToken   string
 	TelegramUserIDs []int64 // the only people the bot talks to
+
+	JournalDays    int  // how long the journal is kept. 0 means that there is none
+	JournalPrivate bool // whether it has the words of talk that was not meant for the assistant
 }
 
 // Load reads the environment and falls back to local development defaults.
@@ -63,6 +66,14 @@ func Load() (Config, error) {
 	pause, err := time.ParseDuration(env("NOTE_PAUSE", "4s"))
 	if err != nil {
 		return Config{}, fmt.Errorf("NOTE_PAUSE: %w", err)
+	}
+	days, err := strconv.Atoi(env("JOURNAL_DAYS", "90"))
+	if err != nil || days < 0 {
+		return Config{}, fmt.Errorf("JOURNAL_DAYS must be a number of days, or 0 for no journal, not %q", env("JOURNAL_DAYS", ""))
+	}
+	private, err := strconv.ParseBool(env("JOURNAL_PRIVATE", "true"))
+	if err != nil {
+		return Config{}, fmt.Errorf("JOURNAL_PRIVATE must be true or false, not %q", env("JOURNAL_PRIVATE", ""))
 	}
 	models, err := loadModels()
 	if err != nil {
@@ -93,6 +104,8 @@ func Load() (Config, error) {
 		TelegramURL:        env("TELEGRAM_URL", "https://api.telegram.org"),
 		TelegramToken:      env("TELEGRAM_BOT_TOKEN", ""),
 		TelegramUserIDs:    users,
+		JournalDays:        days,
+		JournalPrivate:     private,
 	}, nil
 }
 
@@ -113,6 +126,9 @@ func (c Config) MediaDir() string { return filepath.Join(c.DataDir, "media") }
 
 // MemoryDir is where people put text files with memories.
 func (c Config) MemoryDir() string { return filepath.Join(c.DataDir, "memories") }
+
+// JournalDir is where the journal is written. It has private things, so it is not part of the backups.
+func (c Config) JournalDir() string { return filepath.Join(c.DataDir, "journal") }
 
 // SpotifyFile holds the Spotify sign-in. It is secret and not part of the backups.
 func (c Config) SpotifyFile() string { return filepath.Join(c.DataDir, "spotify.json") }

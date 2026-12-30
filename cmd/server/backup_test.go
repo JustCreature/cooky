@@ -39,6 +39,7 @@ func TestBackupScript(t *testing.T) {
 	write("tools/sleep", "#!/bin/sh\n", 0o700)
 	write("data/uploads/soup.jpg", "a photo", 0o600)
 	write("data/media/reel.mp4", "a video", 0o600)
+	write("data/journal/2026-12-30.jsonl", "private talk", 0o600)
 	//nolint:gosec // fixed arguments, only the target folder varies
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(root, "bin/cooky"), ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
@@ -101,6 +102,9 @@ func TestBackupScript(t *testing.T) {
 		if !bytes.Equal(uploaded, original) {
 			t.Errorf("%s was not uploaded completely", name)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(drive, "journal")); !os.IsNotExist(err) {
+		t.Errorf("the journal must stay on this computer: %v", err)
 	}
 	// The app that uses the database may be older than the program that makes the backup.
 	for _, path := range []string{live, filepath.Join(drive, "backups", newest)} {

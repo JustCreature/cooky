@@ -98,3 +98,18 @@ func TestTheExampleShowsTheModelsOfBothPlans(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsOfTheJournal(t *testing.T) {
+	for _, c := range []struct {
+		days, private string
+		wantDays      int
+		wantPrivate   bool
+		fails         bool
+	}{{"", "", 90, true, false}, {"0", "false", 0, false, false}, {"a week", "", 0, false, true}, {"-1", "", 0, false, true}, {"", "maybe", 0, false, true}} {
+		t.Setenv("JOURNAL_DAYS", c.days)
+		t.Setenv("JOURNAL_PRIVATE", c.private)
+		if cfg, err := Load(); cfg.JournalDays != c.wantDays || cfg.JournalPrivate != c.wantPrivate || (err != nil) != c.fails {
+			t.Errorf("%q and %q became %d and %v (%v)", c.days, c.private, cfg.JournalDays, cfg.JournalPrivate, err)
+		}
+	}
+}

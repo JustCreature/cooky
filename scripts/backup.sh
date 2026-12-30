@@ -14,6 +14,7 @@ if [ -z "${RCLONE_REMOTE:-}" ]; then
   echo "saved on this computer only; to upload it, set RCLONE_REMOTE in .env, for example gdrive:kitchen-hub"
   exit 0
 fi
+# The journal stays on this computer: it has private talk in it, and photos. So this is a list, and never the whole folder.
 # "copy" never deletes on the remote, so a local mistake cannot wipe the backups.
 upload() {
   for dir in backups uploads media memories; do
