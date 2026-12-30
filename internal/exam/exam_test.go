@@ -187,20 +187,13 @@ func TestAPerfectAssistant(t *testing.T) {
 // What a careless assistant does wrong has to be in the result.
 func TestWhatIsWrong(t *testing.T) {
 	t.Parallel()
-	put := func(product string, change with) string {
-		body := with{"name": product, "category": "pantry", "stock_status": "have", "default_unit": "g", "kcal_100g": 32, "protein_100g": 1.5, "fat_100g": 0.2, "carbs_100g": 5, "quantity": 1000}
-		for key, value := range change {
-			body[key] = value
-		}
-		return fmt.Sprintf("PUT /api/fridge/products/%d %s", id(product), encode(body))
-	}
 	skyrForBoth := []string{logs(alex, breakfast, skyr, 100), logs(kim, breakfast, skyr, 100)}
 	for name, tc := range map[string]struct {
 		cases, said, plan string
 		wrong             []string
 	}{
-		"a forgotten barcode": {
-			"one more package", "passata", plan("Done.", put("Passierte Tomaten", nil)),
+		"another barcode and size": {
+			"one more package", "passata", plan("Done.", fmt.Sprintf(`PATCH /api/fridge/products/%d {"barcode":"4000000099999","package_quantity":400,"quantity":1000}`, id("Passierte Tomaten"))),
 			[]string{"Passierte Tomaten has lost: barcode 4000000000019", "Passierte Tomaten has lost: package of 500"},
 		},
 		"logged twice": {
