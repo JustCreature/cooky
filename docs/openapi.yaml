@@ -595,7 +595,7 @@ components:
             - snack
           type: string
         part:
-          description: The ingredient of this dish that was different, for one of them or for both. Empty when it is about all of it
+          description: "Only when one ingredient of a dish was different, such as the fries: its name. Otherwise an empty text, also when somebody had more or less of the dish"
           maxLength: 120
           type: string
         part_amount:
@@ -605,7 +605,7 @@ components:
           maxLength: 60
           type: string
         person1:
-          description: "What person1 really had of the part, or of all of it without a part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them"
+          description: "What person1 really had of it, or of the part when there is one: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them"
           examples:
             - "0"
           maxLength: 60

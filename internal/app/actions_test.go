@@ -197,6 +197,8 @@ func TestEatingARecipe(t *testing.T) {
 	k.steps(t, []step{
 		{"eat", ate2("egg and chips", "dinner", "50%", "1 portion"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without},
 		{"eat", ate2("Egg and Chips", "dinner", "60%", "40%"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%, and 40% for Kim, 242 kcal, instead of 50%." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "50%", "=", "part", "all of it"), "Changed for dinner: Egg and Chips, 50% for Alex, 302 kcal, instead of 60%." + without}, // that is no ingredient
+		{"correct_meal", ate2("Egg and Chips", "", "60%", "=", "part", ""), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%." + without},
 		{"eat", ate2("Egg and Chips", "dinner", "200 g", ""), "? What part of all of Egg and Chips did Alex have, in percent?"},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "fries", "part_amount", "200 g"), "Changed for dinner: Egg and Chips with 200 g of Pommes frites, 60% for Alex, 276 kcal, and 40% for Kim, 184 kcal." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "0", "", "part", "fries", "part_amount", "150 g"), "422"},                                                                                       // is that all of it, or what somebody had?
@@ -220,11 +222,11 @@ func TestCorrectingTheDiary(t *testing.T) {
 	k := atHome(t)
 	k.log(t, map[string]any{"product_id": k.known(t, "Falafel").ID, "amount": 100, "date": "2026-12-24", "meal": "dinner"})
 	k.steps(t, []step{
-		{"correct_meal", ate2("falafel", "", "50 g", "="), "Changed for dinner yesterday: Falafel, 50 g for Alex, 72 kcal, instead of 100 g."},
+		{"correct_meal", ate2("falafel", "", "50 g", "=", "part", "falafel"), "Changed for dinner yesterday: Falafel, 50 g for Alex, 72 kcal, instead of 100 g."},
 		{"eat", ate2("skyr", "lunch", "", "100 g"), "Logged for lunch: Skyr Natur (Milbona), 100 g for Kim, 144 kcal."},
 		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Changed for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
 		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Already in the diary for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
-		{"correct_meal", ate2("Skyr", "", "50 g", ""), "Changed for lunch: Skyr Natur (Milbona), 50 g for Alex, 72 kcal, instead of 100 g."},
+		{"correct_meal", ate2("Skyr", "", "50 g", "", "part", "Skyr Natur (Milbona)"), "Changed for lunch: Skyr Natur (Milbona), 50 g for Alex, 72 kcal, instead of 100 g."},
 		{"correct_meal", ate2("Skyr", "", "", "", "to_meal", "snack"), "Changed as a snack: Skyr Natur (Milbona), 50 g for Alex, 72 kcal."},
 		{"correct_meal", ate2("Skyr", "", "", "20 g"), "422"}, // Kim had none, so that is new, or about somebody else
 		{"correct_meal", ate2("the pizza", "", "20 g", ""), "404"},
