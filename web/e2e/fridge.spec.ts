@@ -65,8 +65,8 @@ test("knows how much there is, and adds what is bought", async ({ page }) => {
   await expect(flour).toContainText("1.5 kg");
 
   await page.getByRole("button", { name: "Edit Flour" }).click();
-  await expect(home).toHaveValue("1.5 kg");
-  await expect(size).toHaveValue("1 kg");
+  await expect(home).toHaveValue("1500");
+  await expect(size).toHaveValue("1000");
   await home.fill("200");
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(flour).toContainText("200 g");
@@ -102,13 +102,62 @@ test("two numbers about a package give the third", async ({ page, request }) => 
   await page.getByRole("button", { name: "Edit Patties" }).click();
   await expect(pieces).toHaveValue("4");
   await form.getByRole("radio", { name: "Pieces" }).click(); // from now on, they are counted
-  await expect(form.getByLabel("Quantity at home")).toHaveValue("1.6 pcs");
+  await expect(form.getByLabel("Quantity at home")).toHaveValue("1.6");
   await weight.fill("100");
-  await expect(size).toHaveValue("400 g");
+  await expect(size).toHaveValue("400");
   await form.getByRole("button", { name: "Save product" }).click();
   await expect(form).toBeHidden();
   const [saved] = await (await request.get("/api/fridge/products")).json();
   expect(saved).toMatchObject({ default_unit: "pcs", quantity: 1.6, package_quantity: 4, pieces_per_package: 4, grams_per_piece: 100 });
+});
+
+test("what is at home can be packages, and the rest is calculated", async ({ page, request }) => {
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: /product$/ });
+  const [home, size] = [form.getByLabel("Quantity at home"), form.getByLabel("Package size")];
+  const packages = form.getByRole("radio", { name: "Packages" });
+  await form.getByLabel("Product name").fill("Fries");
+  await expect(packages).toBeHidden(); // nobody knows yet what one holds
+  await size.fill("0,75 kg");
+  await home.fill("375");
+  await expect(size).toHaveValue("750"); // after leaving the field
+  await expect(form.getByText("= 0.5 packages")).toBeVisible();
+  await packages.click();
+  await expect(home).toHaveValue("0.5");
+  await home.fill("2");
+  await expect(form.getByText("= 1.5 kg")).toBeVisible();
+  await size.fill("");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("alert")).toHaveText("How much is in one package?");
+  await size.fill("750");
+  await form.getByLabel("Pieces in a package").fill("150");
+  await expect(form.getByText("= 1.5 kg · 300 pcs")).toBeVisible();
+  await form.getByRole("radio", { name: "g", exact: true }).click();
+  await expect(home).toHaveValue("1500");
+  await packages.click();
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const [saved] = await (await request.get("/api/fridge/products")).json();
+  expect(saved).toMatchObject({ default_unit: "g", quantity: 1500, package_quantity: 750, pieces_per_package: 150, grams_per_piece: 5 });
+  await page.getByRole("button", { name: "Edit Fries" }).click();
+  await home.fill("550");
+  await packages.click();
+  await expect(home).toHaveValue("0.73");
+  await expect(form.getByText("= 550 g · 110 pcs")).toBeVisible(); // rounding changes nothing that is there
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(page.getByRole("group", { name: "Fries" })).toContainText("550 g");
+});
+
+test("the form of a product fits on the screen of the iPad", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 690 }); // with the bars of Safari
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: "New product" });
+  await expect(form.getByRole("button", { name: "Save product" })).toBeInViewport({ ratio: 1 });
+  const top = async (name: string) => (await form.getByRole("radio", { name, exact: true }).boundingBox())!.y;
+  expect(await top("Produce")).toBe(await top("Other")); // one line for the types
+  expect(await top("g")).toBe(await top("Pieces"));
 });
 
 test("something new from the shopping list lands in the fridge", async ({ page }) => {
@@ -195,7 +244,7 @@ test("scans a barcode photo and estimates loose food", async ({ page }) => {
   await form.getByRole("button", { name: "Estimate nutrition" }).click();
   await expect(form.getByLabel("Grams per piece")).toHaveValue("85");
   const picture = page.waitForEvent("filechooser");
-  await form.getByRole("button", { name: "Take a picture" }).click();
+  await form.getByRole("button", { name: "Add a picture" }).click();
   await (await picture).setFiles("e2e/barcode.png");
   await expect(form.getByLabel("Product picture")).toBeVisible();
   await form.getByRole("button", { name: "Save product" }).click();

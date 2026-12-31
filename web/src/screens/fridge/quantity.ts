@@ -5,7 +5,7 @@ import type { Draft, Product } from "./products";
 export type Unit = Draft["default_unit"];
 /** What people measure a product in: its unit, and pieces or packages when it is known how much these are. */
 export type Measure = Unit | "pack";
-type Sizes = Pick<Draft, "default_unit" | "grams_per_piece" | "package_quantity">;
+export type Sizes = Pick<Draft, "default_unit" | "grams_per_piece" | "package_quantity">;
 
 const factors: Record<Unit, Record<string, number>> = {
   g: { "": 1, g: 1, kg: 1000 },
@@ -20,8 +20,13 @@ export const exampleOf = (unit: Unit) => `for example ${examples[unit]}`;
 export function formatQuantity(quantity: number, unit: Unit): string {
   const large = unit === "g" ? "kg" : unit === "ml" ? "l" : undefined;
   const [value, name] = large && quantity >= 1000 ? [quantity / 1000, large] : [quantity, unit];
-  return `${Math.round(value * 100) / 100} ${name}`;
+  return `${round(value)} ${name}`;
 }
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+/** The same without the unit, for a field that has it next to it. */
+export const plainQuantity = (quantity: number) => String(round(quantity));
 
 /** Reads what somebody typed, in the unit of the product. An empty field is undefined; nonsense throws a message for showError. */
 export function readQuantity(text: string, unit: Unit, label: string): number | undefined {
@@ -39,9 +44,9 @@ export function changeUnit(text: string, from: Unit, to: Unit, gramsPerPiece?: n
   try {
     const value = readQuantity(text, from, "");
     if (value === undefined) return "";
-    if (from !== "pcs" && to !== "pcs") return formatQuantity(value, to);
+    if (from !== "pcs" && to !== "pcs") return plainQuantity(value);
     if (!gramsPerPiece) return "";
-    return formatQuantity(from === "pcs" ? value * gramsPerPiece : value / gramsPerPiece, to);
+    return plainQuantity(from === "pcs" ? value * gramsPerPiece : value / gramsPerPiece);
   } catch {
     return "";
   }
@@ -80,4 +85,19 @@ export function meaningOf(product: Sizes & Pick<Product, "kcal_100g" | "source">
   const weight = unit === "g" || unit === "ml" ? [] : [formatQuantity(grams, weighedIn(product.default_unit))];
   const energy = product.source === "shopping" ? [] : [`${Math.round((grams * product.kcal_100g) / 100)} kcal`];
   return weight.length + energy.length > 0 ? `= ${[...weight, ...energy].join(", ")}` : undefined;
+}
+
+/** What a quantity, in the unit of the product, is in everything else that is known, such as "= 6 pcs · 1.5 packages". */
+export function equalTo({ default_unit, grams_per_piece, package_quantity }: Sizes, quantity: number, shown: Measure): string | undefined {
+  const counted = default_unit === "pcs";
+  const grams = counted ? grams_per_piece && quantity * grams_per_piece : quantity;
+  const pieces = counted ? quantity : grams_per_piece && quantity / grams_per_piece;
+  const packages = package_quantity && round(quantity / package_quantity);
+  const all: [Measure, string | false | undefined | 0][] = [
+    [weighedIn(default_unit), grams && formatQuantity(grams, weighedIn(default_unit))],
+    ["pcs", pieces && formatQuantity(pieces, "pcs")],
+    ["pack", packages && `${packages} ${packages === 1 ? "package" : "packages"}`],
+  ];
+  const others = all.flatMap(([measure, text]) => (measure !== shown && text ? [text] : []));
+  return others.length > 0 ? `= ${others.join(" · ")}` : undefined;
 }

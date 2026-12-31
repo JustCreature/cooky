@@ -28,12 +28,14 @@ interface ButtonProps {
   disabled?: boolean;
   /** Something is switched on behind it. */
   active?: boolean;
+  /** Lower, for a dialog that has to fit on the screen. */
+  small?: boolean;
   /** Only for a button that opens something below it. */
   expanded?: boolean;
   ref?: Ref<ViewInstance>;
 }
 
-export function Button({ label, onPress, icon, kind = "plain", name, disabled = false, active = false, expanded, ref }: ButtonProps) {
+export function Button({ label, onPress, icon, kind = "plain", name, disabled = false, active = false, small = false, expanded, ref }: ButtonProps) {
   const tint = kind === "primary" ? color.onAccent : kind === "danger" ? color.red : active ? color.accent : color.text;
   return (
     <Pressable
@@ -47,6 +49,7 @@ export function Button({ label, onPress, icon, kind = "plain", name, disabled = 
         styles.button,
         kind === "primary" && styles.primary,
         active && styles.active,
+        small && styles.low,
         (disabled || pressed) && styles.dimmed,
       ]}
     >
@@ -68,15 +71,33 @@ interface NumberFieldProps {
   placeholder?: string;
   /** Somebody should fill it in, for this reason. */
   missing?: string;
+  /** Read by screen readers instead of a short label. */
+  name?: string;
+  /** Stands behind the number. */
+  unit?: string;
+  /** Lower and narrower, so that five of them fit into one line. */
+  small?: boolean;
   onChange: (value: string) => void;
+  onBlur?: () => void;
 }
 
-export function NumberField({ label, value, placeholder = "0", missing, onChange }: NumberFieldProps) {
+export function NumberField({ label, value, placeholder = "0", missing, name = label, unit, small = false, onChange, onBlur }: NumberFieldProps) {
   const marked = missing !== undefined && value.trim() === "";
   return (
-    <View style={styles.number}>
-      <Text style={styles.numberLabel}>{label}</Text>
-      <Field aria-label={label} placeholder={placeholder} inputMode="decimal" value={value} onChangeText={onChange} style={marked && styles.missing} />
+    <View style={[styles.number, small && styles.narrow]}>
+      <Text numberOfLines={small ? 1 : undefined} style={[styles.numberLabel, small && styles.smallLabel]}>{label}</Text>
+      <View>
+        <Field
+          aria-label={name}
+          placeholder={placeholder}
+          inputMode="decimal"
+          value={value}
+          onChangeText={onChange}
+          onBlur={onBlur}
+          style={[small && styles.smallField, unit !== undefined && styles.beforeUnit, marked && styles.missing]}
+        />
+        {unit !== undefined && <Text aria-hidden style={styles.unit}>{unit}</Text>}
+      </View>
       {marked && <Text style={styles.why}>{missing}</Text>}
     </View>
   );
@@ -89,6 +110,11 @@ export function Note({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   number: { flex: 1, minWidth: 90, gap: 4 },
   numberLabel: { color: color.muted, fontSize: 14 },
+  narrow: { minWidth: 0, gap: 3 },
+  smallLabel: { fontSize: 13 },
+  smallField: { minHeight: 40, paddingHorizontal: 9 },
+  beforeUnit: { paddingRight: 30 },
+  unit: { position: "absolute", right: 9, top: 0, bottom: 0, lineHeight: 40, color: color.muted, fontSize: 14, pointerEvents: "none" },
   missing: { borderColor: color.accent },
   why: { color: color.accent, fontSize: 14 },
   card: {
@@ -116,6 +142,7 @@ const styles = StyleSheet.create({
   },
   primary: { backgroundColor: color.accent, borderColor: color.accent },
   active: { backgroundColor: color.accentSoft, borderColor: color.accent },
+  low: { minHeight: 38, paddingHorizontal: 12 },
   dimmed: { opacity: 0.5 },
   buttonText: { fontSize: 15, fontWeight: "600" },
   field: {

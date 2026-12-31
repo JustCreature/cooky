@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { changeUnit, formatQuantity, readQuantity } from "./quantity";
+import { changeUnit, equalTo, formatQuantity, readQuantity } from "./quantity";
 
 test("shows quantities in the unit that people use", () => {
   expect(formatQuantity(1500, "g")).toBe("1.5 kg");
@@ -23,8 +23,21 @@ test("reads what people type", () => {
 });
 
 test("keeps the quantity when the unit changes, if that makes sense", () => {
-  expect(changeUnit("1.5 kg", "g", "ml")).toBe("1.5 l");
+  expect(changeUnit("1.5 kg", "g", "ml")).toBe("1500");
+  expect(changeUnit("4", "pcs", "g", 62.5)).toBe("250");
+  expect(changeUnit("250", "g", "pcs", 62.5)).toBe("4");
   expect(changeUnit("500 g", "g", "pcs")).toBe("");
   expect(changeUnit("nonsense", "g", "ml")).toBe("");
   expect(changeUnit("6", "pcs", "pcs")).toBe("6");
+});
+
+test("says what an amount is in everything else that is known", () => {
+  const buns = { default_unit: "g", package_quantity: 250, grams_per_piece: 62.5 } as const;
+  expect(equalTo(buns, 375, "g")).toBe("= 6 pcs · 1.5 packages");
+  expect(equalTo(buns, 250, "pack")).toBe("= 250 g · 4 pcs");
+  expect(equalTo({ default_unit: "pcs", package_quantity: 10, grams_per_piece: 60 }, 10, "pcs")).toBe("= 600 g · 1 package");
+  expect(equalTo({ default_unit: "pcs", package_quantity: 10 }, 20, "pack")).toBe("= 20 pcs"); // nobody knows what one weighs
+  expect(equalTo({ default_unit: "ml", package_quantity: 1000 }, 1500, "ml")).toBe("= 1.5 packages");
+  expect(equalTo({ default_unit: "g" }, 500, "g")).toBeUndefined();
+  expect(equalTo(buns, 0, "g")).toBeUndefined();
 });
