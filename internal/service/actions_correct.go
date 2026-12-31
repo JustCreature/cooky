@@ -36,6 +36,16 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	}
 	b := &bite{Actions: s, k: k, all: all, day: day}
 	in.ToPerson = cmp.Or(in.ToPerson, b.swapped(entries))
+	if part, known := k.partOf(entries[0], in.Part); known && len(all) > 0 && in.PartAmount != "" {
+		if had, ok := domain.ParseHad(in.PartAmount); ok { // "Alex left the fries": some models also say how much there was, which is right already
+			if grams, question := k.grams(k.draft(part), had.Amount, cmp.Or(had.Unit, "g")); question == nil && same(grams, part.InDish) {
+				in.PartAmount = ""
+			}
+		}
+	}
+	if in.Part != "" {
+		in.ToPerson = ""
+	}
 	switch {
 	case in.Part != "" && in.PartAmount != "": // for everybody who ate of it
 	case in.ToPerson != "":
@@ -304,12 +314,20 @@ func (b *bite) part(ctx context.Context, entries []domain.MacroEntry, in domain.
 				return *question, nil
 			}
 		}
+		if own, _ := b.k.partOf(e, in.Part); same(own.Grams, grams) { // the usual portion
+			continue
+		}
 		b.but = b.k.with(part.Name, grams)
 		var receipt domain.Receipt
 		if receipt, err = b.Macros.Correct(ctx, e.ID, domain.EntryChange{Parts: []domain.PartChange{{ID: part.ID, Grams: grams}}}); err != nil {
 			break
 		}
 		b.note(told{lineChanged, receipt.Entries[0], ""}, receipt)
+	}
+	if err == nil && len(b.told) == 0 {
+		for _, e := range entries {
+			b.told = append(b.told, told{lineKnown, e.Line(), ""})
+		}
 	}
 	return b.outcome(err)
 }

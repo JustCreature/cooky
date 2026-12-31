@@ -204,6 +204,7 @@ func TestEatingARecipe(t *testing.T) {
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips with 100 g of Zitronenkuchen, 60% for Alex, 190 kcal, and 40% for Kim, 242 kcal." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "cheddar", "part_amount", "0"), "There is no cheddar in Egg and Chips."},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "Eier", "part_amount", "0 g"), "Changed for dinner: Egg and Chips without Eier Größe M, 60% for Alex, 86 kcal, and 40% for Kim, 173 kcal." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "0", "40 g", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips without Zitronenkuchen, 60% for Alex, 0 kcal." + without}, // 40 g is a normal portion for Kim
 		{"eat", ate2("Egg and Chips", "dinner", "0", "0"), "Removed from dinner: Egg and Chips, 60% for Alex, and 40% for Kim."},
 		{"eat", ate2("Egg and Chips", "dinner", "50%", "50%"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without}, // as the recipe says
 	})
