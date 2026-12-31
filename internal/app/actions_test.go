@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -464,4 +466,53 @@ func TestWhatWasDoneIsSaidInTheLanguageOfTheKitchen(t *testing.T) {
 	k.speak(t, "it")
 	k.remote.gemini.when("Translate what a kitchen app says into Italian", `{"text":"Segnato: skyr."}`)
 	k.asks(t, [3]string{"100 g of skyr", does(t, "", "", `eat {"food":"skyr","meal":"breakfast","person1":"100 g"}`), "Segnato: skyr."})
+}
+
+func TestTheSameMessageTwiceAtOnceIsDoneOnce(t *testing.T) {
+	k := atHome(t)
+	k.hears("Another 100 g of skyr for Alex", "app", "", 0, 0)
+	k.operate(does(t, "", "", `eat {"food":"skyr","meal":"lunch","person1":"100 g","again":true}`), does(t, "", "", `eat {"food":"skyr","meal":"lunch","person1":"100 g","again":true}`))
+	k.remote.gemini.gate, k.remote.gemini.gated = make(chan struct{}), operatorQuestion
+	open := sync.OnceFunc(func() { close(k.remote.gemini.gate) })
+	defer open()
+	replies := make(chan string, 2)
+	for range 2 {
+		go func() { replies <- k.say(t, "Another 100 g of skyr for Alex") }()
+	}
+	eventually(t, "both sentences", func() bool {
+		return strings.Count(k.everything(), "They said: Another") == 2 && k.remote.gemini.waiting.Load() > 0
+	})
+	time.Sleep(50 * time.Millisecond)
+	open()
+	for range 2 {
+		if got := <-replies; got != "Logged for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal." {
+			t.Errorf("reply = %q", got)
+		}
+	}
+	if got := k.diary(t); got != "person1 lunch Skyr Natur (Milbona) 100 g 144" {
+		t.Errorf("diary = %s", got)
+	}
+}
+
+// The model that sorts the sentences knows nothing about the talk before, and once said that it had noted a weight, which nobody had.
+func TestTheNextSentenceBelongsToTheMealBefore(t *testing.T) {
+	k := atHome(t)
+	k.hears("Alex had two falafel for lunch", "app", "", 0, 0)
+	k.remote.gemini.when("They said: One weighs", `{"heard":"One weighs 20 grams","kind":"answer","text":"Thanks, I have noted that."}`)
+	k.hears("And we had no fries with it", "shopping", "", 0, 0)
+	k.remote.gemini.when("They said: How long do eggs", `{"heard":"How long do eggs take","kind":"answer","text":"Six minutes."}`)
+	k.operate(does(t, "", "", `eat {"food":"falafel","meal":"lunch","person1":"2 pcs"}`), does(t, "", "", `eat {"food":"falafel","meal":"lunch","person1":"2 pcs","piece":"20 g"}`), does(t, "They are not in the diary.", ""))
+	for _, turn := range [][2]string{
+		{"Alex had two falafel for lunch", "How many grams does one piece of Falafel weigh?"},
+		{"One weighs 20 grams", "Logged for lunch: Falafel, 2 pcs (40 g) for Alex, 58 kcal."},
+		{"And we had no fries with it", "They are not in the diary."},
+	} {
+		if got := k.say(t, turn[0]); got != turn[1] {
+			t.Errorf("%q = %q, want %q", turn[0], got, turn[1])
+		}
+	}
+	k.clock.Advance(4 * time.Minute)
+	if got := k.say(t, "How long do eggs take"); got != "Six minutes." {
+		t.Errorf("a question later = %q", got)
+	}
 }
