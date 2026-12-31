@@ -86,7 +86,7 @@ func (k kitchen) ingredient(was domain.Ingredient, said domain.RecipeItem) (doma
 			question, _ := k.which(names)
 			return i, &question, nil
 		}
-		i.Name, i.Unit, i.StoreCategory = capital(strings.TrimSpace(said.Name)), "g", cmp.Or(said.Category, "other")
+		i.Name, i.Unit, i.StoreCategory = spelled(said.Name, product), "g", cmp.Or(said.Category, "other")
 		if product != nil {
 			i.StoreCategory = cmp.Or(said.Category, product.Category)
 			if product.DefaultUnit == "pcs" {
