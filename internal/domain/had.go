@@ -56,7 +56,8 @@ var (
 	portionWords    = regexp.MustCompile(`^(portion|serving|порци)`)
 	vessels         = regexp.MustCompile(`^(glass|cup|mug|bowl|plate|spoon|handful|scoop|bottle|can$|cans$|glas|gläs|tasse|becher|schüssel|schale|teller|löffel|handvoll|flasche|dose|стакан|чаш|кружк|тарел|миск|лож|горст|бутыл|банк)`)
 
-	vague = regexp.MustCompile(`^(bit|little|few|couple|lot|bisschen|wenig|paar|menge|немного|чуть|пар)`)
+	several = regexp.MustCompile(`\d.*(?:[,;+&]|\p{L})\s+\d+(?:[.,]\d+)?\s*\p{L}`) // "2 buns, 120 g of falafel"
+	vague   = regexp.MustCompile(`^(bit|little|few|couple|lot|bisschen|wenig|paar|menge|немного|чуть|пар)`)
 
 	// The words of a number at the beginning.
 	numberWords = map[string]float64{
@@ -83,6 +84,9 @@ func ParseHad(text string) (Had, bool) {
 	text = strings.Trim(strings.ToLower(strings.TrimSpace(text)), ".!~ ")
 	if percent, ok := parts[text]; ok {
 		return Had{Percent: percent}, true
+	}
+	if several.MatchString(text) {
+		return Had{}, false
 	}
 	text = digits(text)
 	if found := percentPattern.FindStringSubmatch(text); found != nil {

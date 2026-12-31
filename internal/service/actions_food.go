@@ -42,6 +42,11 @@ func (s *Actions) Eat(ctx context.Context, in domain.Eat) (domain.Outcome, error
 		return k.not("That day has not come yet, so nothing is in the diary.")
 	}
 	all, unsaid := readEaters(in.Person1, in.Person2)
+	for _, said := range []string{in.Person1, in.Person2} { // a list of ingredients, for example of the recipe that they have just talked about
+		if _, ok := domain.ParseHad(said); !ok && len(strings.Fields(said)) > 3 {
+			return domain.Outcome{}, fmt.Errorf("%w: %q is not one amount. Each food is an eat of its own, and what goes into a recipe is for change_recipe", domain.ErrInvalid, said)
+		}
+	}
 	if len(all)+len(unsaid) == 0 {
 		return k.not("Who has eaten it, and how much?")
 	}
