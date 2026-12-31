@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { emptyKitchen } from "./kitchen";
 
@@ -240,4 +240,86 @@ test("keeps the next shopping item that somebody types while the last one is bei
   await field.press("Enter");
   await expect(page.getByRole("checkbox", { name: "Eggs" })).toBeVisible();
   await expect(field).toHaveValue("");
+});
+
+/** A picture that looks like no other one. */
+const drawing = (page: Page, seed: number) =>
+  page.evaluate((seed) => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [1200, 900];
+    const pen = canvas.getContext("2d")!;
+    for (let i = 0; i < 48; i++) {
+      pen.fillStyle = `hsl(${seed * 90}, 60%, ${(((i + 1) * (seed + 3) * 37) % 90) + 5}%)`;
+      pen.fillRect((i % 8) * 150, Math.floor(i / 8) * 150, 150, 150);
+    }
+    return canvas.toDataURL("image/jpeg").split(",")[1] ?? "";
+  }, seed);
+
+test("looks at all photos of a product, and chooses the main one", async ({ page, request }) => {
+  const created = await request.post("/api/fridge/products", {
+    data: { name: "Crackers", category: "bakery", stock_status: "have", default_unit: "g", kcal_100g: 450, protein_100g: 7, fat_100g: 18, carbs_100g: 64 },
+  });
+  const { id } = (await created.json()) as { id: number };
+  await page.route("**/api/fridge/products", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const answer = await route.fetch();
+    const products = (await answer.json()) as object[];
+    await route.fulfill({ json: products.map((product) => ({ ...product, additional_info: "Kekse" })) }); // written by Gemini, and nothing for the form
+  });
+  await page.goto("/#fridge");
+  for (const seed of [1, 2, 3]) {
+    const photo = await drawing(page, seed);
+    expect((await request.post(`/api/fridge/products/${id}/photos`, { data: { photo } })).status()).toBe(201);
+  }
+  const open = page.getByRole("button", { name: "Photos of Crackers" });
+  const picture = open.locator("img");
+  await expect(open).toBeVisible();
+  const before = await picture.getAttribute("src");
+
+  await open.click();
+  const viewer = page.getByRole("dialog", { name: "Photos of Crackers" });
+  await expect(viewer.getByRole("status")).toHaveText("1 of 3");
+  await expect(viewer.getByText("★ Main picture")).toBeVisible();
+  await expect(viewer.locator("img[src*=large]")).toHaveCount(1); // the others would need too much memory
+  await expect(viewer.getByRole("button", { name: "Previous photo" })).toBeHidden();
+  await viewer.getByRole("button", { name: "Next photo" }).click();
+  await expect(viewer.getByRole("status")).toHaveText("2 of 3");
+
+  const photo = viewer.getByAltText("Photo", { exact: true });
+  await photo.click({ position: { x: 700, y: 100 } });
+  const larger = viewer.getByAltText("Photo, larger");
+  await expect(larger).toBeVisible();
+  expect(await larger.evaluate((img) => img.parentElement!.scrollLeft)).toBeGreaterThan(300); // where the tap was
+  await larger.click();
+  await expect(photo).toBeVisible();
+
+  await viewer.getByRole("button", { name: "Use as main picture" }).click();
+  await expect(viewer.getByText("★ Main picture")).toBeVisible();
+  await expect(viewer.getByRole("status")).toHaveText("2 of 3");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await viewer.getByRole("button", { name: "Photo 1" }).click();
+  await viewer.getByRole("button", { name: "Delete photo" }).click();
+  await expect(viewer.getByRole("status")).toHaveText("1 of 2");
+  const chooser = page.waitForEvent("filechooser");
+  await viewer.getByRole("button", { name: "Add a photo" }).click();
+  await (await chooser).setFiles("e2e/barcode.png");
+  await expect(viewer.getByRole("status")).toHaveText("3 of 3");
+  await viewer.getByRole("button", { name: "Close photos" }).click();
+  await expect(viewer).toBeHidden();
+  expect(await picture.getAttribute("src")).not.toBe(before);
+
+  // From the form as well, which keeps what somebody has typed, and does not bring the old picture back.
+  await page.getByRole("button", { name: "Edit Crackers" }).click();
+  const form = page.getByRole("dialog", { name: "Edit product" });
+  await form.getByLabel("Product name").fill("Salty crackers");
+  await form.getByRole("button", { name: "All photos" }).click();
+  await viewer.getByRole("button", { name: "Next photo" }).click();
+  await viewer.getByRole("button", { name: "Use as main picture" }).click();
+  await expect(viewer.getByText("★ Main picture")).toBeVisible();
+  await viewer.getByRole("button", { name: "Close photos" }).click();
+  await expect(form.getByLabel("Product name")).toHaveValue("Salty crackers");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const photos = (await (await request.get(`/api/fridge/products/${id}/photos`)).json()) as { is_main: boolean }[];
+  expect(photos.map(({ is_main }) => is_main)).toEqual([false, true, false]);
 });

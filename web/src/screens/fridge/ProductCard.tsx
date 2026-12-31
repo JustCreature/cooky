@@ -6,20 +6,25 @@ import { describeOrigin } from "../../ui/origin";
 import { Pills } from "../../ui/Pills";
 import { emojiOf, lacksNutrition, pictureUrl, type Product, putOnList, quantityOf, setStock, stocks } from "./products";
 
-export function ProductCard({ product, onEdit }: { product: Product; onEdit: () => void }) {
+export function ProductCard({ product, onEdit, onPhotos }: { product: Product; onEdit: () => void; onPhotos: () => void }) {
   const out = product.stock_status === "out";
   const quantity = quantityOf(product);
   return (
     <View role="group" aria-label={product.name} style={[styles.card, out && styles.out]}>
-      <Pressable role="button" aria-label={`Edit ${product.name}`} onPress={onEdit} style={styles.top}>
-        <View style={styles.picture}>
+      <View style={styles.top}>
+        <Pressable
+          role="button"
+          aria-label={`${product.photo_count > 0 ? "Photos of" : "Open"} ${product.name}`}
+          onPress={product.photo_count > 0 ? onPhotos : onEdit}
+          style={styles.picture}
+        >
           {product.image ? (
             <Image source={{ uri: pictureUrl(product.image) }} style={StyleSheet.absoluteFill} />
           ) : (
             <Text style={styles.emoji}>{emojiOf(product.category)}</Text>
           )}
-        </View>
-        <View style={styles.fill}>
+        </Pressable>
+        <Pressable role="button" aria-label={`Edit ${product.name}`} onPress={onEdit} style={styles.fill}>
           <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
           {quantity && <Text style={styles.quantity}>{quantity}</Text>}
           <Text style={styles.macros}>
@@ -28,8 +33,8 @@ export function ProductCard({ product, onEdit }: { product: Product; onEdit: () 
               : `${Math.round(product.kcal_100g)} kcal · P ${round(product.protein_100g)} F ${round(product.fat_100g)} C ${round(product.carbs_100g)}`}
           </Text>
           {!lacksNutrition(product) && <Text style={styles.origin}>{describeOrigin(product)}</Text>}
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
       <View style={styles.bottom}>
         <Pills label={`Stock of ${product.name}`} options={stocks} value={product.stock_status} onChange={(value) => setStock(product, value)} />
         {product.stock_status !== "have" && (
@@ -57,8 +62,8 @@ const styles = StyleSheet.create({
   out: { borderColor: color.border },
   top: { flexDirection: "row", alignItems: "center", gap: 12 },
   picture: {
-    width: 56,
-    height: 56,
+    width: 64, // easy to hit
+    height: 64,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",

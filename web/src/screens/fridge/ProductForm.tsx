@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, change, type Schemas, unwrap } from "../../api/client";
 import { color } from "../../theme";
@@ -12,6 +12,7 @@ import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { fillIn, type PackageField, packageOf } from "./package";
 import { choosePhoto, toBase64 } from "./photo";
+import { PhotoViewer } from "./PhotoViewer";
 import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
 import { changeUnit, exampleOf, formatQuantity, readQuantity, type Unit, weighedIn } from "./quantity";
 
@@ -44,7 +45,7 @@ type Scan = Schemas["ScanResult"];
 /** What the form starts with: nothing, a product of the fridge, or something that was just scanned. */
 export function toScan(product?: Product): Scan {
   if (!product) return { draft: empty, source: "manual" };
-  const { id, source, confidence, updated_at: _updated, ...draft } = product;
+  const { id, source, confidence, updated_at: _updated, additional_info: _info, photo_count: _photos, ...draft } = product; // only what the server takes back
   return { product_id: id, draft, source, confidence };
 }
 
@@ -68,6 +69,12 @@ interface ProductFormProps {
 export function ProductForm({ start, scanned, products, onClose }: ProductFormProps) {
   const id = start.product_id;
   const [draft, setDraft] = useState(start.draft);
+  const saved = products?.find((product) => product.id === id);
+  const [imageBefore] = useState(saved?.image);
+  const newImage = draft.image !== imageBefore; // otherwise it is the one that the fridge shows now, also when somebody chooses another one meanwhile
+  const image = newImage ? draft.image : saved?.image;
+  const [photos, setPhotos] = useState(start.photos ?? []); // to save with it, behind its picture
+  const [looking, setLooking] = useState(false);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
   // The quantities are text while someone types, because "1.5 kg" is easier than 1500.
   const [home, setHome] = useState(start.draft.quantity === undefined ? "" : formatQuantity(start.draft.quantity, start.draft.default_unit));
@@ -109,7 +116,8 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const lookUp = async () => {
     const found = await unwrap(api.POST("/api/fridge/barcode", { body: { barcode: draft.barcode ?? "" } }));
     if (found.product_id && found.product_id !== id) throw new Error(`${found.draft.name} already has this barcode`);
-    setDraft({ ...found.draft, stock_status: draft.stock_status, image: found.draft.image ?? draft.image });
+    setDraft({ ...found.draft, stock_status: draft.stock_status, image: draft.image ?? found.draft.image });
+    if (draft.image && found.draft.image && found.draft.image !== draft.image) setPhotos([...photos, found.draft.image]);
     const { size, pieces, weight } = packageOf(found.draft);
     setUnit(found.draft.default_unit, { size: size || pack.size, pieces: pieces || pack.pieces, weight: weight || pack.weight }); // looking something up buys nothing
     fill(found);
@@ -138,6 +146,8 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
       source: now.source === "mixed" ? "estimate" : now.source, // "mixed" is only for dishes and days
       confidence: now.confidence,
       barcode: draft.barcode || undefined,
+      image: newImage ? draft.image : undefined,
+      photos,
       kcal_100g: readAmount(numbers.kcal_100g, "Kcal") ?? 0,
       protein_100g: readAmount(numbers.protein_100g, "Protein") ?? 0,
       fat_100g: readAmount(numbers.fat_100g, "Fat") ?? 0,
@@ -166,7 +176,11 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   return (
     <Sheet title={id ? "Edit product" : "New product"} onClose={onClose}>
       <View style={styles.identity}>
-        {draft.image && <Image aria-label="Product picture" source={{ uri: pictureUrl(draft.image) }} style={styles.picture} />}
+        {image && (
+          <Pressable role="button" aria-label="All photos" disabled={newImage || !saved} onPress={() => setLooking(true)}>
+            <Image aria-label="Product picture" source={{ uri: pictureUrl(image) }} style={styles.picture} />
+          </Pressable>
+        )}
         <Field aria-label="Product name" placeholder="Name" value={draft.name} onChangeText={(name) => set({ name })} autoFocus={draft.name === ""} />
         <Button label="Picture" name="Take a picture" disabled={busy} onPress={() => void takePicture()} />
       </View>
@@ -241,6 +255,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
           onPress={() => run(save)}
         />
       </View>
+      {looking && saved && <PhotoViewer {...saved} onClose={() => setLooking(false)} />}
     </Sheet>
   );
 }
@@ -253,7 +268,7 @@ const amountOf = (text: string) => (text.trim() === "" ? 0 : parseAmount(text) ?
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   identity: { flexDirection: "row", alignItems: "center", gap: 8 },
-  picture: { width: 44, height: 44, borderRadius: 8 },
+  picture: { width: 56, height: 56, borderRadius: 8 },
   fill: { flex: 1 },
   amount: { flexGrow: 1, flexBasis: 220, gap: 4 },
   label: { color: color.muted, fontSize: 14 },
