@@ -36,7 +36,7 @@ const (
 	Judged      = "judged" // who was meant
 	Call        = "call"   // of the voice model, which has understood something
 	Repeated    = "repeated call"
-	Reminded    = "reminded" // of a result that nobody has heard
+	Reminded    = "reminded" // of a result that nobody has heard, or of something that the model has promised
 	Message     = "message"  // in the chat
 	Understood  = "understood"
 	Used        = "app" // the assistant calls an endpoint

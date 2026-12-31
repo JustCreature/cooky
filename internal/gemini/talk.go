@@ -170,6 +170,13 @@ func (t *Talk) Remind(result string) error {
 	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Text: "(From the app, not from a person:) They have not heard this result yet, so say it now, in their language: " + result})
 }
 
+// Urge asks the model for a call that it has promised and then forgotten.
+func (t *Talk) Urge(words string) error {
+	t.writing.Lock()
+	defer t.writing.Unlock()
+	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Text: "(From the app, not from a person:) You have said that you do something, but you have not called kitchen, so nothing has happened. Call it now for what they have said: " + words})
+}
+
 // Next waits for the next moment.
 func (t *Talk) Next() (Moment, error) {
 	message, err := t.session.Receive()

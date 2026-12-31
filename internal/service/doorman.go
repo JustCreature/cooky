@@ -30,6 +30,7 @@ type line interface {
 	Hear(sound []byte) error
 	Answer(call gemini.Call, result string, aloud bool) error
 	Remind(result string) error
+	Urge(words string) error
 	Next() (gemini.Moment, error)
 }
 

@@ -345,6 +345,24 @@ func TestOnlyPatientQuestionsAskAModelThatIsABitSlow(t *testing.T) {
 	})
 }
 
+// 3.5 Flash-Lite is often overloaded for a moment. When it rested like the others, a weaker model answered nearly everything.
+func TestALiteModelIsSoonAskedAgain(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"new-lite": fails(503, "high demand", "")}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		expect(t, g.For(task("new-lite", "good")), "good")
+		expect(t, g.For(task("new-lite", "good")), "good")
+		time.Sleep(61 * time.Second)
+		expect(t, g.For(task("new-lite", "good")), "good") // still overloaded, and now it rests for 2 minutes
+		time.Sleep(61 * time.Second)
+		expect(t, g.For(task("new-lite", "good")), "good")
+		fake.behave = nil
+		time.Sleep(time.Minute)
+		expect(t, g.For(task("new-lite", "good")), "new-lite")
+		if got := fake.models(); got != "new-lite good good new-lite good good new-lite" {
+			t.Errorf("asked %s", got)
+		}
+	})
+}
+
 func TestARestGetsLongerOnlyWhenTheOverloadGoesOn(t *testing.T) {
 	with(t, map[string]http.HandlerFunc{"best": fails(503, "high demand", "")}, func(t *testing.T, fake *google, g *gemini.Gemini) {
 		rests := func(d time.Duration) {
