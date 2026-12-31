@@ -199,11 +199,13 @@ func TestEatingARecipe(t *testing.T) {
 		{"eat", ate2("Egg and Chips", "dinner", "60%", "40%"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%, and 40% for Kim, 242 kcal, instead of 50%." + without},
 		{"eat", ate2("Egg and Chips", "dinner", "200 g", ""), "? What part of all of Egg and Chips did Alex have, in percent?"},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "fries", "part_amount", "200 g"), "Changed for dinner: Egg and Chips with 200 g of Pommes frites, 60% for Alex, 276 kcal, and 40% for Kim, 184 kcal." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "0", "", "part", "fries", "part_amount", "150 g"), "422"},                                                                                       // is that all of it, or what somebody had?
+		{"correct_meal", ate2("Egg and Chips", "", "=", "0", "part", "fries", "part_amount", "120 g"), "Changed for dinner: Egg and Chips without Pommes frites, 40% for Kim, 69 kcal." + without}, // what Alex had
 		{"correct_meal", ate2("chip", "", "0", ""), "? Which one do you mean: Egg and Chips or only the Pommes frites in it?"},
 		{"correct_meal", ate2("french fries", "", "0", ""), "Changed for dinner: Egg and Chips without Pommes frites, 60% for Alex, 104 kcal." + without}, // a part of the dinner
-		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips with 100 g of Zitronenkuchen, 60% for Alex, 190 kcal, and 40% for Kim, 242 kcal." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips with 100 g of Zitronenkuchen, 60% for Alex, 190 kcal, and 40% for Kim, 127 kcal." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "cheddar", "part_amount", "0"), "There is no cheddar in Egg and Chips."},
-		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "Eier", "part_amount", "0 g"), "Changed for dinner: Egg and Chips without Eier Größe M, 60% for Alex, 86 kcal, and 40% for Kim, 173 kcal." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "Eier", "part_amount", "0 g"), "Changed for dinner: Egg and Chips without Eier Größe M, 60% for Alex, 86 kcal, and 40% for Kim, 58 kcal." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "0", "40 g", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips without Zitronenkuchen, 60% for Alex, 0 kcal." + without}, // 40 g is a normal portion for Kim
 		{"eat", ate2("Egg and Chips", "dinner", "0", "0"), "Removed from dinner: Egg and Chips, 60% for Alex, and 40% for Kim."},
 		{"eat", ate2("Egg and Chips", "dinner", "50%", "50%"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without}, // as the recipe says

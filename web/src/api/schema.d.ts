@@ -1950,7 +1950,7 @@ export interface components {
         };
         Cook: {
             /**
-             * @description With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there
+             * @description With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there. Otherwise empty
              * @example 200 g
              */
             amount?: string;

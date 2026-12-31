@@ -37,11 +37,10 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	b := &bite{Actions: s, k: k, all: all, day: day}
 	in.ToPerson = cmp.Or(in.ToPerson, b.swapped(entries))
 	if part, known := k.partOf(entries[0], in.Part); known && len(all) > 0 && in.PartAmount != "" {
-		if had, ok := domain.ParseHad(in.PartAmount); ok { // "Alex left the fries": some models also say how much there was, which is right already
-			if grams, question := k.grams(k.draft(part), had.Amount, cmp.Or(had.Unit, "g")); question == nil && same(grams, part.InDish) {
-				in.PartAmount = ""
-			}
+		if !k.nothingNew(entries, part, in.PartAmount) {
+			return domain.Outcome{}, fmt.Errorf("%w: nothing has changed. part_amount is how much %s was in the whole dish, and the diary has %.0f g. When that is right, leave it out. Otherwise correct it first, without person1 and person2, and then what each of them had", domain.ErrInvalid, part.Name, part.InDish)
 		}
+		in.PartAmount = ""
 	}
 	if in.Part != "" {
 		in.ToPerson = ""
@@ -96,6 +95,17 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		}
 	}
 	return b.outcome(err)
+}
+
+// nothingNew reports whether an amount of an ingredient is in the diary already. "Alex left the fries": some models also say how much there was in the dish, or
+// how much the other one had.
+func (k kitchen) nothingNew(entries []domain.MacroEntry, part domain.DishPart, amount string) bool {
+	had, ok := domain.ParseHad(amount)
+	if !ok {
+		return false
+	}
+	grams, question := k.grams(k.draft(part), had.Amount, cmp.Or(had.Unit, "g"))
+	return question == nil && (same(grams, part.InDish) || slices.ContainsFunc(entries, func(e domain.MacroEntry) bool { return same(grams, part.InDish*e.Portion) }))
 }
 
 // swapped returns who has really eaten something when only the other person has it in the diary, and had none of it.
