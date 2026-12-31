@@ -346,8 +346,8 @@ func TestARefusedPackageLeavesNoPicture(t *testing.T) {
 	if code, answer := k.eatPackage(t, "Oat milk", pictureCode, true, map[string]any{"image": picture}); code != http.StatusCreated {
 		t.Fatalf("the next try = %d %s", code, answer)
 	}
-	if p := k.known(t, "Oat milk"); k.files() != 1 || p.Image == picture || p.Image == "" {
-		t.Errorf("%d pictures and %q, want the one from Open Food Facts", k.files(), p.Image)
+	if p := k.known(t, "Oat milk"); k.files() != 2 || p.Photos != 2 || p.Image == picture || p.Image == "" {
+		t.Errorf("%d pictures and %q, want the one from Open Food Facts before the uploaded one", k.files(), p.Image)
 	}
 }
 
@@ -374,8 +374,8 @@ func TestPicturesOfEatenPackages(t *testing.T) {
 	if p := k.known(t, "Cheese"); p.Image != mine || p.Source != cheese.Source || p.Kcal != cheese.Kcal || *p.Quantity != 400 {
 		t.Errorf("cheese = %+v, want only a picture more", p)
 	}
-	if n := k.files(); n != 3 {
-		t.Errorf("%d pictures are stored, want one for each product", n)
+	if n := k.files(); n != 4 {
+		t.Errorf("%d pictures are stored, want each photo once, and the one from Open Food Facts", n)
 	}
 }
 

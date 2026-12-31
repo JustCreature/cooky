@@ -15,6 +15,7 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
+	"github.com/JustCreature/cooky/internal/images"
 	"github.com/JustCreature/cooky/internal/journal"
 	"github.com/JustCreature/cooky/internal/repo"
 )
@@ -85,7 +86,7 @@ How you work:
   eaten, which is "whole_package" for a whole package. The app calculates the rest, so never do that yourself. Together with them, send the "category", and the
   "barcode" that "files" has for the product, also when it is on another photo than the table. Only use digits
   from "files". When the fridge has this product under another name, send its product_id as well. Send "whole_package" and "pieces_per_package" when "files" has none and
-  the packaging says it, and as "image" the number of the photo that shows the front of the package best. "final" is false for food
+  the packaging says it, as "image" the number of the photo that shows its front best, and as "photos" those of all that show it. "final" is false for food
   from photos: the result has what is "left" in the fridge. Say that in the reply, because the person may know better.
   What the person tells you has the source "manual".
 - Estimate a meal as it is usually served, with everything that belongs to it: a döner is bread, meat, salad and sauce, and a burger has its bun.
@@ -372,42 +373,69 @@ func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, all
 		note(call.body(), "waits_for_a_yes", true)
 		return name + "\nNot done yet. Tell the person what exactly will be lost and ask for a yes. Call it again after their answer.", callWaits
 	}
-	body, picture := s.withPicture(ctx, call.body(), photos)
+	body, stored := s.withPictures(ctx, call, photos)
 	status, answer := s.api.Call(ctx, call.Method, call.Path, []byte(body))
 	note(body, "status", status, "result", journal.JSON(answer), "ms", time.Since(began).Milliseconds())
 	slog.InfoContext(ctx, "the assistant used the app", "call", call.Method+" "+s.api.Endpoints()[at].Path, "status", status)
 	got := callDone
 	if status < 200 || status >= 300 {
-		s.scanner.uploads.Remove(ctx, picture)
+		for _, name := range stored {
+			s.scanner.uploads.Remove(ctx, name)
+		}
 		slog.WarnContext(ctx, "the app refused what the assistant wanted", "call", name, "why", cut(answer))
 		name, got = name+" "+call.body(), callRefused // several calls may only differ in the body
 	}
 	return fmt.Sprintf("%s\nStatus %d: %s", name, status, cut(answer)), got
 }
 
-// withPicture replaces the number of a photo, which is all that the assistant knows, with the name of a stored copy.
-func (s *Operator) withPicture(ctx context.Context, body string, photos []image.Image) (changed, picture string) {
+// withPictures replaces the numbers of photos, which are all that the assistant knows, with the names of stored copies, and returns those.
+func (s *Operator) withPictures(ctx context.Context, call operatorCall, photos []image.Image) (changed string, stored []string) {
+	body := call.body()
 	var fields map[string]any
-	if json.Unmarshal([]byte(body), &fields) != nil || fields["image"] == nil {
-		return body, ""
+	if json.Unmarshal([]byte(body), &fields) != nil || fields["image"] == nil && fields["photos"] == nil {
+		return body, nil
 	}
-	wanted := fmt.Sprint(fields["image"])
-	if uploadName.MatchString(wanted) { // the product has it already
-		return body, ""
-	}
-	delete(fields, "image")
-	if number, err := strconv.Atoi(wanted); err == nil && number > 0 && number <= len(photos) && photos[number-1] != nil {
-		if picture, err = s.scanner.uploads.saveImage(photos[number-1]); err != nil {
-			slog.WarnContext(ctx, "saving a product picture failed", "err", err)
-		} else {
-			fields["image"] = picture
+	names := map[int]string{}
+	name := func(wanted any) string {
+		number, err := strconv.Atoi(fmt.Sprint(wanted))
+		if err != nil || number < 1 || number > len(photos) || photos[number-1] == nil {
+			return ""
 		}
+		if names[number] == "" {
+			if names[number], err = s.scanner.uploads.savePhoto(photos[number-1]); err != nil {
+				slog.WarnContext(ctx, "saving a photo of a product failed", "err", err)
+				return ""
+			}
+			stored = append(stored, names[number])
+		}
+		return names[number]
+	}
+	if wanted := fields["image"]; wanted != nil && !uploadName.MatchString(fmt.Sprint(wanted)) { // otherwise the product has it already
+		if delete(fields, "image"); name(wanted) != "" {
+			fields["image"] = name(wanted)
+		}
+	}
+	if call.Method == http.MethodPost { // a correction has only the main picture
+		wanted, _ := fields["photos"].([]any)
+		shown := []string{}
+		for _, number := range wanted {
+			if photo := name(number); photo != "" {
+				shown = append(shown, photo)
+			}
+		}
+		barcode, _ := fields["barcode"].(string)
+		for i, photo := range photos { // the assistant forgets the one with only the barcode, and the app can read that itself
+			if barcode != "" && photo != nil && images.Barcode(photo) == barcode {
+				shown = append(shown, name(i+1))
+			}
+		}
+		fields["photos"] = shown
 	}
 	raw, err := json.Marshal(fields)
 	if err != nil {
-		return body, picture
+		return body, stored
 	}
-	return string(raw), picture
+	return string(raw), stored
 }
 
 func cut(answer []byte) string {

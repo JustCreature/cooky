@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,7 @@ func (k kitchen) addLink(t *testing.T, link string) domain.MediaDrop {
 func (k kitchen) files() int {
 	videos, _ := os.ReadDir(filepath.Join(k.dir, "media"))
 	pictures, _ := os.ReadDir(filepath.Join(k.dir, "uploads"))
+	pictures = slices.DeleteFunc(pictures, func(f os.DirEntry) bool { return strings.HasSuffix(f.Name(), "-large.jpg") }) // of a photo that counts already
 	return len(videos) + len(pictures)
 }
 

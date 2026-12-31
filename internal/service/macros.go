@@ -171,6 +171,8 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.LoggedEntry
 	if s.changed(err) != nil || logged.ProductID == nil {
 		return logged, err
 	}
+	s.scanner.fridge.keepPhotos(ctx, *logged.ProductID, domain.PhotoOfFront, n.Image)
+	s.scanner.fridge.KeepPhotos(ctx, *logged.ProductID, n.Photos)
 	if product, err := s.products.Get(ctx, *logged.ProductID); err == nil {
 		logged.Left = product.Level()
 	}
@@ -217,7 +219,7 @@ func (s *Macros) fromPackage(ctx context.Context, n domain.NewEntry) (int64, err
 		return 0, fmt.Errorf("%w: values from Open Food Facts need the barcode, too", domain.ErrInvalid)
 	}
 	seen := domain.ScanResult{Draft: domain.ProductDraft{
-		Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g", Image: n.Image,
+		Barcode: n.Barcode, Name: strings.TrimSpace(n.Name), Category: cmp.Or(n.Category, "other"), DefaultUnit: "g",
 	}}
 	if n.Package > 0 {
 		seen.Draft.Package = &n.Package

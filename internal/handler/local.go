@@ -16,9 +16,10 @@ import (
 // notForTheAssistant lists endpoints that need a file or a browser, or that would let the assistant talk to itself.
 var notForTheAssistant = []string{
 	"/api/events", "/api/health", "/api/voice", "/api/voice/live", "/api/home/background", "/api/home/background/version", "/api/uploads", "/api/uploads/{name}", "/api/fridge/scan",
-	"/api/recipes/{id}/lock",          // people lock what the assistant must not change
-	"DELETE /api/improvisations/{id}", // nothing brings one back
-	"PUT /api/fridge/products/{id}",   // it leaves fields out, and then they are gone
+	"/api/recipes/{id}/lock",                                                                                                        // people lock what the assistant must not change
+	"DELETE /api/improvisations/{id}",                                                                                               // nothing brings one back
+	"PUT /api/fridge/products/{id}",                                                                                                 // it leaves fields out, and then they are gone
+	"/api/fridge/products/{id}/photos", "/api/fridge/products/{id}/photos/{photo}", "/api/fridge/products/{id}/photos/{photo}/main", // it sees none of them, and gives a photo with PATCH
 	"/api/admin/backup", "/api/feedback/transcript", "/api/media/{id}/video", "/api/memories/photo", "/api/music/login", "/api/music/callback", "/api/recipes/{id}/ask", "/api/recipes/{id}/prompt",
 }
 

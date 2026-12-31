@@ -12,7 +12,7 @@ import (
 
 const productColumns = `id, coalesce(barcode, ''), name, category, stock_status, default_unit, grams_per_piece,
 	kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g, iif(fiber_100g IS NULL, '', coalesce(fiber_source, '')), source, confidence, quantity, package_quantity, pieces_per_package,
-	coalesce(image_path, ''), updated_at, additional_info,
+	coalesce(image_path, ''), (SELECT count(*) FROM product_photos p WHERE p.product_id = fridge_products.id), updated_at, additional_info,
 	coalesce((SELECT group_concat(n.name, char(10)) FROM product_names n WHERE n.product_id = fridge_products.id), '')`
 
 // Products stores what is in the fridge and pantry.
@@ -24,7 +24,7 @@ func NewProducts(db *sql.DB) *Products { return &Products{db: db} }
 func productFields(p *domain.Product) []any {
 	return []any{
 		&p.ID, &p.Barcode, &p.Name, &p.Category, &p.StockStatus, &p.DefaultUnit, &p.GramsPerPiece,
-		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Fiber, &p.FiberSource, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Pieces, &p.Image, &p.UpdatedAt, &p.Info,
+		&p.Kcal, &p.Protein, &p.Fat, &p.Carbs, &p.Fiber, &p.FiberSource, &p.Source, &p.Confidence, &p.Quantity, &p.Package, &p.Pieces, &p.Image, &p.Photos, &p.UpdatedAt, &p.Info,
 		(*lines)(&p.OtherNames),
 	}
 }
@@ -108,7 +108,7 @@ func oneProduct(ctx context.Context, q querier, where string, arg any) (domain.P
 	return p, nil
 }
 
-// Create stores a product and returns its id.
+// Create stores a product and returns its id. Its picture comes with AddPhoto.
 func (r *Products) Create(ctx context.Context, d domain.ProductDraft, o domain.Origin) (int64, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -127,10 +127,10 @@ func insertProduct(ctx context.Context, tx *sql.Tx, d domain.ProductDraft, o dom
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO fridge_products
 		(barcode, name, category, stock_status, default_unit, grams_per_piece, kcal_100g, protein_100g, fat_100g, carbs_100g,
-		fiber_100g, fiber_source, source, confidence, quantity, package_quantity, pieces_per_package, image_path)
-		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, '')) RETURNING id`,
+		fiber_100g, fiber_source, source, confidence, quantity, package_quantity, pieces_per_package)
+		VALUES (nullif(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?, ?) RETURNING id`,
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber, d.FiberSource, o.Source, o.Confidence, d.Quantity, d.Package, d.Pieces, d.Image).Scan(&id)
+		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber, d.FiberSource, o.Source, o.Confidence, d.Quantity, d.Package, d.Pieces).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create product: %w", barcodeTaken(err))
 	}
@@ -167,7 +167,7 @@ func barcodeTaken(err error) error {
 	return err
 }
 
-// Update replaces everything people can enter about a product.
+// Update replaces everything people can enter about a product, without its pictures.
 func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, o domain.Origin) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -176,10 +176,10 @@ func (r *Products) Update(ctx context.Context, id int64, d domain.ProductDraft, 
 	defer func() { _ = tx.Rollback() }()
 	if err := mustAffect(tx.ExecContext(ctx, `UPDATE fridge_products SET barcode = nullif(?, ''), name = ?, category = ?,
 		stock_status = ?, default_unit = ?, grams_per_piece = ?, kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?,
-		fiber_100g = ?, fiber_source = nullif(?, ''), source = ?, confidence = ?, quantity = ?, package_quantity = ?, pieces_per_package = ?, image_path = nullif(?, ''), updated_at = CURRENT_TIMESTAMP,
+		fiber_100g = ?, fiber_source = nullif(?, ''), source = ?, confidence = ?, quantity = ?, package_quantity = ?, pieces_per_package = ?, updated_at = CURRENT_TIMESTAMP,
 		additional_info = iif(name = ?, additional_info, '') WHERE id = ?`, // under another name, it is probably something else
 		d.Barcode, d.Name, d.Category, d.StockStatus, d.DefaultUnit, d.GramsPerPiece,
-		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber, d.FiberSource, o.Source, o.Confidence, d.Quantity, d.Package, d.Pieces, d.Image, d.Name, id)); err != nil {
+		d.Kcal, d.Protein, d.Fat, d.Carbs, d.Fiber, d.FiberSource, o.Source, o.Confidence, d.Quantity, d.Package, d.Pieces, d.Name, id)); err != nil {
 		return barcodeTaken(err)
 	}
 	if err := connectWaiting(ctx, tx, id, d.Name); err != nil {

@@ -277,3 +277,25 @@ func TestOldPackagesOfPiecesSayHowManyThereAre(t *testing.T) {
 		t.Errorf("products = %+v, want 10 eggs in a package, and nothing about the others", products)
 	}
 }
+
+// Before migration 029, a product had one picture, and nobody had chosen it.
+func TestOldPicturesAreTheFirstPhotos(t *testing.T) {
+	conn := open(t, oldDatabase(t, 28, `
+		INSERT INTO fridge_products (id, name, category, default_unit, stock_status, kcal_100g, protein_100g, fat_100g, carbs_100g, image_path)
+			VALUES (1, 'Miso', 'pantry', 'g', 'have', 198, 12, 6, 26, 'a.jpg'), (2, 'Rice', 'pantry', 'g', 'have', 350, 7, 1, 78, NULL);`))
+	products := repo.NewProducts(conn)
+	if photos, err := products.Photos(t.Context(), 1); err != nil || len(photos) != 1 || photos[0].Name != "a.jpg" || !photos[0].IsMain {
+		t.Errorf("photos = %+v, %v", photos, err)
+	}
+	for _, photo := range []string{"b.jpg", "c.jpg"} {
+		if err := products.AddPhoto(t.Context(), 1, photo, []byte{1}, domain.PhotoOfFront); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if miso, err := products.Get(t.Context(), 1); err != nil || miso.Image != "b.jpg" || miso.Photos != 3 {
+		t.Errorf("miso = %+v, %v, want the first front of the package", miso, err)
+	}
+	if rice, err := products.Get(t.Context(), 2); err != nil || rice.Photos != 0 {
+		t.Errorf("rice = %+v, %v", rice, err)
+	}
+}

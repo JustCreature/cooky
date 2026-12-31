@@ -28,7 +28,8 @@ type Fridge struct {
 	hub      *events.Hub
 	now      func() time.Time
 
-	adding sync.Mutex // two people may put the same new thing into the fridge at the same time
+	adding   sync.Mutex // two people may put the same new thing into the fridge at the same time
+	pictures sync.Mutex // or send the same photo
 }
 
 // samePurchase is how long after a check mark a photo or a scan of the product still belongs to the same purchase.
@@ -74,6 +75,7 @@ func (s *Fridge) AddProduct(ctx context.Context, d domain.ProductDraft, o domain
 	if err != nil {
 		return domain.Product{}, err
 	}
+	s.keepPhotos(ctx, id, domain.PhotoOfFront, d.Image)
 	s.hub.Publish(TopicFridge)
 	s.completeDishes(ctx, id, true)
 	return s.products.Get(ctx, id)
@@ -112,8 +114,8 @@ func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.P
 	if err != nil {
 		return product, err
 	}
-	if d.Image != product.Image && product.Image != "" { // the new picture is not needed
-		s.uploads.Remove(ctx, d.Image)
+	if d.Image != product.Image {
+		s.keepPhotos(ctx, product.ID, domain.PhotoOfFront, d.Image)
 	}
 	return s.products.Get(ctx, product.ID)
 }
@@ -166,8 +168,8 @@ func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domai
 		if err := s.UpdateProduct(ctx, known.ID, draft, origin, seen.PackageName); err != nil {
 			return *known, err
 		}
-		if d.Image != draft.Image { // it has a picture already
-			s.uploads.Remove(ctx, d.Image)
+		if d.Image != known.Image {
+			s.keepPhotos(ctx, known.ID, domain.PhotoOfFront, d.Image)
 		}
 		return s.products.Get(ctx, known.ID)
 	}
@@ -187,6 +189,7 @@ func (s *Fridge) Remember(ctx context.Context, known *domain.Product, seen domai
 	if err != nil {
 		return domain.Product{}, err
 	}
+	s.keepPhotos(ctx, id, domain.PhotoOfFront, d.Image)
 	s.hub.Publish(TopicFridge)
 	return s.products.Get(ctx, id)
 }
@@ -292,8 +295,12 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 		}
 	}
 	s.completeDishes(ctx, id, d.Quantity != nil && (before.Quantity == nil || *d.Quantity != *before.Quantity))
-	if before.Image != d.Image {
-		s.uploads.Remove(ctx, before.Image)
+	if d.Image != "" && d.Image != before.Image { // the old one stays among the photos
+		if name, err := s.keepPhoto(ctx, id, domain.PhotoOfFront, d.Image); err != nil {
+			return err
+		} else if err := s.changed(s.products.SetMainPhoto(ctx, id, name)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -344,6 +351,9 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, before *dom
 	if d.TinyPackage() && (before == nil || before.Package == nil || *before.Package != *d.Package) { // an old mistake is no reason to refuse other changes
 		return d, fmt.Errorf("%w: a package of %s is too small, check the number and its unit", domain.ErrInvalid, domain.FormatAmount(*d.Package, d.DefaultUnit))
 	}
+	if d.Image != "" && (before == nil || before.Image != d.Image) && !s.uploads.has(d.Image) {
+		return d, fmt.Errorf("%w: the picture is not there any more, please take it again", domain.ErrInvalid)
+	}
 	if d.Barcode != "" {
 		other, err := s.products.ByBarcode(ctx, d.Barcode)
 		switch {
@@ -381,14 +391,16 @@ func (s *Fridge) Restock(ctx context.Context, id int64, bought string) (added fl
 
 // DeleteProduct removes a product.
 func (s *Fridge) DeleteProduct(ctx context.Context, id int64) error {
-	product, err := s.products.Get(ctx, id)
+	photos, err := s.products.Photos(ctx, id)
 	if err != nil {
 		return err
 	}
 	if err := s.changed(s.products.Delete(ctx, id)); err != nil {
 		return err
 	}
-	s.uploads.Remove(ctx, product.Image)
+	for _, p := range photos {
+		s.uploads.Remove(ctx, p.Name)
+	}
 	return nil
 }
 

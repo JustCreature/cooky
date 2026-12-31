@@ -82,6 +82,17 @@ components:
       required:
         - photo
       type: object
+    AddProductPhotoInputBody:
+      additionalProperties: false
+      properties:
+        photo:
+          contentEncoding: base64
+          description: JPEG, PNG or WebP picture, base64 encoded
+          minLength: 1
+          type: string
+      required:
+        - photo
+      type: object
     AddShoppingInputBody:
       additionalProperties: false
       properties:
@@ -1767,6 +1778,14 @@ components:
             - person1
             - person2
           type: string
+        photos:
+          description: All photos that show this package, also only its barcode or nutrition table. For the fridge, too
+          items:
+            type: string
+          maxItems: 30
+          type:
+            - array
+            - "null"
         pieces_per_package:
           description: Of a package, how many pieces are in it, such as 4 patties, when the packaging or the person says so
           format: double
@@ -2014,6 +2033,10 @@ components:
           format: double
           maximum: 1000000
           type: number
+        photo_count:
+          description: How many photos of it there are
+          format: int64
+          type: integer
         pieces_per_package:
           description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
           exclusiveMinimum: 0
@@ -2051,6 +2074,7 @@ components:
           type: string
       required:
         - id
+        - photo_count
         - updated_at
         - name
         - category
@@ -2139,6 +2163,14 @@ components:
           format: double
           maximum: 1000000
           type: number
+        photos:
+          description: All uploaded photos that show it, next to its image
+          items:
+            type: string
+          maxItems: 30
+          type:
+            - array
+            - "null"
         pieces_per_package:
           description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
           exclusiveMinimum: 0
@@ -2385,6 +2417,31 @@ components:
         - protein_100g
         - fat_100g
         - carbs_100g
+      type: object
+    ProductPhoto:
+      additionalProperties: false
+      properties:
+        added_at:
+          format: date-time
+          type: string
+        has_large:
+          description: There is a copy that is large enough to read a label
+          type: boolean
+        id:
+          format: int64
+          type: integer
+        is_main:
+          description: The one that the fridge shows
+          type: boolean
+        name:
+          description: Of the picture in /api/uploads
+          type: string
+      required:
+        - id
+        - name
+        - is_main
+        - has_large
+        - added_at
       type: object
     Profile:
       additionalProperties: false
@@ -2659,6 +2716,13 @@ components:
         package_name:
           description: What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it
           type: string
+        photos:
+          description: Uploaded photos of the product. Save them with it
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         product_id:
           description: Set when the fridge already knows this product
           format: int64
@@ -3246,6 +3310,14 @@ components:
           format: double
           maximum: 1000000
           type: number
+        photos:
+          description: All uploaded photos that show it, next to its image
+          items:
+            type: string
+          maxItems: 30
+          type:
+            - array
+            - "null"
         pieces_per_package:
           description: "How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"
           exclusiveMinimum: 0
@@ -4230,6 +4302,169 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: Replace all details of a product with those of a form. What is missing is gone, so use PATCH to correct something
+      tags:
+        - Fridge
+  /api/fridge/products/{id}/photos:
+    get:
+      operationId: list-product-photos
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/ProductPhoto"
+                type: array
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: All photos of a product, the oldest first
+      tags:
+        - Fridge
+    post:
+      operationId: add-product-photo
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddProductPhotoInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductPhoto"
+          description: Created
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Add a photo to a product. It only becomes the main picture when there is none. The same photo is there only once
+      tags:
+        - Fridge
+  /api/fridge/products/{id}/photos/{photo}:
+    delete:
+      operationId: delete-product-photo
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: photo
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Delete a photo of a product. After the main picture, the next best one takes its place
+      tags:
+        - Fridge
+  /api/fridge/products/{id}/photos/{photo}/main:
+    put:
+      operationId: set-main-photo
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: photo
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Make a photo the main picture of its product. The app does not replace it any more
       tags:
         - Fridge
   /api/fridge/products/{id}/stock:
@@ -6997,7 +7232,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
-      summary: Store a small copy of a picture
+      summary: Store a picture of a product, to save it with that
       tags:
         - Fridge
   /api/uploads/{name}:
@@ -7009,6 +7244,13 @@ paths:
           required: true
           schema:
             type: string
+        - description: The copy on which people can read a label, when there is one
+          explode: false
+          in: query
+          name: large
+          schema:
+            description: The copy on which people can read a label, when there is one
+            type: boolean
       responses:
         "200":
           content:

@@ -25,7 +25,7 @@ const (
 - Photos that arrive together usually show one product from several sides, such as its front and its nutrition table: list it once. Another product is
   only there when a photo clearly shows it. A picture or a recipe on a package is no product.
 - "number" is the one of "recognised" when it is that product, also when its name is a little different there. Otherwise it is -1.
-- "photos" are all photos that show it, the best one first. "alone" is true when that one shows no other product.
+- "photos" are all photos that show it, the front of its package first. "alone" is true when that one shows no other product.
 - "packages" is how many of it they have bought, as the text says ("add 3", "2 packs of this milk") or as one photo shows. Otherwise it is 1.
 - "loose" is how much there is of a food without a package, such as "6 pcs" or "500 g". Otherwise it is empty.
 ` + productRules
@@ -48,7 +48,8 @@ func NewGroceries(scanner *Scanner, fridge *Fridge, matcher *Matcher, g *gemini.
 type grocery struct {
 	domain.ScanResult
 	packed   packed
-	picture  image.Image     // to show in the fridge
+	photos   []*groceryPhoto // that show it
+	front    *groceryPhoto   // the one of them to show in the fridge, or nil
 	packages float64         // that were bought
 	loose    string          // how much of it there is without a package
 	known    *domain.Product // what it is in the fridge
@@ -84,18 +85,20 @@ type groceryPhoto struct {
 	image.Image
 	text   string
 	number int
+	shared bool   // it shows several products
+	name   string // once it is stored
 }
 
 // recognise adds the products on some photos to the ones that others have shown.
 func (s *Groceries) recognise(ctx context.Context, text string, files []domain.ChatFile, found []grocery, done *domain.Groceries) ([]grocery, error) {
-	photos := make([]groceryPhoto, 0, len(files))
+	photos := make([]*groceryPhoto, 0, len(files))
 	enough, sure := text == "", text == "" // without a question to Gemini, and when Gemini does not answer
 	for _, f := range files {
 		img, err := images.DecodePhoto(f.Data)
 		if err != nil {
 			return nil, err
 		}
-		photo := groceryPhoto{Image: img, text: f.Text, number: -1}
+		photo := &groceryPhoto{Image: img, text: f.Text, number: -1}
 		code := images.Barcode(img)
 		journal.Write(ctx, journal.Seen, "photo", journal.Photo(ctx, f.Data), "barcode", code)
 		if code != "" {
@@ -103,8 +106,9 @@ func (s *Groceries) recognise(ctx context.Context, text string, files []domain.C
 			if photo.number < 0 {
 				p := s.scanner.identify(ctx, code)
 				photo.number = len(found)
-				found = append(found, grocery{ScanResult: p.result(), packed: p, picture: img, packages: 1})
+				found = append(found, grocery{ScanResult: p.result(), packed: p, packages: 1})
 			}
+			found[photo.number].photos = append(found[photo.number].photos, photo)
 		}
 		silent := photo.number >= 0 && f.Text == ""
 		sure = sure && silent && found[photo.number].packed.sure()
@@ -142,7 +146,7 @@ func (s *Groceries) recognise(ctx context.Context, text string, files []domain.C
 				p.Draft.Barcode = ""
 			}
 		}
-		found[number].learn(p, photos)
+		found[number].learn(p, number, others, photos)
 	}
 	return found, nil
 }
@@ -158,7 +162,7 @@ type seenGrocery struct {
 }
 
 // which returns the number of the product that this is, when it is recognised already, or -1. A barcode says more than the opinion of a model.
-func (p seenGrocery) which(others []seenGrocery, photos []groceryPhoto, found []grocery) int {
+func (p seenGrocery) which(others []seenGrocery, photos []*groceryPhoto, found []grocery) int {
 	if p.Draft.Barcode != "" {
 		if at := slices.IndexFunc(found, func(g grocery) bool { return g.packed.barcode == p.Draft.Barcode }); at >= 0 {
 			return at
@@ -178,7 +182,7 @@ func (p seenGrocery) which(others []seenGrocery, photos []groceryPhoto, found []
 
 // doubtful reports whether something new is probably no product of its own: a few photos have only one barcode, and none of them shows only this. A box of
 // mozzarella sticks came with an invented chocolate cake. When there are many things, somebody has photographed the whole purchase.
-func (p seenGrocery) doubtful(others []seenGrocery, photos []groceryPhoto) bool {
+func (p seenGrocery) doubtful(others []seenGrocery, photos []*groceryPhoto) bool {
 	var codes []int
 	for _, photo := range photos {
 		if photo.number >= 0 && !slices.Contains(codes, photo.number) {
@@ -193,8 +197,8 @@ func onPhoto(products []seenGrocery, photo int) bool {
 	return slices.ContainsFunc(products, func(p seenGrocery) bool { return slices.Contains(p.photos, photo) })
 }
 
-// learn adds what somebody has seen on photos.
-func (g *grocery) learn(p seenGrocery, photos []groceryPhoto) {
+// learn adds what somebody has seen on photos. The number is the one of this product, and the others are on the same photos.
+func (g *grocery) learn(p seenGrocery, number int, others []seenGrocery, photos []*groceryPhoto) {
 	seen := p.ScanResult
 	if before := g.packed.seen; before.Draft.Name != "" { // Gemini has listed it twice, or on the photos before. A table says more than the front
 		if seen.Source != domain.SourceLabel && before.Source == domain.SourceLabel {
@@ -206,13 +210,21 @@ func (g *grocery) learn(p seenGrocery, photos []groceryPhoto) {
 	g.ScanResult = g.packed.result()
 	g.packages = max(g.packages, p.packages)
 	g.loose = p.loose
-	if p.alone && len(p.photos) > 0 { // nicer than the side with the barcode
-		g.picture = photos[p.photos[0]].Image
+	for i, at := range p.photos {
+		photo := photos[at]
+		if !slices.Contains(g.photos, photo) {
+			g.photos = append(g.photos, photo)
+		}
+		// Not only the model has to say so: the mandarins once had the picture of the carrots next to them.
+		photo.shared = photo.shared || i == 0 && !p.alone || onPhoto(others, at) || photo.number >= 0 && photo.number != number
+		if i == 0 && g.front == nil && !photo.shared && photo.number < 0 { // the side with the barcode is hardly ever the front
+			g.front = photo
+		}
 	}
 }
 
 // look asks Gemini about photos.
-func (s *Groceries) look(ctx context.Context, text string, photos []groceryPhoto, found []grocery) ([]seenGrocery, error) {
+func (s *Groceries) look(ctx context.Context, text string, photos []*groceryPhoto, found []grocery) ([]seenGrocery, error) {
 	type note struct {
 		Photo  int    `json:"photo"`
 		Text   string `json:"text,omitempty"`
@@ -324,9 +336,6 @@ func (s *Groceries) store(ctx context.Context, g grocery, counted map[int64]floa
 	} else if g.known == nil {
 		g.known = findSame(products, g.Draft)
 	}
-	if g.Draft.Image == "" && (g.known == nil || g.known.Image == "") {
-		g.Draft.Image = s.picture(ctx, g)
-	}
 	g.Draft.StockStatus = domain.StockHave
 	if g.loose != "" {
 		if amount, unit, ok := domain.ParseAmount(g.loose); ok && amount > 0 {
@@ -368,6 +377,7 @@ func (s *Groceries) store(ctx context.Context, g grocery, counted map[int64]floa
 	if err != nil {
 		return err
 	}
+	s.keepPhotos(ctx, product.ID, g)
 	if !slices.ContainsFunc(done.Products, func(p domain.Product) bool { return p.ID == product.ID }) {
 		done.Products = append(done.Products, product)
 		if g.packages > 1 && g.loose == "" && product.Quantity == nil {
@@ -394,14 +404,24 @@ func (s *Groceries) add(ctx context.Context, g grocery) (domain.Product, error) 
 	return product, err
 }
 
-// picture saves the photo of a product. A fridge without a picture is better than no fridge.
-func (s *Groceries) picture(ctx context.Context, g grocery) string {
-	if g.picture == nil {
-		return ""
+// keepPhotos stores all photos that show a product, each only once, also when it shows several of them.
+func (s *Groceries) keepPhotos(ctx context.Context, id int64, g grocery) {
+	for _, photo := range g.photos {
+		if photo.name == "" {
+			var err error
+			if photo.name, err = s.scanner.uploads.savePhoto(photo.Image); err != nil {
+				slog.WarnContext(ctx, "saving a photo of a product failed", "product", id, "err", err)
+				continue
+			}
+		}
+		fit := domain.PhotoOfSide
+		switch {
+		case photo.shared:
+			fit = domain.PhotoOfMore
+		case photo == g.front:
+			fit = domain.PhotoOfFront
+		}
+		s.fridge.keepPhotos(ctx, id, fit, photo.name)
 	}
-	name, err := s.scanner.uploads.saveImage(g.picture)
-	if err != nil {
-		slog.WarnContext(ctx, "saving a product picture failed", "err", err)
-	}
-	return name
+	s.fridge.hub.Publish(TopicFridge)
 }
