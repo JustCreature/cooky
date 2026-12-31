@@ -429,7 +429,7 @@ func (s *Fridge) AddToList(ctx context.Context, item domain.ShoppingItem) error 
 	if err != nil {
 		return err
 	}
-	if p := findProduct(products, item.Name); p != nil {
+	if p := ingredientProduct(products, domain.Ingredient{Name: item.Name, ProductID: item.ProductID}); p != nil {
 		item.ProductID, item.StoreCategory = &p.ID, p.Category
 	}
 	_, err = s.shopping.Add(ctx, item)

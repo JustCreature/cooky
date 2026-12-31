@@ -1,0 +1,313 @@
+package app_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// act does something like the assistant, and returns what people hear about it. A question begins with "?", and everything else that was not done with "!".
+func (k kitchen) act(t *testing.T, name string, body map[string]any) string {
+	t.Helper()
+	status, raw := k.send(t, http.MethodPost, "/api/actions/"+name, body)
+	if status != http.StatusOK {
+		return fmt.Sprintf("%d", status)
+	}
+	var outcome domain.Outcome
+	if err := json.Unmarshal(raw, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case outcome.Done:
+		return outcome.Text + outcome.Facts
+	case strings.HasSuffix(outcome.Text, "?"):
+		return "? " + outcome.Text
+	}
+	return "! " + outcome.Text
+}
+
+// step is an action with its result.
+type step struct {
+	action string
+	body   map[string]any
+	want   string
+}
+
+func (k kitchen) steps(t *testing.T, steps []step) {
+	t.Helper()
+	for i, s := range steps {
+		if got := k.act(t, s.action, s.body); got != s.want {
+			t.Errorf("step %d, %s %v:\n%s\nwant\n%s", i+1, s.action, s.body, got, s.want)
+		}
+	}
+}
+
+// atHome is a kitchen with Alex and Kim, and with some food.
+func atHome(t *testing.T) kitchen {
+	t.Helper()
+	k := start(t)
+	k.names(t)
+	for name, info := range map[string]string{"Skyr Natur (Milbona)": "skyr, plain yoghurt", "Zitronenkuchen": "lemon cake, cake", "Marmorkuchen": "marble cake, cake", "Pommes frites": "french fries, chips", "Falafel": ""} {
+		p := k.addProduct(t, measured(name, "g", 500, 1000))
+		if info != "" {
+			k.explain(t, p.ID, info)
+		}
+	}
+	k.addProduct(t, measured("Eier Größe M", "pcs", 10, 10))
+	return k
+}
+
+func ate2(food, meal, person1, person2 string, more ...string) map[string]any {
+	body := map[string]any{"food": food}
+	if meal != "" {
+		body["meal"] = meal
+	}
+	if person1 != "" {
+		body["person1"] = person1
+	}
+	if person2 != "" {
+		body["person2"] = person2
+	}
+	for i := 0; i+1 < len(more); i += 2 {
+		body[more[i]] = more[i+1]
+	}
+	return body
+}
+
+func TestEating(t *testing.T) {
+	k := atHome(t)
+	k.steps(t, []step{
+		{"eat", ate2("skyr", "breakfast", "100 g", "100 g"), "Logged for breakfast: Skyr Natur (Milbona), 100 g each for Alex and Kim, 144 kcal each."},
+		{"eat", ate2("Skyr Natur (Milbona)", "breakfast", "100 g", "100g"), "Already in the diary for breakfast: Skyr Natur (Milbona), 100 g each for Alex and Kim, 144 kcal each."},
+		{"eat", ate2("french fries", "dinner", "50 g", "30"), "Logged for dinner: Pommes frites, 50 g for Alex, 72 kcal, and 30 g for Kim, 43 kcal."},
+		{"eat", ate2("Pommes frites = french fries, chips", "dinner", "", "50 g"), "Changed for dinner: Pommes frites, 50 g for Kim, 72 kcal, instead of 30 g."},
+		{"eat", ate2("Eier", "lunch", "", "2 pcs"), "Logged for lunch: Eier Größe M, 2 pcs (120 g) for Kim, 173 kcal."},
+		{"eat", ate2("cake", "snack", "80 g", ""), "? Which one do you mean: Marmorkuchen or Zitronenkuchen?"},
+		{"eat", ate2("lemon cake", "snack", "?", ""), "? How much of Zitronenkuchen did Alex have?"},
+		{"eat", ate2("lemon cake", "snack", "", ""), "? Who has eaten it, and how much?"},
+		{"eat", ate2("falafel", "lunch", "2 pcs", ""), "? How many grams does one piece of Falafel weigh?"},
+		{"eat", ate2("falafel", "lunch", "2 pcs", "", "piece", "20 g"), "Logged for lunch: Falafel, 2 pcs (40 g) for Alex, 58 kcal."},
+		{"eat", ate2("skyr", "breakfast", "100 g", "100 g", "date", "2026-12-26"), "! That day has not come yet, so nothing is in the diary."},
+		{"eat", ate2("Döner", "lunch", "", "1 pcs"), "422"}, // the model has to say what it has
+		{"eat", ate2("skyr", "snack", "9 pack", ""), "422"}, // nobody eats 9 kg
+	})
+	second := ate2("skyr", "breakfast", "150 g", "0") // Kim had none of that
+	second["again"] = true
+	k.steps(t, []step{{"eat", second, "Logged for breakfast: Skyr Natur (Milbona), 150 g for Alex, 216 kcal."}})
+	k.expectLevels(t, "eaten once", "Eier Größe M have, 8 pcs; Falafel have, 460 g; Marmorkuchen have, 500 g; Pommes frites have, 400 g; Skyr Natur (Milbona) low, 150 g; Zitronenkuchen have, 500 g")
+	k.steps(t, []step{
+		{"eat", ate2("skyr", "breakfast", "200 g", ""), "Changed for breakfast: Skyr Natur (Milbona), 200 g for Alex, 288 kcal, instead of 100 g + 150 g."},
+		{"eat", ate2("skyr", "breakfast", "0", "nothing"), "Removed from breakfast: Skyr Natur (Milbona), 200 g for Alex, and 100 g for Kim."},
+	})
+	k.expectLevels(t, "no skyr", "Eier Größe M have, 8 pcs; Falafel have, 460 g; Marmorkuchen have, 500 g; Pommes frites have, 400 g; Skyr Natur (Milbona) have, 500 g; Zitronenkuchen have, 500 g")
+}
+
+// What they often eat decides what a word means.
+func TestHabitsDecideWhichFoodIsMeant(t *testing.T) {
+	k := atHome(t)
+	for _, date := range []string{"2026-12-20", "2026-12-21"} {
+		k.log(t, map[string]any{"product_id": k.known(t, "Marmorkuchen").ID, "amount": 50, "date": date})
+	}
+	k.steps(t, []step{{"eat", ate2("cake", "snack", "80 g", ""), "Logged as a snack: Marmorkuchen, 80 g for Alex, 115 kcal."}})
+}
+
+func TestEatingWhatTheFridgeDoesNotKnow(t *testing.T) {
+	k := atHome(t)
+	values := func(of string, kcal int, more ...any) map[string]any {
+		v := map[string]any{"of": of, "kcal": kcal, "protein": 10, "fat": 20, "carbs": 60}
+		for i := 0; i+1 < len(more); i += 2 {
+			v[more[i].(string)] = more[i+1]
+		}
+		return v
+	}
+	eat := func(food, person1, person2 string, values map[string]any, more ...string) map[string]any {
+		body := ate2(food, "dinner", person1, person2, more...)
+		body["values"] = values
+		return body
+	}
+	outside := eat("fries", "100%", "", values("1 pcs", 400))
+	outside["elsewhere"] = true
+	k.steps(t, []step{
+		{"eat", eat("döner", "50%", "50%", values("1 pcs", 700)), "Logged for dinner: Döner, 50% each for Alex and Kim, 350 kcal each."},
+		{"eat", eat("Döner", "half", "50 %", values("1 pcs", 750)), "Already in the diary for dinner: Döner, 50% each for Alex and Kim, 350 kcal each."}, // another estimate is no news
+		{"eat", eat("Döner", "70%", "30%", values("1 pcs", 700)), "Changed for dinner: Döner, 70% for Alex, 490 kcal, instead of 50%, and 30% for Kim, 210 kcal, instead of 50%."},
+		{"eat", eat("Beer", "500 ml", "1 l", values("500 ml", 215)), "Logged for dinner: Beer, 500 ml for Alex, 215 kcal, and 1000 ml for Kim, 430 kcal."},
+		{"eat", eat("Croissant", "2", "", values("1 pcs", 230)), "Logged for dinner: Croissant, 2 for Alex, 460 kcal."},
+		{"eat", eat("Soup", "1 pcs", "", values("100 g", 60)), "? How many grams of Soup was that?"},
+		{"eat", eat("french fries", "100 g", "", values("1 pcs", 400)), "Logged for dinner: Pommes frites, 100 g for Alex, 144 kcal."}, // the fridge has them
+		{"eat", outside, "Logged for dinner: Fries, 100% for Alex, 400 kcal."},
+	})
+	if e := k.entries(t); e[0].Source != "estimate" || sure(e[0].Origin) != 60 {
+		t.Errorf("the döner = %+v", e[0].Origin)
+	}
+
+	// Food from a package is in the fridge afterwards, with the rest of it.
+	table := eat("Cookies", "50%", "50%", values("100 g", 500, "source", "label", "confidence", 90))
+	table["package"] = map[string]any{"holds": "300 g", "category": "bakery"}
+	third := eat("Cookies", "100 g", "", values("100 g", 500, "source", "label", "confidence", 90))
+	miso := ate2("Miso", "snack", "10 g", "")
+	miso["package"] = map[string]any{"barcode": misoCode}
+	k.steps(t, []step{
+		{"eat", table, "Logged for dinner: Cookies, 150 g each for Alex and Kim, 750 kcal each. The fridge says now: out."},
+		{"eat", third, "Changed for dinner: Cookies, 100 g for Alex, 500 kcal, instead of 150 g."},
+		{"eat", miso, "Logged as a snack: Miso, 10 g for Alex, 20 kcal. The fridge says now: have, 290 g."},
+	})
+	if p := k.known(t, "Cookies"); p.Source != "label" || p.Kcal != 500 || p.Category != "bakery" || *p.Quantity != 50 {
+		t.Errorf("cookies = %+v", p)
+	}
+}
+
+func TestEatingARecipe(t *testing.T) {
+	k := atHome(t)
+	fries, eggs := k.known(t, "Pommes frites").ID, k.known(t, "Eier Größe M").ID
+	recipe := call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", map[string]any{
+		"title": "Egg and Chips", "servings": 2, "est_total_sec": 600, "steps": []map[string]any{{"title": "Fry", "text": "", "est_timer_sec": 0}},
+		"ingredients": []map[string]any{
+			{"name": "Fries", "product_id": fries, "amount": 300, "unit": "g", "store_category": "frozen"},
+			{"name": "Eggs", "product_id": eggs, "amount": 2, "unit": "pcs", "store_category": "protein"},
+			{"name": "Pickles", "amount": 50, "unit": "g", "store_category": "pantry"},
+		},
+	})
+	without := " That is without Pickles, because nobody knows the calories."
+	k.steps(t, []step{
+		{"eat", ate2("egg and chips", "dinner", "50%", "1 portion"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without},
+		{"eat", ate2("Egg and Chips", "dinner", "60%", "40%"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%, and 40% for Kim, 242 kcal, instead of 50%." + without},
+		{"eat", ate2("Egg and Chips", "dinner", "200 g", ""), "? What part of all of Egg and Chips did Alex have, in percent?"},
+		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "fries", "part_amount", "200 g"), "Changed for dinner: Egg and Chips with 200 g of Pommes frites, 60% for Alex, 276 kcal, and 40% for Kim, 184 kcal." + without},
+		{"correct_meal", ate2("chip", "", "0", ""), "? Which one do you mean: Egg and Chips or only the Pommes frites in it?"},
+		{"correct_meal", ate2("french fries", "", "0", ""), "Changed for dinner: Egg and Chips without Pommes frites, 60% for Alex, 104 kcal." + without}, // a part of the dinner
+		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips with 100 g of Zitronenkuchen, 60% for Alex, 190 kcal, and 40% for Kim, 242 kcal." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "cheddar", "part_amount", "0"), "There is no cheddar in Egg and Chips."},
+		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "Eier", "part_amount", "0 g"), "Changed for dinner: Egg and Chips without Eier Größe M, 60% for Alex, 86 kcal, and 40% for Kim, 173 kcal." + without},
+		{"eat", ate2("Egg and Chips", "dinner", "0", "0"), "Removed from dinner: Egg and Chips, 60% for Alex, and 40% for Kim."},
+		{"eat", ate2("Egg and Chips", "dinner", "50%", "50%"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without}, // as the recipe says
+	})
+	if saved := k.saved(t, recipe.ID); len(saved.Ingredients) != 3 || saved.Ingredients[0].Amount != 300 {
+		t.Errorf("the recipe has changed: %+v", saved.Ingredients)
+	}
+	k.expectLevels(t, "one dinner", "Eier Größe M have, 8 pcs; Falafel have, 500 g; Marmorkuchen have, 500 g; Pommes frites low, 200 g; Skyr Natur (Milbona) have, 500 g; Zitronenkuchen have, 500 g")
+}
+
+func TestCorrectingTheDiary(t *testing.T) {
+	k := atHome(t)
+	k.log(t, map[string]any{"product_id": k.known(t, "Falafel").ID, "amount": 100, "date": "2026-12-24", "meal": "dinner"})
+	k.steps(t, []step{
+		{"correct_meal", ate2("falafel", "", "50 g", ""), "Changed for dinner yesterday: Falafel, 50 g for Alex, 72 kcal, instead of 100 g."},
+		{"eat", ate2("skyr", "lunch", "", "100 g"), "Logged for lunch: Skyr Natur (Milbona), 100 g for Kim, 144 kcal."},
+		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Changed for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
+		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Already in the diary for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
+		{"correct_meal", ate2("Skyr", "", "50 g", ""), "Changed for lunch: Skyr Natur (Milbona), 50 g for Alex, 72 kcal, instead of 100 g."},
+		{"correct_meal", ate2("Skyr", "", "", "", "to_meal", "snack"), "Changed as a snack: Skyr Natur (Milbona), 50 g for Alex, 72 kcal."},
+		{"correct_meal", ate2("Skyr", "", "", "20 g"), "! The diary has no Skyr for Kim."},
+		{"correct_meal", ate2("the pizza", "", "20 g", ""), "! I cannot find the pizza in the diary of that day."},
+		{"correct_meal", ate2("skyr", "", "", ""), "422"},
+		{"correct_meal", ate2("skyr", "", "", "", "to_food", "lemon cake"), "Removed from the snacks: Skyr Natur (Milbona), 50 g for Alex. Logged as a snack: Zitronenkuchen, 50 g for Alex, 72 kcal."},
+		{"eat", ate2("lemon cake", "lunch", "50 g", "50 g"), "Logged for lunch: Zitronenkuchen, 50 g each for Alex and Kim, 72 kcal each."},
+		{"correct_meal", ate2("cake", "", "0", ""), "? Which one do you mean: snack or lunch?"},
+		{"correct_meal", ate2("cake", "snack", "0", ""), "Removed from the snacks: Zitronenkuchen, 50 g for Alex."},
+	})
+	kcal := ate2("cake", "lunch", "", "")
+	kcal["kcal"], kcal["person2"] = 100, "50 g"
+	k.steps(t, []step{{"correct_meal", kcal, "Changed for lunch: Zitronenkuchen, 50 g for Kim, 100 kcal."}})
+	k.expectLevels(t, "the fridge follows", "Eier Größe M have, 10 pcs; Falafel have, 450 g; Marmorkuchen have, 500 g; Pommes frites have, 500 g; Skyr Natur (Milbona) have, 500 g; Zitronenkuchen have, 400 g")
+}
+
+func TestChangingTheFridgeAndTheShoppingList(t *testing.T) {
+	k := atHome(t)
+	k.need(t, "Butter", "Milk")
+	names := func(names ...string) []map[string]any {
+		var all []map[string]any
+		for _, name := range names {
+			all = append(all, map[string]any{"name": name})
+		}
+		return all
+	}
+	fridge := func(product string, more ...any) map[string]any {
+		body := map[string]any{"product": product}
+		for i := 0; i+1 < len(more); i += 2 {
+			body[more[i].(string)] = more[i+1]
+		}
+		return body
+	}
+	k.steps(t, []step{
+		{"change_product", fridge("skyr", "add", "1 pack"), "Skyr Natur (Milbona): now have, 1.5 kg."},
+		{"change_product", fridge("skyr", "left", "200 g"), "Skyr Natur (Milbona): now have, 200 g."},
+		{"change_product", fridge("skyr", "left", "low"), "Skyr Natur (Milbona): now low, 200 g."},
+		{"change_product", fridge("skyr", "kcal", 160), "Skyr Natur (Milbona): 100 g have 160 kcal, 15 g protein, 8 g fat and 2 g carbs."},
+		{"change_product", fridge("Falafel", "left", "3 pcs"), "? How many grams does one piece of Falafel weigh?"},
+		{"change_product", fridge("Falafel", "left", "2 pack", "package", "4 pcs, 100 g"), "Falafel: now have, 200 g, one package has 100 g, 4 pcs."},
+		{"change_product", fridge("Falafel", "name", "Falafel Bällchen"), "Falafel Bällchen: that is the new name."},
+		{"change_product", fridge("cake", "left", "0"), "? Which one do you mean: Marmorkuchen or Zitronenkuchen?"},
+		{"change_product", fridge("Oat cookies", "add", "200 g"), "New in the fridge: Oat cookies, have, 200 g."},
+		{"change_product", fridge("Pizza", "left", ""), "! I cannot find Pizza in the fridge."},
+		{"change_product", fridge("marble cake", "delete", true), "? Everything that the app knows about Marmorkuchen would be gone. Shall I really delete it?"},
+		{"change_product", fridge("marble cake", "delete", true, "confirmed", fmt.Sprintf("delete product %d", k.known(t, "Marmorkuchen").ID)), "Deleted: Marmorkuchen."},
+		{"shopping", map[string]any{"need": []map[string]any{{"name": "oat milk", "amount": "2 l"}, {"name": "skyr"}}, "bought": names("butter")}, "On the shopping list: Oat milk, Skyr. Bought: Butter."},
+		{"shopping", map[string]any{"bought": names("lemon cake")}, "Bought: Zitronenkuchen."},
+		{"shopping", map[string]any{"out": []string{"eier"}, "remove": []string{"oat milk"}}, "On the shopping list: Eier. Fridge: Eier Größe M: out. Off the shopping list: oat milk."},
+		{"shopping", map[string]any{"remove": []string{"caviar"}}, "! caviar is not on the shopping list."},
+	})
+	k.expectLevels(t, "at the end", "Butter have; Eier Größe M out; Falafel Bällchen have, 200 g; Oat cookies have, 200 g; Pommes frites have, 500 g; Skyr Natur (Milbona) low, 200 g; Zitronenkuchen have, 1.5 kg")
+	var open []string
+	for _, i := range k.shopping(t) {
+		if !i.IsBought && i.Name != "Milk" {
+			open = append(open, i.Name)
+			if i.Name == "Skyr" && i.ProductID == nil {
+				t.Error("nobody knows which product the skyr is")
+			}
+		}
+	}
+	if got := strings.Join(open, ", "); got != "Eier, Skyr" && got != "Skyr, Eier" {
+		t.Errorf("list = %s", got)
+	}
+}
+
+func TestTimersTasksAndFeedbackByAction(t *testing.T) {
+	k := atHome(t)
+	k.speak(t, "de")
+	k.steps(t, []step{
+		{"timer", map[string]any{"what": "start", "name": "Eier", "minutes": 10}, "Gestartet: Eier, noch 10 Minuten."},
+		{"timer", map[string]any{"what": "start", "name": "Tee", "minutes": 3}, "Gestartet: Tee, noch 3 Minuten."},
+		{"timer", map[string]any{"what": "add", "name": "Tee", "minutes": -1}, "Tee: noch 2 Minuten."},
+		{"timer", map[string]any{"what": "stop", "minutes": 10}, "Gestoppt: Eier, noch 10 Minuten."},
+		{"timer", map[string]any{"what": "stop", "all": true}, "Gestoppt: Tee, noch 2 Minuten."},
+		{"timer", map[string]any{"what": "start"}, "? Wie lange soll der Timer laufen?"},
+		{"task", map[string]any{"title": "Basilikum gießen"}, "Auf der Aufgabenliste: Basilikum gießen"},
+		{"task", map[string]any{"title": "Basilikum", "done": true}, "Basilikum gießen ist fertig."},
+		{"task", map[string]any{"title": "Basilikum", "remove": true}, "! Es gibt keine Aufgabe Basilikum."},
+		{"feedback", map[string]any{"text": "Die Zahlen sind zu klein"}, "Gespeichert, danke."},
+		{"eat", ate2("Eier", "breakfast", "2", "1"), "Eingetragen zum Frühstück: Eier Größe M, 2 pcs (120 g) für Alex, 173 kcal und 1 pcs (60 g) für Kim, 86 kcal."},
+	})
+	if got := k.collected(t); !strings.Contains(got, "Die Zahlen sind zu klein") {
+		t.Errorf("feedback = %q", got)
+	}
+}
+
+func TestLookingThingsUp(t *testing.T) {
+	k := atHome(t)
+	call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen)
+	k.log(t, map[string]any{"product_id": k.known(t, "Falafel").ID, "amount": 100, "date": "2026-12-20"})
+	for _, l := range []struct {
+		body  map[string]any
+		wants []string
+	}{
+		{map[string]any{"what": "day", "date": "2026-12-20"}, []string{"Diary of Sunday, 2026-12-20", "lunch | Alex | Falafel | 100 g | 144 kcal", "Kim in all: 0 kcal"}},
+		{map[string]any{"what": "days", "date": "2026-12-01"}, []string{"2026-12-20 | Alex | 144 kcal", "On average, Alex had 144 kcal"}},
+		{map[string]any{"what": "recipe", "name": "ramen"}, []string{"Spicy Miso Ramen", "2. Simmer broth: Add stock and miso."}},
+		{map[string]any{"what": "product", "name": "lemon cake"}, []string{"Zitronenkuchen = lemon cake, cake | have, 500 g | 1 pack 1 kg | 144 kcal", "values from manual"}},
+	} {
+		got := k.act(t, "look_up", l.body)
+		for _, want := range l.wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("%v: no %q in\n%s", l.body, want, got)
+			}
+		}
+	}
+	if got := k.act(t, "look_up", map[string]any{"what": "recipe", "name": "goulash"}); got != "404" {
+		t.Errorf("a recipe that nobody has = %s", got)
+	}
+}

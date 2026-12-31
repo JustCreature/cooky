@@ -122,6 +122,7 @@ type NewEntry struct {
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate,label,off" default:"manual" doc:"With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure the values are, in percent. Required unless the source is manual"`
+	Portion    string `json:"-"` // what the macros are of, such as "500 ml"
 }
 
 // Packaged reports whether the food came from a package that people can buy again: somebody has seen its barcode or its nutrition table.

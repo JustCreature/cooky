@@ -398,6 +398,11 @@ func (s *Voice) shopping(ctx context.Context, heard string, l language) (string,
 	if err != nil {
 		return "", err
 	}
+	return cmp.Or(l.shopped(done), l.say("I found nothing to change on the shopping list.")), nil
+}
+
+// shopped says what a report about shopping has changed.
+func (l language) shopped(done domain.ShoppingUpdate) string {
 	for i, change := range done.Stock { // like "Milk: low"
 		if level := strings.LastIndex(change, ": ") + 2; level >= 2 {
 			done.Stock[i] = change[:level] + l.say(change[level:])
@@ -412,8 +417,5 @@ func (s *Voice) shopping(ctx context.Context, heard string, l language) (string,
 			parts = append(parts, l.say(group.sentence, strings.Join(group.names, ", ")))
 		}
 	}
-	if len(parts) == 0 {
-		return l.say("I found nothing to change on the shopping list."), nil
-	}
-	return strings.Join(parts, " "), nil
+	return strings.Join(parts, " ")
 }

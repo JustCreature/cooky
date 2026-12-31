@@ -113,12 +113,16 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 
 	feedback := service.NewFeedback(repo.NewFeedback(db), speech, quick, hub, now)
 
+	actions := service.NewActions(service.ActionServices{
+		Macros: macros, Fridge: fridge, Recipes: recipes, Notes: improviser, Cooking: cooking, Timers: timers, Clock: clock, Home: home, Ambient: ambient, Feedback: feedback,
+		Scanner: scanner, Matcher: matcher, Settings: settings, Zone: cfg.Zone, Now: now,
+	})
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
 	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Improviser: improviser, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, clock, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Hub: hub, Journal: book, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, clock, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Actions: actions, Hub: hub, Journal: book, Web: web,
 	})
 
 	var notify func(context.Context, string) error

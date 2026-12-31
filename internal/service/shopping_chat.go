@@ -29,8 +29,8 @@ Never guess: leave a field empty when the message says nothing about it.
 
 // UpdateShopping applies a report such as "bought everything except lemon" to the shopping list and the fridge.
 func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.ShoppingUpdate, error) {
-	done := domain.ShoppingUpdate{Counted: map[int64]float64{}}
-	list, err := s.stillNeeded(ctx)
+	done := domain.ShoppingUpdate{}
+	list, err := s.fridge.stillNeeded(ctx)
 	if err != nil {
 		return done, err
 	}
@@ -46,29 +46,39 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	if err != nil {
 		return done, err
 	}
-	type wanted struct {
-		Name     string `json:"name"`
-		Quantity string `json:"quantity"`
-		Category string `json:"category"`
-	}
-	var plan struct {
-		Bought  []int64 `json:"bought_ids"`
-		Restock []struct {
-			ID       int64  `json:"id"`
-			Quantity string `json:"quantity"`
-		} `json:"restock"`
-		Extra []wanted `json:"bought_extra"`
-		Add   []wanted `json:"add"`
-		Stock []struct {
-			ID       int64  `json:"id"`
-			Level    string `json:"level"`
-			Quantity string `json:"quantity"`
-		} `json:"stock"`
-	}
+	var plan shoppingPlan
 	if err := s.quick.JSON(ctx, shoppingRules+naming, question, shoppingSchema(), &plan); err != nil {
 		return done, err
 	}
+	return s.fridge.shop(ctx, plan, list, products)
+}
 
+// shoppingPlan is what somebody has reported about goods, with the ids of the shopping list and of the fridge.
+type shoppingPlan struct {
+	Bought  []int64       `json:"bought_ids"`
+	Restock []stockReport `json:"restock"`
+	Extra   []wantedGoods `json:"bought_extra"`
+	Add     []wantedGoods `json:"add"`
+	Stock   []stockReport `json:"stock"`
+}
+
+type stockReport struct {
+	ID       int64  `json:"id"`
+	Level    string `json:"level"` // only of stock
+	Quantity string `json:"quantity"`
+}
+
+type wantedGoods struct {
+	Name     string `json:"name"`
+	Quantity string `json:"quantity"`
+	Category string `json:"category"`
+	product  *int64 // when somebody knows it already
+}
+
+// shop does what somebody has reported. The list has only what is still needed.
+func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.ShoppingItem, products []domain.Product) (domain.ShoppingUpdate, error) {
+	done := domain.ShoppingUpdate{Counted: map[int64]float64{}}
+	var err error
 	// Gemini only suggests. Ids that do not exist are dropped instead of failing the whole message, and
 	// something that it puts into several fields counts once.
 	bought := map[string]bool{} // by name, because some of it is not in the fridge yet
@@ -94,7 +104,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		}
 	}
 	if len(ids) > 0 {
-		if err := s.fridge.Buy(ctx, ids...); err != nil {
+		if err := s.Buy(ctx, ids...); err != nil {
 			return done, err
 		}
 	}
@@ -117,7 +127,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	}
 	for _, p := range products {
 		if amount, ok := restock[p.ID]; ok && buy(p.Name) {
-			if done.Counted[p.ID], err = s.fridge.Restock(ctx, p.ID, amount); err != nil {
+			if done.Counted[p.ID], err = s.Restock(ctx, p.ID, amount); err != nil {
 				return done, err
 			}
 		}
@@ -131,7 +141,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 			if amount, ok := p.Amount(change.Quantity); ok && change.Level != domain.StockOut {
 				left = &amount
 			}
-			if err := s.fridge.SetStock(ctx, p.ID, change.Level, left); err != nil {
+			if err := s.SetStock(ctx, p.ID, change.Level, left); err != nil {
 				return done, err
 			}
 			p.Report(change.Level, left)
@@ -145,7 +155,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		if !buy(draft.Name) {
 			continue
 		}
-		product, err := s.fridge.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping})
+		product, err := s.AddProduct(ctx, draft, domain.Origin{Source: domain.SourceShopping})
 		if err != nil {
 			return done, err
 		}
@@ -156,7 +166,7 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 		if p := findProduct(products, name.Name); name.Name == "" || bought[nameKey(name.Name)] || p != nil && bought[nameKey(p.Name)] {
 			continue // it is at home now
 		}
-		if err := s.fridge.AddToList(ctx, domain.ShoppingItem{Name: name.Name, Quantity: item.Quantity, StoreCategory: name.Category}); err != nil {
+		if err := s.AddToList(ctx, domain.ShoppingItem{Name: name.Name, Quantity: item.Quantity, StoreCategory: name.Category, ProductID: item.product}); err != nil {
 			return done, err
 		}
 		done.Added = append(done.Added, name.Name)
@@ -170,8 +180,9 @@ func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.
 	return done, err
 }
 
-func (s *Assistant) stillNeeded(ctx context.Context) ([]domain.ShoppingItem, error) {
-	list, err := s.fridge.ShoppingList(ctx)
+// stillNeeded is the shopping list without what was bought.
+func (s *Fridge) stillNeeded(ctx context.Context) ([]domain.ShoppingItem, error) {
+	list, err := s.ShoppingList(ctx)
 	return slices.DeleteFunc(list, func(i domain.ShoppingItem) bool { return i.IsBought }), err
 }
 
