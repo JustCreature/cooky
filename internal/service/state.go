@@ -267,10 +267,10 @@ func (s *Actions) day(ctx context.Context, k kitchen, date string) (string, erro
 		if sum.FiberUnknown > 0 {
 			b.WriteString(" or more")
 		}
-		if p.Goals.Kcal > 0 {
+		if p.Goals.Kcal > 0 && date == k.today {
 			fmt.Fprintf(&b, "; the goal is %.0f kcal, so %.0f are left", p.Goals.Kcal, p.Goals.Kcal-sum.Kcal)
 		}
-		if p.Goals.By == domain.GoalMacros {
+		if p.Goals.By == domain.GoalMacros && date == k.today {
 			fmt.Fprintf(&b, ", and %s P %s F %s C", number(p.Goals.Protein), number(p.Goals.Fat), number(p.Goals.Carbs))
 		}
 		b.WriteString("\n")

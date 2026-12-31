@@ -270,7 +270,7 @@ func TestChangingTheFridgeAndTheShoppingList(t *testing.T) {
 	names := func(names ...string) []map[string]any {
 		var all []map[string]any
 		for _, name := range names {
-			all = append(all, map[string]any{"name": name})
+			all = append(all, map[string]any{"name": name, "amount": ""})
 		}
 		return all
 	}
@@ -294,7 +294,7 @@ func TestChangingTheFridgeAndTheShoppingList(t *testing.T) {
 		{"change_product", fridge("Pizza", "left", ""), "! I cannot find Pizza in the fridge."},
 		{"change_product", fridge("marble cake", "delete", true), "? Everything that the app knows about Marmorkuchen would be gone. Shall I really delete it?"},
 		{"change_product", fridge("marble cake", "delete", true, "confirmed", fmt.Sprintf("delete product %d", k.known(t, "Marmorkuchen").ID)), "Deleted: Marmorkuchen."},
-		{"shopping", map[string]any{"need": []map[string]any{{"name": "oat milk", "amount": "2 l"}, {"name": "skyr"}}, "bought": names("butter")}, "On the shopping list: Oat milk, Skyr. Bought: Butter."},
+		{"shopping", map[string]any{"need": []map[string]any{{"name": "oat milk", "amount": "2 l"}, {"name": "skyr", "amount": ""}}, "bought": names("butter")}, "On the shopping list: Oat milk, Skyr. Bought: Butter."},
 		{"shopping", map[string]any{"bought": names("lemon cake")}, "Bought: Zitronenkuchen."},
 		{"shopping", map[string]any{"out": []string{"eier"}, "remove": []string{"oat milk"}}, "On the shopping list: Eier. Fridge: Eier Größe M: out. Off the shopping list: oat milk."},
 		{"shopping", map[string]any{"remove": []string{"caviar"}}, "! caviar is not on the shopping list."},

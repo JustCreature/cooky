@@ -2245,7 +2245,7 @@ export interface components {
              * @description Only when it was not today
              */
             date?: string;
-            /** @description It is not from this kitchen, but from a restaurant or a shop */
+            /** @description It is not from this kitchen, but from a restaurant or a snack bar */
             elsewhere?: boolean;
             /** @description One product or recipe, with its name from the list. When several fit, only the word that they have used, and the app asks. When none fits, a short name such as Döner */
             food: string;
@@ -2257,7 +2257,7 @@ export interface components {
             /** @description Only for food with a photo of its package */
             package?: components["schemas"]["EatenPackage"];
             /**
-             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none
+             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
              * @example 100 g
              */
             person1?: string;
@@ -3530,10 +3530,10 @@ export interface components {
         };
         RecipeItem: {
             /**
-             * @description In g, ml, pcs, tbsp, tsp or pack. Leave it out when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs
+             * @description In g, ml, pcs, tbsp, tsp or pack, and empty when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs
              * @example 300 g
              */
-            amount?: string;
+            amount: string;
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @description As in the fridge, when it is there */
@@ -4058,10 +4058,10 @@ export interface components {
         };
         Wanted: {
             /**
-             * @description Only when they have said it
+             * @description Empty when they have not said it
              * @example 2 l
              */
-            amount?: string;
+            amount: string;
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /** @description As on the list or in the fridge, when it is there */
