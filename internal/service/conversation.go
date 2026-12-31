@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
@@ -387,21 +386,19 @@ func (d *done) again(w voiceWish, at time.Time) bool {
 	return at.Before(d.at) && w.Kind == d.wish.Kind && slices.Contains([]string{voiceApp, voiceShopping, voiceTask, voiceNote}, w.Kind) && w.Dish == d.wish.Dish && alike(w.Heard, d.wish.Heard)
 }
 
-// alike reports whether two sentences say the same with nearly the same words. Another number is something else.
+// small are words that people add or leave out when they say something again. Any other word makes it something else, such as a number or a name, but
+// also "we" instead of "I".
+var small = tokens(`yes okay ok please now just hey well and so for to in on at is it that this can could would like
+	ja bitte jetzt mal und also für zu zum zur im in auf kannst könntest да пожалуйста сейчас и в на для`)
+
+// alike reports whether two sentences say the same, apart from small words.
 func alike(a, b string) bool {
-	x, y := tokens(a), tokens(b)
-	number := func(word string) bool { return strings.ContainsFunc(word, unicode.IsDigit) }
-	differ := 0
-	for _, pair := range [][2][]string{{x, y}, {y, x}} {
-		for _, word := range pair[0] {
-			if !slices.Contains(pair[1], word) {
-				if differ++; number(word) {
-					return false
-				}
-			}
-		}
+	matters := func(text string) []string {
+		words := slices.DeleteFunc(tokens(text), func(word string) bool { return slices.Contains(small, word) })
+		slices.Sort(words)
+		return words
 	}
-	return differ*4 <= len(x)+len(y) // three of four words are the same
+	return slices.Equal(matters(a), matters(b))
 }
 
 // hearing collects what the microphone has heard since the last call.
