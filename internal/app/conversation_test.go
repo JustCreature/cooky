@@ -474,3 +474,33 @@ func TestWhatPeopleRepeatWhileTheyWaitIsDoneOnce(t *testing.T) {
 		t.Error("the assistant does not know what was really said")
 	}
 }
+
+// "No, only 50 g": the model said "One moment" and did nothing, until somebody said the next sentence.
+func TestTheModelIsRemindedOfWhatItHasPromised(t *testing.T) {
+	k := start(t)
+	k.startTimer(t, "Eggs", 300)
+	more := `{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"adjust","text":"two more minutes for the eggs","timer":"Eggs","minutes":2}}]}}`
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(said("One moment."), finished, heard("Two more minutes "), heard("for the eggs.")) // the words can come later than the reaction
+		if reminder := gemini.hear("realtimeInput"); !strings.Contains(reminder, "you have not called kitchen") || !strings.Contains(reminder, "Two more minutes for the eggs.") {
+			t.Errorf("reminder = %s", reminder)
+		}
+		gemini.send(said("One "), more, said("moment."), finished) // this time, it does what it says
+		if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Eggs: 7 minutes left.") {
+			t.Errorf("answer = %s", answer)
+		}
+		gemini.send(said("Seven minutes."), finished, heard("Thank you."), said("You are welcome."), finished)
+		time.Sleep(3500 * time.Millisecond) // longer than it may keep people waiting
+		gemini.send(goodbye)
+	})
+	conn, _ := k.converse(t, false, k.URL)
+	happenings(t, conn)
+	k.expectTimers(t, "at the end", "Eggs 420")
+	var reminded []string
+	for _, e := range k.journal(t, "reminded") {
+		reminded = append(reminded, fmt.Sprint(e["text"]))
+	}
+	if len(reminded) != 1 {
+		t.Errorf("reminded of %q, want only of the first sentence", reminded)
+	}
+}

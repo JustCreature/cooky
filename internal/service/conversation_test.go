@@ -15,6 +15,7 @@ type quietLine struct{ moments chan gemini.Moment }
 func (quietLine) Hear([]byte) error                      { return nil }
 func (quietLine) Answer(gemini.Call, string, bool) error { return nil }
 func (quietLine) Remind(string) error                    { return nil }
+func (quietLine) Urge(string) error                      { return nil }
 func (l quietLine) Next() (gemini.Moment, error)         { return <-l.moments, nil }
 
 type lastEvent struct{ typ string }

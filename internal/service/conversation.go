@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ const (
 	alwaysQuiet = 30 * time.Second // the same when the microphone is always on. The words of a sentence only come at its end
 	partingTime = 3 * time.Second  // the same after a goodbye
 	unsaidTime  = 5 * time.Second  // after this, the model has forgotten to say a result
+	promiseTime = 3 * time.Second  // after this, it has forgotten to do what it has promised
 	longestTalk = 10 * time.Minute
 	recently    = 5 * time.Minute // so long, a new conversation can refer to the last one
 
@@ -227,6 +229,10 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 	unsaid := ""
 	reminder := time.NewTimer(unsaidTime)
 	defer reminder.Stop()
+	var turn promise
+	forgotten := time.NewTimer(promiseTime)
+	forgotten.Stop()
+	defer forgotten.Stop()
 	end := func(reason string) (string, error) {
 		return reason, screen.Show(domain.VoiceEvent{Type: domain.VoiceEnd})
 	}
@@ -258,6 +264,13 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 				journal.Write(ctx, journal.Reminded, "text", unsaid)
 				err, unsaid = talk.Remind(unsaid), ""
 			}
+		case <-forgotten.C:
+			if words := strings.TrimSpace(turn.heard); words != "" {
+				slog.InfoContext(ctx, "the model has promised something and called nothing")
+				journal.Write(ctx, journal.Reminded, "text", words)
+				err = talk.Urge(words)
+			}
+			turn = promise{}
 		case <-quiet.C:
 			if waiting == 0 && wait == partingTime {
 				return end(endGoodbye)
@@ -288,6 +301,11 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 				wait = partingTime
 			}
 			hush() // whoever says goodbye may finish the sentence
+			if open, changed := turn.add(m); open && changed {
+				forgotten.Reset(promiseTime)
+			} else if changed {
+				forgotten.Stop()
+			}
 			if m.Calls != nil {
 				waiting++
 				calls <- order{m.Calls, time.Now()}
@@ -300,6 +318,37 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			return reason, err
 		}
 	}
+}
+
+// promise is what the model still has to do. Sometimes it says "One moment", as it should before it calls the app, and then it calls nothing. Without the next
+// sentence of somebody, "no, only 50 g" was never corrected.
+type promise struct {
+	heard, said string // since the last call
+	called      bool   // in this turn
+	open        bool
+}
+
+var promised = regexp.MustCompile(`(?i)moment|second|sekunde|augenblick|секунд|момент|минут`)
+
+const promiseWords = 8 // more of them are an answer
+
+// add follows the conversation. It returns whether something is still open, and whether that is news: the words of a sentence can come after the reaction to it.
+func (p *promise) add(m gemini.Moment) (open, changed bool) {
+	if m.Calls != nil {
+		*p = promise{called: true}
+		return false, true
+	}
+	p.heard, p.said = p.heard+m.Heard, p.said+m.Said
+	if !m.Finished {
+		return p.open, p.open && m.Heard != ""
+	}
+	said := strings.Fields(p.said)
+	p.open = !p.called && promised.MatchString(p.said) && len(said) <= promiseWords || p.open && len(said) == 0
+	p.called, p.said = false, ""
+	if !p.open {
+		p.heard = ""
+	}
+	return p.open, true
 }
 
 // whyOver says why the context of a conversation has ended, or returns the other reason when it has not.

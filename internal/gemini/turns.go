@@ -19,7 +19,10 @@ const (
 	longestWait = 25 * time.Second // how long it is better to wait for a model than to give up
 	shortRest   = 10 * time.Minute // how long a slow model is asked last. It doubles every time, because overload can last for hours
 	longestRest = 2 * time.Hour
-	forever     = time.Duration(math.MaxInt64) // how long nobody would like to wait for a model that is overloaded
+	// A free key has 500 requests a day for a Lite model, and only 20 for the others, so trying it again costs little. With the same rest for all, 3.5 Flash-Lite
+	// was asked last most of the time, because it is overloaded for a moment once in 14 questions, and the weaker 3.1 answered three times as often.
+	shortLite, longestLite = time.Minute, 10 * time.Minute
+	forever                = time.Duration(math.MaxInt64) // how long nobody would like to wait for a model that is overloaded
 )
 
 // turn is a model that will be asked when it is ready.
@@ -150,9 +153,12 @@ func (g *Gemini) tooSlow(model string, waited time.Duration) {
 	defer g.mu.Unlock()
 	now, r := time.Now(), g.slow[model]
 	if now.After(r.until) { // otherwise another question has noticed it at the same time
-		takes := shortRest
-		if now.Sub(r.until) < longestRest {
-			takes = min(2*r.takes, longestRest)
+		takes, longest := shortRest, longestRest
+		if strings.HasSuffix(model, "-lite") {
+			takes, longest = shortLite, longestLite
+		}
+		if now.Sub(r.until) < longest {
+			takes = min(2*r.takes, longest)
 		}
 		r = rest{until: now.Add(takes), takes: takes}
 		slog.Info("gemini model is asked last for a while", "model", model, "for", takes)

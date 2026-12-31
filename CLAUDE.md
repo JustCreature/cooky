@@ -46,6 +46,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   how long somebody waits before the next one is asked as well. The lists (strong, fast, live) are in `config/gemini-free.env` and `gemini-paid.env`,
   and `GEMINI_PLAN` chooses between them. What is known about overloaded models is shared by all tasks (`Gemini.tooSlow`). Questions with a fixed set of answers go to the `Judge`.
   When its decision model does not answer, others do and say "certain", "likely" or "guess" (`sureness`): a limit for the confidence has to work with both.
+- A slow or overloaded model is asked last for a while: a Lite model for 1 to 10 minutes, the others for 10 minutes to 2 hours, because those have only 20 requests a day (`turns.go`). With the same rest for all, the weaker 3.1 Flash-Lite
+  answered three times as often as 3.5, which passes the whole exam.
 - Conversations by voice go through our server (`Voice.Converse`), which has the key and the tools: the same actions as a single command (`Voice.act`).
   The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
 - With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
