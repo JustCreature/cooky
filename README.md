@@ -25,7 +25,7 @@ make run                # http://127.0.0.1:8080
 4. Each of you sends `/start` once. Telegram does not let bots write first, so timer alerts need this.
 
 Just write what you want: "I had two eggs and a döner", "The tofu has 150 kcal, not 178", "How much protein is left for today?",
-"Pause the music". The assistant knows every endpoint of the app, chooses the right ones and calls them. It asks before it deletes
+"Pause the music". The assistant chooses what to do, and the app does it, calculates, and says what has changed. When something is not clear, it asks: "The lemon cake or the marble cake?" It also asks before it deletes
 something, and answers ordinary questions, too. "We split a big döner 50/50" logs half of it for each of you. It sees the last 10 messages of the chat; "read the last 30" gives it more.
 
 The bot asks each of you once for your name. `/name Alex`, "call me Alex" or *Names & goals* on the Macros tab change it. There you also choose
