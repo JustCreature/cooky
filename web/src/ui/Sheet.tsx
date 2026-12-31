@@ -17,7 +17,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
             <Text role="heading" style={styles.title}>{title}</Text>
             <Button label="✕" name="Close" onPress={onClose} />
           </View>
-          <ScrollView contentContainerStyle={styles.content}>{children}</ScrollView>
+          <ScrollView style={styles.scroller} contentContainerStyle={styles.content}>{children}</ScrollView>
         </View>
       </View>
     </Modal>
@@ -39,5 +39,6 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: { flex: 1, color: color.text, fontSize: 20, fontWeight: "700" },
-  content: { gap: 12 },
+  scroller: { margin: -4 },
+  content: { gap: 12, padding: 4 }, // room for the frame of a field that has the focus
 });

@@ -225,8 +225,11 @@ test("shows fiber only in the details, and knows it from what is unknown", async
   await expect(page.getByRole("group", { name: "Rye bread" })).toContainText("200 kcal · P 8 F 2 C 40");
   await expect(page.getByText(/fiber/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Edit Rye bread" }).click();
-  await expect(page.getByRole("textbox", { name: "Fiber (estimated)" })).toHaveValue("9");
-  await page.getByRole("textbox", { name: "Fiber (estimated)" }).fill("8,5");
+  const field = page.getByRole("textbox", { name: "Fiber" });
+  await expect(field).toHaveValue("9");
+  await expect(page.getByText("fiber estimated")).toBeVisible();
+  await field.fill("8,5");
+  await expect(page.getByText("fiber estimated")).toBeHidden();
   await page.getByRole("button", { name: "Save product" }).click();
   await expect(page.getByRole("button", { name: "Save product" })).toBeHidden();
   const [bread] = (await (await request.get("/api/fridge/products")).json()) as { id: number; fiber_100g: number; fiber_source: string }[];

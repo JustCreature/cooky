@@ -8,14 +8,16 @@ interface PillsProps<T extends string> {
   options: readonly { value: T; label: string; tint?: string }[];
   value: T | undefined;
   onChange: (value: T) => void;
+  /** Smaller, and in one line. */
+  small?: boolean;
 }
 
 /** A row of choices of which one is selected. */
-export function Pills<T extends string>({ label, options, value, onChange }: PillsProps<T>) {
+export function Pills<T extends string>({ label, options, value, onChange, small }: PillsProps<T>) {
   return (
-    <View role="radiogroup" aria-label={label} style={styles.row}>
+    <View role="radiogroup" aria-label={label} style={[styles.row, small && styles.line]}>
       {options.map((option) => (
-        <Pill key={option.value} role="radio" {...option} selected={option.value === value} onPress={() => onChange(option.value)} />
+        <Pill key={option.value} role="radio" {...option} small={small} selected={option.value === value} onPress={() => onChange(option.value)} />
       ))}
     </View>
   );
