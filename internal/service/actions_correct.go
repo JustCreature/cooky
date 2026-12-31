@@ -36,6 +36,11 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		in.Part = ""
 	}
 	in.Part = cmp.Or(in.Part, part)
+	if len(all) > 1 || in.ToPerson+in.ToMeal+in.ToDate+in.ToFood != "" || in.Kcal != nil { // "Kim had none" is true already when the diary has nothing for Kim
+		all = slices.DeleteFunc(all, func(e eater) bool {
+			return e.had.Nothing() && !slices.ContainsFunc(entries, func(o domain.MacroEntry) bool { return o.Person == e.person })
+		})
+	}
 	day, err := s.Macros.Day(ctx, entries[0].Date)
 	if err != nil {
 		return domain.Outcome{}, err
