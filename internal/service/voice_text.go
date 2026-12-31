@@ -120,6 +120,7 @@ var inGerman = map[string]string{
 	"100 %s have %s kcal, %s g protein, %s g fat and %s g carbs": "100 %s haben %s kcal, %s g Eiweiß, %s g Fett und %s g Kohlenhydrate",
 	"%s is not on the shopping list.":                            "%s steht nicht auf der Einkaufsliste.",
 	"Off the shopping list: %s.":                                 "Von der Einkaufsliste entfernt: %s.",
+	"What was checked off is gone from the list.":                "Was abgehakt war, ist von der Liste weg.",
 	"There is no task %s.":                                       "Es gibt keine Aufgabe %s.",
 	"Off the tasks: %s.":                                         "Keine Aufgabe mehr: %s.",
 	"Stored, thank you.":                                         "Gespeichert, danke.",

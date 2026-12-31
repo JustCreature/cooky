@@ -351,7 +351,7 @@ func (b *bite) packaged(ctx context.Context, found []food) (domain.Outcome, erro
 			b.Scanner.uploads.Remove(ctx, facts.Draft.Image) // the package gets its own
 		}
 	}
-	entry := domain.NewEntry{Date: b.in.Date, Meal: b.in.Meal, ProductID: id, Name: b.in.Food, Barcode: pack.Barcode, Category: pack.Category, Image: pack.Photo}
+	entry := domain.NewEntry{Date: b.in.Date, Meal: b.in.Meal, ProductID: id, Name: b.in.Food, Barcode: pack.Barcode, Category: pack.Category, Image: pack.Photo, Photos: pack.Photos}
 	if values, ok := b.in.Values.Per100(); ok {
 		entry.Per100, entry.Source, entry.Confidence = &values.GivenMacros, values.Source, values.Confidence
 	}

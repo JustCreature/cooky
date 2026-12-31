@@ -482,7 +482,7 @@ func TestTheAssistantCannotReplaceAProduct(t *testing.T) {
 		plan(t, "It is smoked tofu now.", 0, fmt.Sprintf(`PATCH /api/fridge/products/%d {"name":"Smoked tofu"}`, tofu.ID)))
 	k.remote.telegram.receive(partnerA, "the tofu is smoked")
 	k.waitForMessage(t, "to 101: It is smoked tofu now.")
-	if asked := k.seen(); !strings.Contains(asked, "there is no such endpoint") || strings.Contains(asked, "PUT /api/fridge/products/{id}") || !strings.Contains(asked, "PATCH /api/fridge/products/{id}:") {
+	if asked := k.seen(); !strings.Contains(asked, "there is no such endpoint") || strings.Contains(asked, "PUT /api/fridge/products/{id}") {
 		t.Error("the assistant can still replace a product")
 	}
 	if p := k.known(t, "Smoked tofu"); p.Package == nil || *p.Package != 400 {

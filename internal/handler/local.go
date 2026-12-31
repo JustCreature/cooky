@@ -37,6 +37,20 @@ func confirm(method, path string) string {
 	return ""
 }
 
+// area is the part of the app that an endpoint belongs to, as the assistant names it. People change their names and goals as they change a setting.
+func area(tag, path string) string {
+	switch {
+	case strings.HasPrefix(path, "/api/household"), tag == "Feedback":
+		return "settings"
+	case tag == "Assistant":
+		return "recipes"
+	}
+	return strings.ToLower(tag)
+}
+
+// onlyApp are fields that the app fills in, and that the assistant does not know.
+var onlyApp = []string{"confirmed", "photos"}
+
 // Local lets the assistant use the endpoints without a network. Every call goes through the same validation as one from a screen.
 type Local struct{ Handler http.Handler }
 
@@ -54,10 +68,11 @@ var endpoints = sync.OnceValue(func() []domain.Endpoint {
 			http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodPut: item.Put, http.MethodPatch: item.Patch, http.MethodDelete: item.Delete,
 		} {
 			if op != nil && !slices.Contains(notForTheAssistant, method+" "+path) {
-				list = append(list, domain.Endpoint{
-					Method: method, Path: path, Summary: op.Summary, Input: describeInput(op, spec.Components.Schemas),
-					Confirm: confirm(method, path),
-				})
+				e := domain.Endpoint{Method: method, Path: path, Summary: op.Summary, Input: describeInput(op, spec.Components.Schemas), Confirm: confirm(method, path), Area: area(op.Tags[0], path)}
+				if e.Action() != "" {
+					e.Schema = plainSchema(op.RequestBody.Content["application/json"].Schema, spec.Components.Schemas)
+				}
+				list = append(list, e)
 			}
 		}
 	}
@@ -117,11 +132,16 @@ func describeSchema(s *huma.Schema, schemas huma.Registry) string {
 	case s.Type == huma.TypeObject:
 		names := make([]string, 0, len(s.Properties))
 		for name, property := range s.Properties {
-			if property.ContentEncoding == "" && !property.ReadOnly { // no files, and nothing that only the app can set
+			if property.ContentEncoding == "" && !property.ReadOnly && !slices.Contains(onlyApp, name) { // no files, and nothing that only the app can set
 				names = append(names, name)
 			}
 		}
-		slices.Sort(names)
+		slices.SortFunc(names, func(a, b string) int { // what is required goes first
+			if x, y := slices.Contains(s.Required, a), slices.Contains(s.Required, b); x != y {
+				return map[bool]int{true: -1, false: 1}[x]
+			}
+			return strings.Compare(a, b)
+		})
 		for i, name := range names {
 			names[i] = field(name, s.Properties[name], slices.Contains(s.Required, name), schemas)
 		}
@@ -130,6 +150,29 @@ func describeSchema(s *huma.Schema, schemas huma.Registry) string {
 		return s.Format
 	}
 	return s.Type
+}
+
+// plainSchema is what Gemini needs to know about a schema: how an answer has to look. What the fields mean is in the description.
+func plainSchema(s *huma.Schema, schemas huma.Registry) map[string]any {
+	if s.Ref != "" {
+		s = schemas.SchemaFromRef(s.Ref)
+	}
+	plain := map[string]any{"type": s.Type}
+	switch {
+	case len(s.Enum) > 0:
+		plain["enum"] = s.Enum
+	case s.Type == huma.TypeArray:
+		plain["items"] = plainSchema(s.Items, schemas)
+	case s.Type == huma.TypeObject:
+		properties := map[string]any{}
+		for name, property := range s.Properties {
+			if !slices.Contains(onlyApp, name) {
+				properties[name] = plainSchema(property, schemas)
+			}
+		}
+		plain["properties"], plain["required"] = properties, s.Required
+	}
+	return plain
 }
 
 // byAssistant marks the calls of the assistant in their context. It writes them into the journal itself, with everything around them.

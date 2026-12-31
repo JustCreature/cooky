@@ -355,3 +355,113 @@ func TestLookingThingsUp(t *testing.T) {
 		t.Errorf("a recipe that nobody has = %s", got)
 	}
 }
+
+// does is an answer of Gemini with actions, such as `eat {"food":"skyr"}`.
+func does(t *testing.T, reply, rest string, actions ...string) string {
+	t.Helper()
+	list := []map[string]any{}
+	for _, a := range actions {
+		name, body, _ := strings.Cut(a, " ")
+		fields := map[string]any{}
+		if err := json.Unmarshal([]byte(body), &fields); err != nil {
+			t.Fatal(err)
+		}
+		fields["do"] = name
+		list = append(list, fields)
+	}
+	out, err := json.Marshal(map[string]any{"actions": list, "read_messages": 0, "reply": reply, "rest": rest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// asks is a kitchen where every sentence goes to the assistant.
+func (k kitchen) asks(t *testing.T, talk ...[3]string) {
+	t.Helper()
+	var plans []string
+	for _, turn := range talk {
+		if turn[1] != "" {
+			plans = append(plans, strings.Split(turn[1], "\n")...)
+		}
+		k.hears(turn[0], "app", "", 0, 0)
+	}
+	k.operate(plans...)
+	for _, turn := range talk {
+		if got := k.say(t, turn[0]); got != turn[2] {
+			t.Errorf("%q:\n%s\nwant\n%s", turn[0], got, turn[2])
+		}
+	}
+}
+
+// everything is what Gemini was asked until now.
+func (k kitchen) everything() string {
+	k.remote.gemini.mu.Lock()
+	defer k.remote.gemini.mu.Unlock()
+	return strings.ReplaceAll(strings.Join(k.remote.gemini.all, "\n"), `\`, "")
+}
+
+func TestTheAssistantActs(t *testing.T) {
+	k := atHome(t)
+	k.asks(t,
+		// The app says what was done, and not the model, which does not know that yet.
+		[3]string{"We both had 100 g of skyr", does(t, "I have added 500 g!", "", `eat {"food":"skyr","meal":"breakfast","person1":"100 g","person2":"100 g"}`), "Logged for breakfast: Skyr Natur (Milbona), 100 g each for Alex and Kim, 144 kcal each."},
+		[3]string{"Alex had cake, 50 g, and is there any milk?", does(t, "", "There is no milk at home.", `eat {"food":"cake","meal":"snack","person1":"50 g"}`), "There is no milk at home. Which one do you mean: Marmorkuchen or Zitronenkuchen?"},
+		// The answer to a question is complete with what was said before.
+		[3]string{"The lemon one", does(t, "", "", `eat {"food":"lemon cake","meal":"snack","person1":"50 g"}`), "Logged as a snack: Zitronenkuchen, 50 g for Alex, 72 kcal."},
+		// Twice in one answer is once.
+		[3]string{"One more pack of falafel", does(t, "", "", `change_product {"product":"falafel","add":"1 pack"}`, `change_product {"product":"falafel","add":"1 pack"}`), "Falafel: now have, 1.5 kg."},
+		// What is refused goes back to the model, and what it looks up as well.
+		[3]string{"Alex had a döner. How much is that today?", does(t, "", "", `eat {"food":"Döner","meal":"lunch","person1":"100%"}`, `look_up {"what":"day"}`) + "\n" +
+			does(t, "", "", `eat {"food":"Döner","meal":"lunch","person1":"100%","values":{"of":"1 pcs","kcal":700,"protein":40,"fat":30,"carbs":60}}`, `look_up {"what":"day","date":"2026-12-25"}`) + "\n" +
+			does(t, "That makes 916 kcal.", ""), "Logged for lunch: Döner, 100% for Alex, 700 kcal. That makes 916 kcal."},
+		// Something that depends on the food before waits for the answer.
+		[3]string{"I had two falafel, and 300 g are left", does(t, "", "", `eat {"food":"falafel","meal":"dinner","person1":"2 pcs"}`, `change_product {"product":"falafel","left":"300 g"}`), "How many grams does one piece of Falafel weigh?"},
+		[3]string{"20 grams", does(t, "", "", `eat {"food":"falafel","meal":"dinner","person1":"2 pcs","piece":"20 g"}`, `change_product {"product":"falafel","left":"300 g"}`), "Logged for dinner: Falafel, 2 pcs (40 g) for Alex, 58 kcal. Falafel: now have, 300 g."},
+		// Nothing is deleted without a yes, and only what they have been asked.
+		[3]string{"Forget the marble cake", does(t, "", "", `change_product {"product":"marble cake","delete":true}`), "Everything that the app knows about Marmorkuchen would be gone. Shall I really delete it?"},
+		[3]string{"Yes", does(t, "", "", `change_product {"product":"Marmorkuchen","delete":true}`), "Deleted: Marmorkuchen."},
+		[3]string{"And the fries", does(t, "", "", `change_product {"product":"Pommes frites","delete":true}`), "Everything that the app knows about Pommes frites would be gone. Shall I really delete it?"},
+	)
+	k.expectLevels(t, "after that", "Eier Größe M have, 10 pcs; Falafel have, 300 g; Pommes frites have, 500 g; Skyr Natur (Milbona) have, 300 g; Zitronenkuchen have, 450 g")
+	seen := k.everything()
+	for _, want := range []string{
+		`did: asked about: eat {"food":"falafel","meal":"dinner","person1":"2 pcs"}`, "you: How many grams does one piece of Falafel weigh?", // it knows what it has asked for
+		`did: not done yet: change_product {"left":"300 g","product":"falafel"}`,
+		"The app refused it, and nothing has changed: ", "Diary of today, Friday, 2026-12-25:", // it saw its own mistake, and the sums
+		"The person gets this from the app together with your reply, so do not repeat it: Logged for lunch: Döner",
+		"Skyr Natur (Milbona) = skyr, plain yoghurt | have, 500 g | 1 pack 1 kg | 144 kcal 15 P 8 F 2 C",
+		"lunch | Alex | Döner | 100% | 700 kcal", "Alex in all: ",
+	} {
+		if !strings.Contains(seen, strings.TrimSpace(want)) {
+			t.Errorf("Gemini did not see %s", want)
+		}
+	}
+}
+
+func TestTheAssistantOpensAPartOfTheApp(t *testing.T) {
+	k := atHome(t)
+	k.asks(t, [3]string{
+		"Call the app Chef", `{"actions":[{"do":"other","area":"settings"}],"reply":""}` + "\n" + plan(t, "", 0, "GET /api/settings") + "\n" + plan(t, "I am Chef now.", 0, `PUT /api/settings {"language":"en","assistant_name":"Chef"}`), "I am Chef now.",
+	})
+	if got := call[domain.Settings](t, k, http.MethodGet, "/api/settings", nil); got.Assistant != "Chef" {
+		t.Errorf("settings = %+v", got)
+	}
+	seen := k.everything()
+	for _, want := range []string{"in the area settings", "PUT /api/settings: ", "PUT /api/household/{person}/name: ", "GET /api/householdnStatus 200: [{"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("Gemini did not see %s", want)
+		}
+	}
+	if strings.Contains(seen, "/api/music") {
+		t.Error("it got more than it wanted")
+	}
+}
+
+// The app has its sentences only in English and German.
+func TestWhatWasDoneIsSaidInTheLanguageOfTheKitchen(t *testing.T) {
+	k := atHome(t)
+	k.speak(t, "it")
+	k.remote.gemini.when("Translate what a kitchen app says into Italian", `{"text":"Segnato: skyr."}`)
+	k.asks(t, [3]string{"100 g of skyr", does(t, "", "", `eat {"food":"skyr","meal":"breakfast","person1":"100 g"}`), "Segnato: skyr."})
+}

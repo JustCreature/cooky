@@ -90,13 +90,13 @@ func TestTheAssistantUsesTheApp(t *testing.T) {
 	}
 	asked := strings.ReplaceAll(k.remote.gemini.askedAbout(operatorQuestion), `\`, "") // JSON inside JSON
 	for _, want := range []string{
-		"POST /api/macros/diary: Log what somebody ate",       // it knows the endpoints
-		"PATCH /api/macros/diary/{id}: Correct a diary entry", // also new ones
-		`You talk with "person2", whose first name is Alex`,
+		"neat: Somebody has eaten or drunk something", // it knows the actions
+		`{food: string (One product or recipe`,        // with their fields
+		"You talk with person2, whose first name is Alex",
 		"It is Friday, 2026-12-25",
-		`"from":"you","text":"Shopping list:n• Milk`, // the message before
+		"you: Shopping list:n• Milk", // the message before
 		"GET /api/fridge/productsnStatus 200: []",
-		`GET /api/shopping: [{"id":1,"name":"Milk"`, // what the app shows
+		"nShopping list: Milk", // what the app shows
 		"GET /api/secretnStatus 404: there is no such endpoint",
 		"POST /api/macros/diary {}nStatus 422",
 		"2 of 3 calls did not succeed and changed nothing",
@@ -105,8 +105,8 @@ func TestTheAssistantUsesTheApp(t *testing.T) {
 			t.Errorf("Gemini was not told %s", want)
 		}
 	}
-	if strings.Contains(asked, "/api/voice") || strings.Contains(asked, "/api/events") {
-		t.Error("Gemini got endpoints that it cannot use")
+	if strings.Contains(asked, "PATCH /api/") || strings.Contains(asked, "confirmed") {
+		t.Error("Gemini got endpoints and fields that it does not need")
 	}
 }
 
@@ -190,7 +190,7 @@ func TestCorrectionsByVoice(t *testing.T) {
 	if p := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil)[0]; p.Kcal != 150 || p.Source != "manual" {
 		t.Errorf("tofu = %+v", p)
 	}
-	if !strings.Contains(k.remote.gemini.askedAbout(operatorQuestion), "The reply is read aloud") {
+	if !strings.Contains(k.remote.gemini.askedAbout(operatorQuestion), `is read aloud`) {
 		t.Error("Gemini does not know that the reply is spoken")
 	}
 	call[domain.VoiceReply](t, k, http.MethodPost, "/api/voice", map[string]any{"text": "yes please"})

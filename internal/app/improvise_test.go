@@ -502,7 +502,7 @@ func TestVoiceNotesWhatPeopleImprovise(t *testing.T) {
 	if got := k.say(t, "Delete the salad"); got != "Only you can do that, on its page." || len(k.improvisation(t, salad).Notes) != 2 {
 		t.Errorf("deleted by the assistant: %q", got)
 	}
-	if seen := k.seen(); !strings.Contains(seen, `"title":"Salad"`) || !strings.Contains(seen, `"text":"Now two onions"`) {
+	if seen := k.seen(); !strings.Contains(seen, "Salad (id "+fmt.Sprint(salad)+") | paused") || !strings.Contains(seen, "| they cook it now") {
 		t.Error("the assistant does not know the improvisations")
 	}
 

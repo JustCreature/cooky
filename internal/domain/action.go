@@ -68,10 +68,11 @@ func (v *FoodValues) Per100() (FoodValues, bool) {
 
 // EatenPackage is the package that some food came from.
 type EatenPackage struct {
-	Barcode  string `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Only from files"`
-	Holds    string `json:"holds,omitempty" maxLength:"60" example:"4 pcs, 400 g" doc:"What the packaging says about its size"`
-	Category string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
-	Photo    string `json:"photo,omitempty" maxLength:"60" doc:"The number of the photo that shows its front best"`
+	Barcode  string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Only from files"`
+	Holds    string   `json:"holds,omitempty" maxLength:"60" example:"4 pcs, 400 g" doc:"What the packaging says about its size"`
+	Category string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+	Photo    string   `json:"photo,omitempty" maxLength:"60" doc:"The number of the photo that shows its front best"`
+	Photos   []string `json:"photos,omitempty" maxItems:"30" doc:"Names of all other uploaded photos that show it"`
 }
 
 // CorrectMeal corrects what the diary says.
@@ -118,6 +119,7 @@ type ChangeShopping struct {
 	Bought []Wanted `json:"bought,omitempty" maxItems:"100" doc:"What they have bought. It is in the fridge then"`
 	Out    []string `json:"out,omitempty" maxItems:"100" doc:"What has run out. It goes on the list"`
 	Remove []string `json:"remove,omitempty" maxItems:"100" doc:"What they do not need any more"`
+	Clear  bool     `json:"clear,omitempty" doc:"Take away everything that is checked off"`
 }
 
 // Wanted is something to buy.
