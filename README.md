@@ -46,7 +46,8 @@ What you ate from a package is subtracted from the fridge, if the fridge knows h
 is there afterwards with the rest, for example 340 ml after two large glasses of milk, or as *Out* when nobody knows what a package holds. The bot
 says what is left, so that you can correct it. Dishes without a package, like a döner, are only in the diary.
 
-Products show the picture from Open Food Facts. When it has none, they show your own photo, best one of the front of the package.
+Products show the front of the package, or the picture from Open Food Facts. All photos that you send are kept: tap the picture of a product to see them, tap again to read the label, and choose another main picture if you
+like. The app never replaces a picture that you have chosen.
 
 After shopping, write "I bought everything" and send photos of what you bought, as an album with that text or in the next
 messages. Photograph the barcode, the nutrition table, or just the food; several products on one photo are fine. The bot looks up
