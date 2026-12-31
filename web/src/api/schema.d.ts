@@ -2101,7 +2101,7 @@ export interface components {
             unplanned?: boolean;
         };
         Eat: {
-            /** @description Only for a second portion, on top of the one in the diary. Without it, the amount in the diary changes to this one */
+            /** @description true: a second portion, on top of what the diary has, such as another 100 g or one more. false: they report the same meal once more or correct it, and the amount in the diary changes to this one */
             again?: boolean;
             /**
              * Format: date
@@ -2139,7 +2139,7 @@ export interface components {
              * @example 330 g
              */
             shared?: string;
-            /** @description Needed for all food that is not in the list, as you estimate it. Otherwise only from a nutrition table on a photo */
+            /** @description Needed for food that is not in the list, as you estimate it. Leave it out for all other food, unless a nutrition table is on a photo */
             values?: components["schemas"]["FoodValues"];
         };
         EatInputBody: {
