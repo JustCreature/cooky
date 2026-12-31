@@ -226,7 +226,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   };
 
   return (
-    <Sheet title={id ? "Edit product" : "New product"} onClose={onClose}>
+    <Sheet title={id ? "Edit product" : "New product"} unsaved={scanned} onClose={onClose}>
       <View style={styles.identity}>
         <Pressable
           role="button"

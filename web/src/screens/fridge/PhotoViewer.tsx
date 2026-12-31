@@ -1,5 +1,5 @@
 import { type MouseEvent, useLayoutEffect, useRef, useState } from "react";
-import { type DimensionValue, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type DimensionValue, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api, change, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
@@ -11,6 +11,7 @@ import { useBusy } from "../../ui/useBusy";
 import { edge } from "../../ui/web";
 import { choosePhoto, toBase64 } from "./photo";
 import { largeUrl, pictureUrl } from "./products";
+import { Overlay } from "../../ui/Overlay";
 
 const zoom = 2.5; // enough to read the small print of a label
 
@@ -47,7 +48,7 @@ export function PhotoViewer({ id, name, onClose }: { id: number; name: string; o
   };
 
   return (
-    <Modal visible transparent onRequestClose={onClose}>
+    <Overlay visible onRequestClose={onClose}>
       <View role="dialog" aria-label={`Photos of ${name}`} style={[styles.screen, covered > 0 && { paddingBottom: covered }]}>
         <View style={styles.row}>
           <Text role="heading" numberOfLines={1} style={styles.title}>{name}</Text>
@@ -85,7 +86,7 @@ export function PhotoViewer({ id, name, onClose }: { id: number; name: string; o
           {photo && !photo.is_main && <Button label="Use as main picture" icon="star" kind="primary" disabled={busy} onPress={() => makeMain(photo.id)} />}
         </View>
       </View>
-    </Modal>
+    </Overlay>
   );
 }
 

@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from "react-native";
 
 import { color, radius } from "../theme";
 import { useCovered } from "../timers/TimersContext";
 import { Button } from "./controls";
 import { Icon, type IconName } from "./Icon";
+import { Overlay } from "./Overlay";
 
 export interface MenuItem {
   label: string;
@@ -51,7 +52,7 @@ export function Menu({ name, icon, label = "", active, items }: MenuProps) {
     <>
       <Button ref={button} label={label} name={name} icon={icon} active={active} expanded={box !== undefined} onPress={show} />
       {box && (
-        <Modal visible transparent onRequestClose={close}>
+        <Overlay visible onRequestClose={close}>
           <Pressable aria-label="Close menu" onPress={close} style={StyleSheet.absoluteFill} />
           <View role="menu" aria-label={name} style={[styles.menu, placeAt(box, covered)]}>
             <ScrollView>
@@ -60,7 +61,7 @@ export function Menu({ name, icon, label = "", active, items }: MenuProps) {
               ))}
             </ScrollView>
           </View>
-        </Modal>
+        </Overlay>
       )}
     </>
   );

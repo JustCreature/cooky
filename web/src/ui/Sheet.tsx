@@ -1,18 +1,41 @@
-import type { ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ReactNode, useRef } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { color, radius } from "../theme";
 import { useCovered } from "../timers/TimersContext";
 import { Button } from "./controls";
+import { showToast } from "./toast";
+import { Overlay } from "./Overlay";
 
-/** A dialog in the middle of the screen. It scrolls when the keyboard leaves little room, and ends above the timers, which are on top of it. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+interface SheetProps {
+  title: string;
+  /** There is something in it that nobody has typed, and that would be lost. */
+  unsaved?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/**
+ * A dialog in the middle of the screen. It scrolls when the keyboard leaves little room, and ends above the timers, which are on top of it.
+ * A tap next to it closes it, unless something would be lost: people also tap there to put the keyboard away.
+ */
+export function Sheet({ title, unsaved = false, onClose, children }: SheetProps) {
   const covered = useCovered();
+  const typed = useRef(new Map<HTMLInputElement, string>()); // the fields that somebody was in, with what they said before
+  const remember = ({ target }: { target: unknown }) => {
+    const field = target as HTMLInputElement;
+    if (field.matches("input, textarea") && !typed.current.has(field)) typed.current.set(field, field.value);
+  };
+  const leave = () => {
+    const changed = [...typed.current].some(([field, before]) => field.isConnected && field.value !== before);
+    if (unsaved || changed) showToast("This is not saved yet. Save it, or close it with ✕");
+    else onClose();
+  };
   return (
-    <Modal visible transparent onRequestClose={onClose}>
+    <Overlay visible onRequestClose={onClose}>
       <View style={[styles.overlay, covered > 0 && { paddingBottom: covered }]}>
-        <Pressable aria-label="Close dialog" onPress={onClose} style={StyleSheet.absoluteFill} />
-        <View role="dialog" aria-label={title} style={styles.sheet}>
+        <Pressable aria-label="Close dialog" onPress={leave} style={StyleSheet.absoluteFill} />
+        <View role="dialog" aria-label={title} onFocus={remember} style={styles.sheet}>
           <View style={styles.header}>
             <Text role="heading" style={styles.title}>{title}</Text>
             <Button label="✕" name="Close" onPress={onClose} />
@@ -20,7 +43,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
           <ScrollView style={styles.scroller} contentContainerStyle={styles.content}>{children}</ScrollView>
         </View>
       </View>
-    </Modal>
+    </Overlay>
   );
 }
 
