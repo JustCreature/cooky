@@ -17,7 +17,7 @@ func TestParseHad(t *testing.T) {
 			t.Errorf("%q = %+v %t, want %+v", text, got, ok, want)
 		}
 	}
-	for _, text := range []string{"", "?", "some", "a bit", "1/0"} {
+	for _, text := range []string{"", "?", "some", "a bit", "1/0", "2 pcs Burger Buns, 120 g Falafel", "100 g and 2 eggs"} {
 		if got, ok := ParseHad(text); ok {
 			t.Errorf("%q = %+v, want nothing", text, got)
 		}

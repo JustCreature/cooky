@@ -266,7 +266,8 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		if len(found) == 1 {
 			was = r.Ingredients[found[0]]
 		}
-		if was.ID == 0 && strings.ContainsAny(said.Amount[:min(1, len(said.Amount))], "+-") {
+		less, more := strings.HasPrefix(said.Amount, "-"), strings.HasPrefix(said.Amount, "+")
+		if was.ID == 0 && (less || more && len(k.findProducts(said.Name)) != 1) { // "add 40 g of cheddar" is right, also when there was none
 			return c, nil, nil, fmt.Errorf("%w: there is no %s in %s, so there cannot be more or less of it", domain.ErrNotFound, said.Name, r.Title)
 		}
 		if was.ID != 0 && strings.TrimSpace(said.Amount) == "" {

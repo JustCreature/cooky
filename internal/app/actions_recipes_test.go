@@ -41,6 +41,8 @@ func TestRecipesByAction(t *testing.T) {
 		{"change_recipe", change("ingredients", items("fries: half")), "Changed in Egg and chips: 150 g French fries, instead of 300 g. All of it has 475 kcal. That is without Butter and Milk, because nobody knows the calories."},
 		{"change_recipe", change("remove", []string{"cheddar"}), "404"},
 		{"change_recipe", change("ingredients", items("cheddar: +20 g")), "404"}, // more of nothing
+		{"change_recipe", change("ingredients", items("Falafel: +20 g")), "Changed in Egg and chips: 20 g Falafel is new. All of it has 504 kcal. That is without Butter and Milk, because nobody knows the calories."},
+		{"change_recipe", change("remove", []string{"falafel"}), "Changed in Egg and chips: without Falafel. All of it has 475 kcal. That is without Butter and Milk, because nobody knows the calories."},
 		{"change_recipe", change(), "422"},
 		{"change_recipe", change("title", "Friday Chips", "servings", 3, "steps", []map[string]any{{"step": 1, "minutes": 15}, {"title": "Serve", "text": "Eat."}}), "Changed in Egg and chips: the title is Friday Chips now, 3 servings, step 1 is different, the step Serve is new."},
 		{"change_recipe", map[string]any{"recipe": "friday chips", "plan": true}, "Friday Chips is planned. On the shopping list: 1 tbsp Butter, 100 ml Milk."},
