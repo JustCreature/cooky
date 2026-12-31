@@ -280,7 +280,7 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 			client = s.hurried
 		}
 		if err := client.Converse(ctx, system, conversation, s.schema(w.opened, len(files) > 0, r.Earlier != nil && !looked), &p, attachments...); err != nil {
-			return answer, err
+			return s.unfinished(ctx, w, err)
 		}
 		more, look := min(p.ReadMessages, mostContext) > loaded, p.Look && !looked
 		if look {
@@ -331,7 +331,17 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 		}
 		conversation = append(conversation, domain.ChatMessage{Role: domain.ChatAssistant, Text: string(said)}, domain.ChatMessage{Role: domain.ChatUser, Text: results})
 	}
-	return answer, fmt.Errorf("%w: this needs too many steps, please ask for one thing at a time", domain.ErrInvalid)
+	return s.unfinished(ctx, w, fmt.Errorf("%w: this needs too many steps, please ask for one thing at a time", domain.ErrInvalid))
+}
+
+// unfinished is the answer when something went wrong in the middle. What is done already must not look as if it had failed, too: people would say it again.
+func (s *Operator) unfinished(ctx context.Context, w work, err error) (Answer, error) {
+	if len(w.told)+len(w.asked) == 0 {
+		return Answer{}, err
+	}
+	slog.WarnContext(ctx, "the assistant did only a part of it", "err", err)
+	text, failed := s.words(ctx, w, w.actions.sorry(ctx))
+	return Answer{Text: text, UsedFiles: w.changed && len(w.photos) > 0}, failed
 }
 
 // words is all that the person hears: what the app says about the actions, then the assistant, and a question at the end, where people expect it.
@@ -443,6 +453,7 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 	if !slices.ContainsFunc(w.api.Endpoints(), func(e domain.Endpoint) bool { return e.Path == path }) {
 		return outcome, "there is no such action"
 	}
+	delete(fields, "confirmed") // only the person says yes, and never the model for them
 	if values, ok := fields["values"].(map[string]any); ok && len(w.photos) == 0 && values["source"] == domain.SourceLabel {
 		delete(values, "source") // it has seen no label, and what it has read in our list must not be learned again
 	}
@@ -453,6 +464,7 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 		if err != nil {
 			return outcome, err.Error()
 		}
+		outcome = domain.Outcome{}
 		status, raw := w.api.Call(ctx, http.MethodPost, path, body)
 		journal.Write(ctx, journal.Used, "method", http.MethodPost, "path", path, "body", journal.JSON(body), "status", status, "result", journal.JSON(raw), "ms", time.Since(began).Milliseconds())
 		if status != http.StatusOK || json.Unmarshal(raw, &outcome) != nil {
@@ -536,7 +548,9 @@ func (w *work) run(ctx context.Context, call operatorCall) (string, outcome) {
 	note := func(body string, more ...any) {
 		journal.Write(ctx, journal.Used, append([]any{"method", call.Method, "path", call.Path, "body", journal.JSON(body)}, more...)...)
 	}
-	at := slices.IndexFunc(w.api.Endpoints(), func(e domain.Endpoint) bool { return e.Matches(call.Method, call.Path) })
+	at := slices.IndexFunc(w.api.Endpoints(), func(e domain.Endpoint) bool {
+		return e.Matches(call.Method, call.Path) && e.Action() == "" // an action that needs a yes goes through act, which knows whether there was one
+	})
 	if at < 0 {
 		note(call.body(), "status", http.StatusNotFound, "result", "no such endpoint")
 		return name + "\nStatus 404: there is no such endpoint in the list.", callRefused
