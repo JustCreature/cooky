@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -733,8 +734,11 @@ func (s *Operator) schema(opened string, files, look bool) map[string]any {
 }
 
 // decisions are fields that nobody has to send, but that a small model forgets to think about when it does not have to. Then a recipe had no amounts, and
-// a second portion was none. "Alex's portion is right" became a number of its own, until there was a way to say that.
-var decisions = map[string][]string{"eat": {"again", "person1", "person2"}, "correct_meal": {"person1", "person2"}, "cook": {"amount"}, "save_recipe": {"ingredients", "steps"}}
+// a second portion was none. "Alex's portion is right" became a number of its own, until there was a way to say that. A model writes them in this order, so what
+// the others depend on comes first: with the people before the ingredient, "Alex left the fries" was a change of the whole dish.
+var decisions = map[string][]string{
+	"eat": {"again", "person1", "person2"}, "correct_meal": {"part", "person1", "person2"}, "cook": {"food", "amount"}, "save_recipe": {"ingredients", "steps"},
+}
 
 // actionSchema adds the name of an action to its fields. It has to come first, because everything after it depends on it.
 func actionSchema(name string, fields map[string]any, files bool) map[string]any {
@@ -745,13 +749,17 @@ func actionSchema(name string, fields map[string]any, files bool) map[string]any
 		}
 	}
 	required, _ := fields["required"].([]string)
-	required = append(slices.Clone(required), decisions[name]...)
-	slices.SortFunc(order, func(a, b string) int {
-		if x, y := slices.Contains(required, a), slices.Contains(required, b); x != y {
-			return map[bool]int{true: -1, false: 1}[x]
+	place := func(field string) int { // what always has to be there, then the decisions, then the rest
+		if slices.Contains(required, field) {
+			return -1
 		}
-		return strings.Compare(a, b)
-	})
+		if at := slices.Index(decisions[name], field); at >= 0 {
+			return at
+		}
+		return len(decisions[name])
+	}
+	slices.SortFunc(order, func(a, b string) int { return cmp.Or(cmp.Compare(place(a), place(b)), strings.Compare(a, b)) })
+	required = append(slices.Clone(required), decisions[name]...)
 	schema := object(properties, append([]string{"do"}, required...)...)
 	schema["propertyOrdering"] = append([]string{"do"}, order...)
 	return schema
