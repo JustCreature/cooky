@@ -54,7 +54,29 @@ var (
 	fractionPattern = regexp.MustCompile(`^(\d+)\s*/\s*(\d+)\s*(\p{L}*)`)
 	countPattern    = regexp.MustCompile(`^(\d+(?:[.,]\d+)?)\s*(\p{L}*)`)
 	portionWords    = regexp.MustCompile(`^(portion|serving|порци)`)
+	vessels         = regexp.MustCompile(`^(glass|cup|mug|bowl|plate|spoon|handful|scoop|bottle|can$|cans$|glas|gläs|tasse|becher|schüssel|schale|teller|löffel|handvoll|flasche|dose|стакан|чаш|кружк|тарел|миск|лож|горст|бутыл|банк)`)
+
+	vague = regexp.MustCompile(`^(bit|little|few|couple|lot|bisschen|wenig|paar|menge|немного|чуть|пар)`)
+
+	// The words of a number at the beginning.
+	numberWords = map[string]float64{
+		"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ein": 1, "eine": 1, "einen": 1, "zwei": 2, "drei": 3, "vier": 4, "один": 1, "одну": 1, "одна": 1, "два": 2, "две": 2, "три": 3,
+		"half": 0.5, "halbe": 0.5, "halben": 0.5, "halber": 0.5, "пол": 0.5, "половина": 0.5, "половину": 0.5,
+	}
 )
+
+// digits writes a number at the beginning as digits: "two eggs" are "2 eggs", and "half a pack" is "0.5 pack".
+func digits(text string) string {
+	first, rest, _ := strings.Cut(text, " ")
+	number, ok := numberWords[first]
+	if !ok {
+		return text
+	}
+	if second, after, _ := strings.Cut(rest, " "); numberWords[second] == 1 || numberWords[second] == 0.5 { // "half a" or "a half"
+		number, rest = min(number, numberWords[second]), after
+	}
+	return strings.TrimSpace(plain(number) + " " + rest)
+}
 
 // ParseHad reads what somebody had of something, such as "100 g", "2 eggs", "50%", "1/3", "half" or "1 portion". It returns false when that does not say how much.
 func ParseHad(text string) (Had, bool) {
@@ -62,6 +84,7 @@ func ParseHad(text string) (Had, bool) {
 	if percent, ok := parts[text]; ok {
 		return Had{Percent: percent}, true
 	}
+	text = digits(text)
 	if found := percentPattern.FindStringSubmatch(text); found != nil {
 		percent, ok := decimal(found[1])
 		return Had{Percent: percent}, ok
@@ -82,13 +105,15 @@ func ParseHad(text string) (Had, bool) {
 		return Had{Amount: amount, Unit: unit}, true
 	}
 	found := countPattern.FindStringSubmatch(text)
-	if found == nil {
+	if found == nil || vague.MatchString(found[2]) {
 		return Had{}, false
 	}
 	count, ok := decimal(found[1])
 	unit := inPieces // "2 slices"
 	if portionWords.MatchString(found[2]) {
 		unit = InPortions
+	} else if vessels.MatchString(found[2]) {
+		unit = found[2] // nobody knows how much that is
 	} else if amount, known, ok := ParseAmount(found[1] + " " + found[2]); ok { // "200 g of it"
 		count, unit = amount, known
 	}

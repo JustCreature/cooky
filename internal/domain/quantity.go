@@ -33,6 +33,12 @@ var unitNames = map[string]struct {
 	"pack": {"pack", 1}, "packs": {"pack", 1}, "package": {"pack", 1}, "packages": {"pack", 1}, "packung": {"pack", 1}, "packungen": {"pack", 1},
 	"уп": {"pack", 1}, "упаковка": {"pack", 1}, "упаковки": {"pack", 1}, "упаковок": {"pack", 1}, "пачка": {"pack", 1}, "пачки": {"pack", 1}, "пачек": {"pack", 1},
 	"г": {"g", 1}, "кг": {"g", 1000}, "мл": {"ml", 1}, "л": {"ml", 1000},
+	// People, and models that repeat their words, do not use the short ones.
+	"gram": {"g", 1}, "grams": {"g", 1}, "kilo": {"g", 1000}, "kilos": {"g", 1000}, "kilogram": {"g", 1000}, "kilograms": {"g", 1000}, "kilogramm": {"g", 1000},
+	"грамм": {"g", 1}, "грамма": {"g", 1}, "граммов": {"g", 1}, "килограмм": {"g", 1000}, "килограмма": {"g", 1000}, "литр": {"ml", 1000}, "литра": {"ml", 1000}, "литров": {"ml", 1000},
+	"milliliter": {"ml", 1}, "milliliters": {"ml", 1}, "millilitre": {"ml", 1}, "millilitres": {"ml", 1}, "миллилитров": {"ml", 1},
+	"tablespoon": {"tbsp", 1}, "tablespoons": {"tbsp", 1}, "teaspoon": {"tsp", 1}, "teaspoons": {"tsp", 1}, "esslöffel": {"tbsp", 1}, "teelöffel": {"tsp", 1},
+	"stücke": {"pcs", 1}, "штука": {"pcs", 1}, "штуки": {"pcs", 1}, "штук": {"pcs", 1}, "packet": {"pack", 1}, "packets": {"pack", 1},
 	"": {"", 1},
 }
 
