@@ -4,6 +4,142 @@
  */
 
 export interface paths {
+    "/api/actions/change_product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product */
+        post: operations["action-change_product"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/correct_meal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was */
+        post: operations["action-correct_meal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/eat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Somebody has eaten or drunk something: one action for each food, also for both people together. Also for another amount than before */
+        post: operations["action-eat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Something is wrong with this app, or missing in it, and somebody wants its developers to know */
+        post: operations["action-feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/look_up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get what is not written below. You answer after that */
+        post: operations["action-look_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/shopping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the shopping list */
+        post: operations["action-shopping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a kitchen task, also a reminder without a time, or say that one is done */
+        post: operations["action-task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start, change or stop timers, or say how much time is left */
+        post: operations["action-timer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/backup": {
         parameters: {
             query?: never;
@@ -1625,10 +1761,93 @@ export interface components {
         BarcodeInputBody: {
             barcode: string;
         };
+        ChangeShopping: {
+            /** @description What they have bought. It is in the fridge then */
+            bought?: components["schemas"]["Wanted"][] | null;
+            /** @description What they want to buy */
+            need?: components["schemas"]["Wanted"][] | null;
+            /** @description What has run out. It goes on the list */
+            out?: string[] | null;
+            /** @description What they do not need any more */
+            remove?: string[] | null;
+        };
+        ChangeStock: {
+            /**
+             * @description How much there is more than before
+             * @example 1 pack
+             */
+            add?: string;
+            /** Format: double */
+            carbs?: number;
+            /** @enum {string} */
+            category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @description What confirm said, after the person has said yes */
+            confirmed?: string;
+            /** @description The app should forget this product. When it is only used up, left is out */
+            delete?: boolean;
+            /** @description You have estimated these values, because they have asked you to */
+            estimated?: boolean;
+            /** Format: double */
+            fat?: number;
+            /** Format: double */
+            fiber?: number;
+            /**
+             * Format: double
+             * @description This and the next ones are for 100 g, only those that are different
+             */
+            kcal?: number;
+            /**
+             * @description How much there is now: 200 g, 3 pcs, 2 pack, or only have, low or out
+             * @example 200 g
+             */
+            left?: string;
+            /** @description Its new name */
+            name?: string;
+            /**
+             * @description What one package holds
+             * @example 4 pcs, 400 g
+             */
+            package?: string;
+            /**
+             * @description What one piece weighs
+             * @example 20 g
+             */
+            piece?: string;
+            /** @description With its name from the list, or a short name for a new one */
+            product: string;
+            /** Format: double */
+            protein?: number;
+        };
+        ChangeTask: {
+            /** @description It is done */
+            done?: boolean;
+            /** @description Nobody has to do it any more */
+            remove?: boolean;
+            /** @description Short, such as Water the basil */
+            title: string;
+        };
         ChatMessage: {
             /** @enum {string} */
             role: "user" | "assistant";
             text: string;
+        };
+        ControlTimers: {
+            /** @description All timers */
+            all?: boolean;
+            /**
+             * Format: int64
+             * @description With pause, continue, stop and left only to say which timer: the one with 3 minutes
+             */
+            minutes?: number;
+            /** @description Of the timer, such as Eggs, when they have said one */
+            name?: string;
+            /** Format: int64 */
+            seconds?: number;
+            /**
+             * @description prepare: it waits until somebody starts it. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left
+             * @enum {string}
+             */
+            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "left" | "add" | "warn";
         };
         CookingNote: {
             /** Format: date-time */
@@ -1646,6 +1865,62 @@ export interface components {
              */
             state: "pending" | "done" | "failed";
             text: string;
+        };
+        CorrectMeal: {
+            /** Format: double */
+            carbs?: number;
+            /**
+             * Format: date
+             * @description Where it is now, when that is not today
+             */
+            date?: string;
+            /** Format: double */
+            fat?: number;
+            /** @description What is wrong, with its name in the diary */
+            food: string;
+            /**
+             * Format: double
+             * @description What this portion had, when the person knows that better
+             */
+            kcal?: number;
+            /**
+             * @description Where it is now
+             * @enum {string}
+             */
+            meal?: "breakfast" | "lunch" | "dinner" | "snack";
+            /** @description The ingredient of this dish that was different */
+            part?: string;
+            /**
+             * @description With part: how much of it was in the whole dish, for both. 0 when there was none in it
+             * @example 200 g
+             */
+            part_amount?: string;
+            /**
+             * @description What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. Leave out who is right
+             * @example 0
+             */
+            person1?: string;
+            /** @description The same for person2 */
+            person2?: string;
+            /** Format: double */
+            protein?: number;
+            /**
+             * Format: date
+             * @description The right day
+             */
+            to_date?: string;
+            /** @description What it really was, as in eat */
+            to_food?: string;
+            /**
+             * @description The right meal
+             * @enum {string}
+             */
+            to_meal?: "breakfast" | "lunch" | "dinner" | "snack";
+            /**
+             * @description Who has really eaten it
+             * @enum {string}
+             */
+            to_person?: "person1" | "person2";
         };
         CorrectUsedInputBody: {
             /** Format: double */
@@ -1823,6 +2098,48 @@ export interface components {
             /** @description The recipe was planned until now. It is off the plan and off the shopping list, because it was eaten */
             unplanned?: boolean;
         };
+        Eat: {
+            /** @description Only for a second portion, on top of the one in the diary. Without it, the amount in the diary changes to this one */
+            again?: boolean;
+            /**
+             * Format: date
+             * @description Only when it was not today
+             */
+            date?: string;
+            /** @description It is not from this kitchen, but from a restaurant or a shop */
+            elsewhere?: boolean;
+            /** @description One product or recipe, with its name from the list. When several fit, only the word that they have used, and the app asks. When none fits, a short name such as Döner */
+            food: string;
+            /**
+             * @description When they have not said it, the one that fits the time and what was said before
+             * @enum {string}
+             */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            /** @description Only for food with a photo of its package */
+            package?: components["schemas"]["EatenPackage"];
+            /**
+             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none
+             * @example 100 g
+             */
+            person1?: string;
+            /**
+             * @description The same for person2
+             * @example 50%
+             */
+            person2?: string;
+            /**
+             * @description What one piece weighs, when they have said that
+             * @example 20 g
+             */
+            piece?: string;
+            /**
+             * @description With % of a product: how much of it they have shared, when that was not the whole package
+             * @example 330 g
+             */
+            shared?: string;
+            /** @description Only for food that is not in the list, and from a nutrition table on a photo */
+            values?: components["schemas"]["FoodValues"];
+        };
         EatInputBody: {
             /** @description Only when they have said who has eaten how much of it, also when they correct that later. Never assume halves. Without it, the diary keeps what it says about this dish */
             meal?: components["schemas"]["MealLog"];
@@ -1862,6 +2179,19 @@ export interface components {
             person: "person1" | "person2";
             /** Format: double */
             protein: number;
+        };
+        EatenPackage: {
+            /** @description Only from files */
+            barcode?: string;
+            /** @enum {string} */
+            category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /**
+             * @description What the packaging says about its size
+             * @example 4 pcs, 400 g
+             */
+            holds?: string;
+            /** @description The number of the photo that shows its front best */
+            photo?: string;
         };
         EntryChange: {
             /** @description The portion as text, such as 250 g. It does not change the calories */
@@ -1982,9 +2312,47 @@ export interface components {
             /** @description Keeps the dish as a new recipe with this title and the amounts that were used, for a locked recipe that was cooked in another way */
             save_as?: string;
         };
+        FoodValues: {
+            /**
+             * Format: double
+             * @description Without the fiber, as on European labels
+             */
+            carbs: number;
+            /**
+             * Format: int64
+             * @description How sure you are
+             */
+            confidence?: number;
+            /** Format: double */
+            fat: number;
+            /**
+             * Format: double
+             * @description Leave it out when nobody knows it. 0 means that there is none
+             */
+            fiber?: number;
+            /** Format: double */
+            kcal: number;
+            /**
+             * @description The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g
+             * @example 1 pcs
+             */
+            of: string;
+            /** Format: double */
+            protein: number;
+            /**
+             * @description label: from a nutrition table. manual: the person has said them
+             * @default estimate
+             * @enum {string}
+             */
+            source: "estimate" | "label" | "manual";
+        };
         GenerateInputBody: {
             /** @example I want to cook ramen */
             wish: string;
+        };
+        GiveFeedback: {
+            /** @description All of it, in their words */
+            text: string;
         };
         GivenMacros: {
             /**
@@ -2307,6 +2675,19 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
+        LookUp: {
+            /** Format: date */
+            date?: string;
+            /** @description Of the recipe or product */
+            name?: string;
+            /** Format: date */
+            to?: string;
+            /**
+             * @description day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one
+             * @enum {string}
+             */
+            what: "day" | "days" | "recipe" | "product";
+        };
         MacroEntry: {
             /** @example 150 g */
             amount?: string;
@@ -2604,6 +2985,18 @@ export interface components {
             protein: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        Outcome: {
+            /** @description Something would be lost. When the person has said yes, call it again with confirmed */
+            confirm?: string;
+            /** @description It was done, or it was already so. Otherwise nothing has changed */
+            done: boolean;
+            /** @description What somebody wanted to look up */
+            facts?: string;
+            /** @description What has changed in the diary and in the fridge */
+            receipts?: components["schemas"]["Receipt"][] | null;
+            /** @description What to say to the person. In the language of the kitchen when that is English or German, and otherwise in English */
+            text: string;
         };
         PartAmount: {
             /**
@@ -3436,6 +3829,17 @@ export interface components {
             /** Format: int64 */
             percent: number;
         };
+        Wanted: {
+            /**
+             * @description Only when they have said it
+             * @example 2 l
+             */
+            amount?: string;
+            /** @enum {string} */
+            category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @description As on the list or in the fridge, when it is there */
+            name: string;
+        };
         Weather: {
             /** @example Cloudy */
             condition: string;
@@ -3455,6 +3859,486 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "action-change_product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeStock"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-correct_meal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectMeal"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-eat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Eat"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GiveFeedback"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-look_up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookUp"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-shopping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeShopping"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeTask"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlTimers"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "create-backup": {
         parameters: {
             query?: never;

@@ -1,0 +1,37 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/JustCreature/cooky/internal/domain"
+	"github.com/JustCreature/cooky/internal/service"
+)
+
+type actionInput[T any] struct{ Body T }
+
+type outcomeOutput struct{ Body domain.Outcome }
+
+// registerActions adds what the assistant can do with one call. Its descriptions are all that the assistant knows about them, in this order.
+func registerActions(api huma.API, svc *service.Actions) {
+	action(api, "eat", "Somebody has eaten or drunk something: one action for each food, also for both people together. Also for another amount than before", svc.Eat)
+	action(api, "correct_meal", "Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was", svc.CorrectMeal)
+	action(api, "change_product", "Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product", svc.ChangeStock)
+	action(api, "shopping", "Change the shopping list", svc.Shop)
+	action(api, "timer", "Start, change or stop timers, or say how much time is left", svc.ControlTimers)
+	action(api, "task", "Add a kitchen task, also a reminder without a time, or say that one is done", svc.ChangeTask)
+	action(api, "feedback", "Something is wrong with this app, or missing in it, and somebody wants its developers to know", svc.GiveFeedback)
+	action(api, "look_up", "Get what is not written below. You answer after that", svc.LookUp)
+}
+
+func action[T any](api huma.API, name, summary string, do func(context.Context, T) (domain.Outcome, error)) {
+	register(api, huma.Operation{
+		OperationID: "action-" + name, Method: http.MethodPost, Path: domain.ActionPath + name, Tags: []string{"Actions"}, Summary: summary,
+		Errors: []int{http.StatusNotFound, http.StatusConflict},
+	}, func(ctx context.Context, in *actionInput[T]) (*outcomeOutput, error) {
+		outcome, err := do(ctx, in.Body)
+		return &outcomeOutput{Body: outcome}, err
+	})
+}

@@ -1,0 +1,351 @@
+package service
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
+)
+
+// CorrectMeal corrects what the diary says: what somebody really had, what was in a dish, or whose, when and which food it was.
+func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domain.Outcome, error) {
+	k, err := s.look(ctx)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	all, unsaid := readEaters(in.Person1, in.Person2)
+	if len(unsaid) > 0 {
+		return k.not("How much of %s did %s have?", cmp.Or(in.Part, in.Food), k.people(unsaid))
+	}
+	entries, part, question, err := s.logged(ctx, k, in, all)
+	if question != nil || err != nil {
+		return *cmp.Or(question, &domain.Outcome{}), err
+	}
+	if len(entries) == 0 {
+		return k.not("I cannot find %s in the diary of that day.", in.Food)
+	}
+	in.Part = cmp.Or(in.Part, part)
+	b := &bite{Actions: s, k: k, all: all}
+	switch {
+	case in.Part != "" && in.PartAmount != "": // for everybody who ate of it
+	case len(all) > 0:
+		entries = slices.DeleteFunc(entries, func(e domain.MacroEntry) bool { return b.had(e.Person) == nil })
+		if len(entries) == 0 {
+			persons := make([]string, len(all))
+			for i, e := range all {
+				persons[i] = e.person
+			}
+			return k.not("The diary has no %s for %s.", in.Food, k.people(persons))
+		}
+	case in.ToPerson != "":
+		others := slices.DeleteFunc(slices.Clone(entries), func(e domain.MacroEntry) bool { return e.Person == in.ToPerson })
+		if len(others) == 0 && in.ToMeal+in.ToDate+in.ToFood == "" {
+			for _, e := range entries {
+				b.told = append(b.told, told{lineKnown, e.Line(), ""})
+			}
+			return b.outcome(nil)
+		}
+		if len(others) > 0 {
+			entries = others
+		}
+	}
+	meals := []string{}
+	for _, e := range entries {
+		if name := k.l.say(e.Meal); !slices.Contains(meals, name) {
+			meals = append(meals, name)
+		}
+	}
+	if len(meals) > 1 {
+		return k.which(meals)
+	}
+	switch {
+	case in.Part != "":
+		return b.part(ctx, entries, in)
+	case in.ToFood != "":
+		return b.other(ctx, entries, in)
+	case in.ToPerson+in.ToMeal+in.ToDate == "" && in.Kcal == nil && len(all) == 0:
+		return domain.Outcome{}, fmt.Errorf("%w: say what was different", domain.ErrInvalid)
+	}
+	for _, e := range entries {
+		question, wrong := b.correct(ctx, e, in)
+		if question != nil {
+			return *question, nil
+		}
+		if err = wrong; err != nil {
+			break
+		}
+	}
+	return b.outcome(err)
+}
+
+// had returns what somebody has said about a person, or nil.
+func (b *bite) had(person string) *domain.Had {
+	if at := slices.IndexFunc(b.all, func(e eater) bool { return e.person == person }); at >= 0 {
+		return &b.all[at].had
+	}
+	return nil
+}
+
+// logged returns the entries that somebody means. When that is an ingredient of a dish, the part is its name: "Alex did not eat the fries".
+func (s *Actions) logged(ctx context.Context, k kitchen, in domain.CorrectMeal, all []eater) (entries []domain.MacroEntry, part string, question *domain.Outcome, err error) {
+	dates := []string{in.Date}
+	if in.Date == "" { // in the morning, people talk about the dinner of yesterday
+		dates = []string{k.today, k.now.AddDate(0, 0, -1).Format(time.DateOnly)}
+	}
+	for _, date := range dates {
+		day, err := s.Macros.Day(ctx, date)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		day = slices.DeleteFunc(day, func(e domain.MacroEntry) bool { return in.Meal != "" && e.Meal != in.Meal })
+		var names []called
+		var places []int
+		for i, e := range day {
+			names, places = append(names, k.called(e.Name, e.ProductID)), append(places, i)
+		}
+		for i, e := range day {
+			for _, p := range e.Parts {
+				if in.Part == "" {
+					names, places = append(names, k.called(p.Name, p.ProductID)), append(places, i)
+				}
+			}
+		}
+		var dishes []domain.MacroEntry
+		for _, at := range closest(in.Food, names) {
+			if e := day[places[at]]; at < len(day) {
+				entries = append(entries, e)
+			} else {
+				dishes, part = append(dishes, e), names[at].name
+			}
+		}
+		amount := func(e eater) bool { return e.had.Amount > 0 }
+		switch {
+		case len(dishes) == 0 && len(entries) == 0:
+			continue
+		case len(dishes) == 0 || len(entries) > 0 && (len(all) == 0 || slices.ContainsFunc(all, func(e eater) bool { return e.had.Percent > 0 })): // people talk of parts of a dish, and of grams of an ingredient
+			return entries, "", nil, nil
+		case len(entries) == 0 || slices.ContainsFunc(all, amount):
+			return dishes, part, nil, nil
+		}
+		asked, _ := k.which([]string{entries[0].Name, k.l.say("only the %s in it", part)})
+		return nil, "", &asked, nil
+	}
+	return nil, "", nil, nil
+}
+
+// called returns the words for something that can be a product.
+func (k kitchen) called(name string, product *int64) called {
+	if p := k.productOf(product); p != nil {
+		known := productCalled(*p)
+		return called{name, append(known.words, p.Name)}
+	}
+	return called{name: name}
+}
+
+func (k kitchen) productOf(id *int64) *domain.Product {
+	if at := slices.IndexFunc(k.products, func(p domain.Product) bool { return id != nil && *id == p.ID }); at >= 0 {
+		return &k.products[at]
+	}
+	return nil
+}
+
+// partOf returns the ingredient of a dish that somebody means.
+func (k kitchen) partOf(e domain.MacroEntry, said string) (domain.DishPart, bool) {
+	all := make([]called, len(e.Parts))
+	for i, p := range e.Parts {
+		all[i] = k.called(p.Name, p.ProductID)
+	}
+	if found := closest(said, all); len(found) == 1 {
+		return e.Parts[found[0]], true
+	}
+	return domain.DishPart{}, false
+}
+
+// correct changes one entry, or removes it.
+func (b *bite) correct(ctx context.Context, e domain.MacroEntry, in domain.CorrectMeal) (*domain.Outcome, error) {
+	change, was := domain.EntryChange{Person: in.ToPerson, Meal: in.ToMeal, Date: in.ToDate}, ""
+	if had := b.had(e.Person); had != nil {
+		if had.Nothing() {
+			receipt, err := b.Macros.Remove(ctx, e.ID)
+			if err == nil {
+				b.note(told{lineRemoved, *receipt.Removed, ""}, receipt)
+			}
+			return nil, err
+		}
+		was = e.Amount
+		if question, err := b.resize(e, *had, &change); question != nil || err != nil {
+			return question, err
+		}
+	}
+	if in.Kcal != nil { // these are the values of what they have really had, so the amount does not change them again
+		change = domain.EntryChange{Person: in.ToPerson, Meal: in.ToMeal, Date: in.ToDate, Macros: typedOver(e, in)}
+	}
+	receipt, err := b.Macros.Correct(ctx, e.ID, change)
+	if err == nil {
+		b.note(told{lineChanged, receipt.Entries[0], was}, receipt)
+	}
+	return nil, err
+}
+
+// typedOver are the values that a person knows better. Nutrients that they do not mention change with the calories.
+func typedOver(e domain.MacroEntry, in domain.CorrectMeal) *domain.GivenMacros {
+	values := domain.GivenMacros{Kcal: *in.Kcal}
+	if e.Kcal > 0 {
+		values.Protein, values.Fat, values.Carbs = e.Protein**in.Kcal/e.Kcal, e.Fat**in.Kcal/e.Kcal, e.Carbs**in.Kcal/e.Kcal
+	}
+	for to, typed := range map[*float64]*float64{&values.Protein: in.Protein, &values.Fat: in.Fat, &values.Carbs: in.Carbs} {
+		if typed != nil {
+			*to = *typed
+		}
+	}
+	return &values
+}
+
+// resize says what has to change about an entry so that it is about another amount.
+func (b *bite) resize(e domain.MacroEntry, had domain.Had, change *domain.EntryChange) (*domain.Outcome, error) {
+	p := b.k.productOf(e.ProductID)
+	switch {
+	case e.DishID != nil && had.Percent > 0:
+		change.Percent = &had.Percent
+		return nil, nil
+	case p != nil && e.Eaten > 0:
+		amount, unit, question := b.k.amountOf(*p, had, "")
+		change.Quantity, change.Unit = &amount, unit
+		return question, nil
+	}
+	before, ok := domain.ParseHad(e.Amount)
+	if !ok || before.Nothing() {
+		before = domain.Had{Percent: 100}
+	}
+	times := had.Percent / 100
+	if before.Percent > 0 {
+		times = had.Percent / before.Percent
+	} else if had.Percent == 0 {
+		times, _ = had.Of(before)
+	}
+	if times <= 0 {
+		return nil, fmt.Errorf("%w: the diary has %s of %s, so say the new amount in the same way, or in percent", domain.ErrInvalid, cmp.Or(e.Amount, "all"), e.Name)
+	}
+	change.Times = &times
+	return nil, nil
+}
+
+// part corrects one ingredient of a dish: what was in all of it, or only what one person had of that.
+func (b *bite) part(ctx context.Context, entries []domain.MacroEntry, in domain.CorrectMeal) (domain.Outcome, error) {
+	e := entries[0]
+	if e.DishID == nil {
+		return domain.Outcome{}, fmt.Errorf("%w: %s is no dish with ingredients", domain.ErrInvalid, e.Name)
+	}
+	part, known := b.k.partOf(e, in.Part)
+	if !known && len(b.all) > 0 && in.PartAmount == "" {
+		return b.k.not("There is no %s in %s.", in.Part, e.Name)
+	}
+	if in.PartAmount != "" {
+		return b.partOfAll(ctx, e, part, in)
+	}
+	if len(b.all) == 0 {
+		return b.k.not("How much of %s was in all of %s?", part.Name, e.Name)
+	}
+	var err error
+	for _, e := range entries {
+		had := *b.had(e.Person)
+		grams := part.InDish * e.Portion * had.Percent / 100 // of their portion
+		if had.Percent == 0 && !had.Nothing() {
+			var question *domain.Outcome
+			if grams, question = b.k.grams(b.k.draft(part), had.Amount, cmp.Or(had.Unit, "g")); question != nil {
+				return *question, nil
+			}
+		}
+		b.but = b.k.with(part.Name, grams)
+		var receipt domain.Receipt
+		if receipt, err = b.Macros.Correct(ctx, e.ID, domain.EntryChange{Parts: []domain.PartChange{{ID: part.ID, Grams: grams}}}); err != nil {
+			break
+		}
+		b.note(told{lineChanged, receipt.Entries[0], ""}, receipt)
+	}
+	return b.outcome(err)
+}
+
+// partOfAll corrects what went into a dish, for everybody who ate of it. A part without an id is something that was forgotten.
+func (b *bite) partOfAll(ctx context.Context, e domain.MacroEntry, part domain.DishPart, in domain.CorrectMeal) (domain.Outcome, error) {
+	had, ok := domain.ParseHad(in.PartAmount)
+	if !ok || had.Percent > 0 {
+		return b.k.not("How much of %s was in all of %s?", in.Part, e.Name)
+	}
+	change, draft := domain.PartAmount{ID: part.ID}, b.k.draft(part)
+	if part.ID == 0 {
+		if had.Nothing() {
+			return did(b.k.l.say("There is no %s in %s.", in.Part, e.Name)), nil
+		}
+		p, question := b.theProduct(ctx, b.k, in.Part)
+		if question != nil {
+			return *question, nil
+		}
+		if p == nil {
+			return domain.Outcome{}, fmt.Errorf("%w: neither %s nor the fridge has %s", domain.ErrInvalid, e.Name, in.Part)
+		}
+		change, draft = domain.PartAmount{ProductID: p.ID}, p.ProductDraft
+	}
+	if !had.Nothing() {
+		grams, question := b.k.grams(draft, had.Amount, cmp.Or(had.Unit, "g"))
+		if question != nil {
+			return *question, nil
+		}
+		change.Grams = grams
+	}
+	receipt, err := b.Macros.CorrectDish(ctx, *e.DishID, domain.DishChange{Parts: []domain.PartAmount{change}})
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	b.but, b.receipts = b.k.with(draft.Name, change.Grams), append(b.receipts, receipt)
+	for _, line := range receipt.Entries {
+		b.told = append(b.told, told{lineChanged, line, ""})
+	}
+	return b.outcome(nil)
+}
+
+// draft is the product of an ingredient, or only its name when the fridge does not know it.
+func (k kitchen) draft(p domain.DishPart) domain.ProductDraft {
+	if product := k.productOf(p.ProductID); product != nil {
+		return product.ProductDraft
+	}
+	return domain.ProductDraft{Name: p.Name, DefaultUnit: "g"}
+}
+
+// other replaces food that was something else: the same amount of it, unless somebody has said another one.
+func (b *bite) other(ctx context.Context, entries []domain.MacroEntry, in domain.CorrectMeal) (domain.Outcome, error) {
+	eat := domain.Eat{Food: in.ToFood, Meal: cmp.Or(in.ToMeal, entries[0].Meal), Date: cmp.Or(in.ToDate, entries[0].Date)}
+	for _, e := range entries {
+		amount := cmp.Or(e.Amount, "all")
+		if e.Eaten > 0 {
+			amount = fmt.Sprintf("%g g", e.Eaten)
+		}
+		if e.Person == domain.People[0] {
+			amount = cmp.Or(strings.TrimSpace(in.Person1), amount)
+		} else {
+			amount = cmp.Or(strings.TrimSpace(in.Person2), amount)
+		}
+		if cmp.Or(in.ToPerson, e.Person) == domain.People[0] {
+			eat.Person1 = amount
+		} else {
+			eat.Person2 = amount
+		}
+	}
+	outcome, err := b.Eat(ctx, eat)
+	if err != nil || !outcome.Done {
+		return outcome, err
+	}
+	for _, e := range entries {
+		receipt, err := b.Macros.Remove(ctx, e.ID)
+		if err != nil {
+			return outcome, err
+		}
+		b.note(told{lineRemoved, *receipt.Removed, ""}, receipt)
+	}
+	removed, err := b.outcome(nil)
+	return did(removed.Text+" "+outcome.Text, append(outcome.Receipts, removed.Receipts...)...), err
+}

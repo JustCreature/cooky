@@ -98,7 +98,7 @@ const (
 
 // Habits describes what the household often eats, for the assistant. It is empty when nobody eats anything twice.
 func (s *Macros) Habits(ctx context.Context, now time.Time) (string, error) {
-	habits, err := s.repo.Habits(ctx, now.Add(-habitTime).Format(time.DateOnly), mostHabits)
+	habits, err := s.habits(ctx, now)
 	if err != nil || len(habits) == 0 {
 		return "", err
 	}
@@ -107,6 +107,10 @@ func (s *Macros) Habits(ctx context.Context, now time.Time) (string, error) {
 		lines[i] = fmt.Sprintf("- %s, %d meals, the last time %s", h.Name, h.Times, cmp.Or(h.Amount, "all of it"))
 	}
 	return "What they often eat. When a word fits several things, they mean the one that they often eat:\n" + strings.Join(lines, "\n"), nil
+}
+
+func (s *Macros) habits(ctx context.Context, now time.Time) ([]domain.Habit, error) {
+	return s.repo.Habits(ctx, now.Add(-habitTime).Format(time.DateOnly), mostHabits)
 }
 
 // Totals returns the sums of each day in a period of at most a year.
@@ -158,7 +162,7 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.LoggedEntry
 		case n.Percent != nil:
 			entry.Macros, entry.Amount = n.Macros.Macros(n.Source).Times(*n.Percent/100), number(*n.Percent)+"%"
 		default:
-			entry.Macros = n.Macros.Macros(n.Source)
+			entry.Macros, entry.Amount = n.Macros.Macros(n.Source), n.Portion
 		}
 	}
 	if err == nil {

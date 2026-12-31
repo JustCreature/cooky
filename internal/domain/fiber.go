@@ -17,6 +17,15 @@ func (g GivenMacros) Macros(source string) Macros {
 	return Macros{Kcal: g.Kcal, Protein: g.Protein, Fat: g.Fat, Carbs: g.Carbs}.withFiber(g.Fiber, source)
 }
 
+// Times multiplies the values.
+func (g GivenMacros) Times(factor float64) GivenMacros {
+	g.Kcal, g.Protein, g.Fat, g.Carbs = g.Kcal*factor, g.Protein*factor, g.Fat*factor, g.Carbs*factor
+	if g.Fiber != nil {
+		g.Fiber = new(*g.Fiber * factor)
+	}
+	return g
+}
+
 func (m Macros) withFiber(fiber *float64, source string) Macros {
 	m.Fiber, m.FiberEstimated, m.FiberUnknown = 0, 0, 0
 	switch {
