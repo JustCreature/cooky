@@ -272,7 +272,7 @@ func (k kitchen) amountOf(p domain.Product, had domain.Had, shared string) (amou
 	switch {
 	case had.Percent > 0:
 		whole := domain.Had{Unit: d.DefaultUnit}
-		if together, ok := domain.ParseHad(shared); ok && together.Percent == 0 {
+		if together, ok := domain.ParseHad(shared); ok && together.Percent == 0 && together.Amount > 0 {
 			whole = together
 		} else if d.Package != nil {
 			if whole.Amount = *d.Package; p.Left() > 0 { // nobody can eat more than there is

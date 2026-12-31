@@ -454,6 +454,9 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 	if !slices.ContainsFunc(w.api.Endpoints(), func(e domain.Endpoint) bool { return e.Path == path }) {
 		return outcome, "there is no such action"
 	}
+	if values, ok := fields["values"].(map[string]any); ok && len(w.photos) == 0 && values["source"] == domain.SourceLabel {
+		delete(values, "source") // it has seen no label, and what it has read in our list must not be learned again
+	}
 	stored := w.parcel(ctx, fields)
 	for {
 		began := time.Now()
@@ -726,6 +729,9 @@ func (s *Operator) schema(opened string, files, look bool) map[string]any {
 	return schema
 }
 
+// decisions are fields that nobody has to send, but that a small model forgets to think about when it does not have to.
+var decisions = map[string][]string{"eat": {"again"}}
+
 // actionSchema adds the name of an action to its fields. It has to come first, because everything after it depends on it.
 func actionSchema(name string, fields map[string]any, files bool) map[string]any {
 	properties, order := map[string]any{"do": choice(name)}, []string{}
@@ -735,6 +741,7 @@ func actionSchema(name string, fields map[string]any, files bool) map[string]any
 		}
 	}
 	required, _ := fields["required"].([]string)
+	required = append(slices.Clone(required), decisions[name]...)
 	slices.SortFunc(order, func(a, b string) int {
 		if x, y := slices.Contains(required, a), slices.Contains(required, b); x != y {
 			return map[bool]int{true: -1, false: 1}[x]

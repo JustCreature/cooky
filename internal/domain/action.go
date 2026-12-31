@@ -25,10 +25,10 @@ type Eat struct {
 	Person1   string        `json:"person1,omitempty" maxLength:"60" example:"100 g" doc:"What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none"`
 	Person2   string        `json:"person2,omitempty" maxLength:"60" example:"50%" doc:"The same for person2"`
 	Shared    string        `json:"shared,omitempty" maxLength:"60" example:"330 g" doc:"With % of a product: how much of it they have shared, when that was not the whole package"`
-	Again     bool          `json:"again,omitempty" doc:"Only for a second portion, on top of the one in the diary. Without it, the amount in the diary changes to this one"`
+	Again     bool          `json:"again,omitempty" doc:"true: a second portion, on top of what the diary has, such as another 100 g or one more. false: they report the same meal once more or correct it, and the amount in the diary changes to this one"`
 	Elsewhere bool          `json:"elsewhere,omitempty" doc:"It is not from this kitchen, but from a restaurant or a shop"`
 	Piece     string        `json:"piece,omitempty" maxLength:"60" example:"20 g" doc:"What one piece weighs, when they have said that"`
-	Values    *FoodValues   `json:"values,omitempty" doc:"Needed for all food that is not in the list, as you estimate it. Otherwise only from a nutrition table on a photo"`
+	Values    *FoodValues   `json:"values,omitempty" doc:"Needed for food that is not in the list, as you estimate it. Leave it out for all other food, unless a nutrition table is on a photo"`
 	Package   *EatenPackage `json:"package,omitempty" doc:"Only for food with a photo of its package"`
 }
 
