@@ -218,14 +218,15 @@ func TestUnusedPicturesAreRemovedAfterADay(t *testing.T) {
 		}
 		return name
 	}
-	exists := func(name string) bool {
-		small, _ := k.send(t, http.MethodGet, "/api/uploads/"+name, nil)
-		large, _ := k.send(t, http.MethodGet, "/api/uploads/"+name+"?large=true", nil)
-		if small != large {
-			t.Errorf("one size = %d, the other %d", small, large)
+	sizes := func(name string) (n int) {
+		for _, size := range []string{"", "?large=true"} {
+			if code, _ := k.send(t, http.MethodGet, "/api/uploads/"+name+size, nil); code == 200 {
+				n++
+			}
 		}
-		return small == 200
+		return n
 	}
+	exists := func(name string) bool { return sizes(name) == 2 }
 	used, unused, fresh := upload(48*time.Hour), upload(25*time.Hour), upload(23*time.Hour)
 	uploads := service.NewUploads(filepath.Join(k.dir, "uploads"), repo.NewSystem(k.conn), k.clock.Now)
 	if err := uploads.RemoveUnused(t.Context()); err != nil || !exists(used) || !exists(unused) {
@@ -235,7 +236,7 @@ func TestUnusedPicturesAreRemovedAfterADay(t *testing.T) {
 	tofu["image"] = used
 	k.addProduct(t, tofu)
 	k.runJobs(t)
-	eventually(t, "the unused picture is removed", func() bool { return !exists(unused) })
+	eventually(t, "the unused picture is removed", func() bool { return sizes(unused) == 0 })
 	if !exists(used) || !exists(fresh) {
 		t.Errorf("a picture in use (%v) or a new one (%v) was removed", exists(used), exists(fresh))
 	}
