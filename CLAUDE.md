@@ -54,7 +54,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   reply from receipts (`language.say`, English and German). Fix a wrong action in its code or in its `doc` text, not with another rule in the prompt: at 32 rules and 86 endpoints, two of them contradicted each other and it got worse.
 - Small models leave out what is optional, so what they have to think about is required in the schema (`decisions` in `operator.go`), such as `again` for a second portion. They write the fields in
   the order of the schema, so what others depend on comes first: asked for the people before the ingredient, "Alex left the fries" changed the whole dish. They also break umlauts (`domain.Misspelled`).
-- After something was done or asked, the next sentence goes to the assistant (`Operator.inTalk`), which sees what was done (`deeds`). Only a person can say yes: `confirmed` is removed from everything that a model sends.
+- After something was done or asked, and while somebody cooks, the next sentence goes to the assistant without being sorted before (`Operator.Engaged`), and it sees what was done (`deeds`). Only a person can say yes: `confirmed` is removed from everything that a model sends. A 0 for
+  somebody is not enough either to remove what they have eaten, when the correction is about the other person (`kitchen.spare`).
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
   "me" to everybody, least of all to the assistant. A daily goal is either calories or grams (`Goals.Settled`), because both contradict each other.
 - A recipe changes only through `Recipes.Edit` and `Undo`, with nothing but the differences: other people and the assistant change it at the same time. The dish on

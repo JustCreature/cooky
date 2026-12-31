@@ -134,10 +134,10 @@ func (k kitchen) spare(all []eater, entries []domain.MacroEntry) (rest []eater, 
 	return rest, question
 }
 
-// wholeOf reports whether what a model calls an ingredient is all of the food. Some cannot leave that empty, and write "all of it" or the food once more.
+// wholeOf reports whether what a model calls an ingredient is all of the food. Some cannot leave that empty, and write "all of it", "0", or the food once more.
 func wholeOf(part, food string) bool {
 	had, ok := domain.ParseHad(part)
-	return ok && had.Percent == 100 || part != "" && (sameName(part, food) || domain.Misspelled(part, food))
+	return ok && (had.Percent == 100 || had.Nothing()) || part != "" && (sameName(part, food) || domain.Misspelled(part, food))
 }
 
 // nothingNew reports whether an amount of an ingredient is in the diary already. "Alex left the fries": some models also say how much there was in the dish, or

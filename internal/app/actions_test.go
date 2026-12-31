@@ -198,7 +198,7 @@ func TestEatingARecipe(t *testing.T) {
 		{"eat", ate2("egg and chips", "dinner", "50%", "1 portion"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without},
 		{"eat", ate2("Egg and Chips", "dinner", "60%", "the rest"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%, and 40% for Kim, 242 kcal, instead of 50%." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "50%", "=", "part", "all of it"), "Changed for dinner: Egg and Chips, 50% for Alex, 302 kcal, instead of 60%." + without}, // that is no ingredient
-		{"correct_meal", ate2("Egg and Chips", "", "60%", "=", "part", ""), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%." + without},
+		{"correct_meal", ate2("Egg and Chips", "", "60%", "=", "part", "0"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%." + without},
 		{"eat", ate2("Egg and Chips", "dinner", "200 g", ""), "? What part of all of Egg and Chips did Alex have, in percent?"},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "fries", "part_amount", "200 g"), "Changed for dinner: Egg and Chips with 200 g of Pommes frites, 60% for Alex, 276 kcal, and 40% for Kim, 184 kcal." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "0", "", "part", "fries", "part_amount", "150 g"), "422"},                                                                                       // is that all of it, or what somebody had?
