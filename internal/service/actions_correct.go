@@ -47,6 +47,11 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	}
 	b := &bite{Actions: s, k: k, all: all, day: day}
 	in.ToPerson = cmp.Or(in.ToPerson, b.swapped(entries))
+	still := ""
+	if in.Part == "" && in.ToPerson == "" {
+		all, still = k.spare(all, entries)
+		b.all = all
+	}
 	if part, known := k.partOf(entries[0], in.Part); known && len(all) > 0 && in.PartAmount != "" {
 		if !k.nothingNew(entries, part, in.PartAmount) {
 			return domain.Outcome{}, fmt.Errorf("%w: nothing has changed. part_amount is how much %s was in the whole dish, and the diary has %.0f g. When that is right, leave it out. Otherwise correct it first, without person1 and person2, and then what each of them had", domain.ErrInvalid, part.Name, part.InDish)
@@ -105,7 +110,28 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 			break
 		}
 	}
-	return b.outcome(err)
+	outcome, err := b.outcome(err)
+	outcome.Text = strings.TrimSpace(outcome.Text + " " + still)
+	return outcome, err
+}
+
+// spare keeps what the diary has for one person when a correction is about the other one. "Alex only had 50 g": some models also say that Kim had none, and
+// then the breakfast of Kim was gone. The question is for the case that it is true. It is clear when somebody had all of a dish.
+func (k kitchen) spare(all []eater, entries []domain.MacroEntry) (rest []eater, question string) {
+	of := func(person string) int {
+		return slices.IndexFunc(entries, func(e domain.MacroEntry) bool { return e.Person == person })
+	}
+	if !slices.ContainsFunc(all, func(e eater) bool { return !e.had.Nothing() && e.had.Percent != 100 && of(e.person) >= 0 }) {
+		return all, ""
+	}
+	for _, e := range all {
+		if at := of(e.person); at >= 0 && e.had.Nothing() {
+			question = k.l.say("%s is still in the diary with %s. Or did %s have none of it?", k.names[e.person], entries[at].Amount, k.names[e.person])
+			continue
+		}
+		rest = append(rest, e)
+	}
+	return rest, question
 }
 
 // wholeOf reports whether what a model calls an ingredient is all of the food. Some cannot leave that empty, and write "all of it" or the food once more.

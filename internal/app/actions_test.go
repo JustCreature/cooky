@@ -236,6 +236,8 @@ func TestCorrectingTheDiary(t *testing.T) {
 		{"correct_meal", ate2("skyr", "", "", ""), "422"},
 		{"correct_meal", ate2("skyr", "", "", "", "to_food", "lemon cake"), "Removed from the snacks: Skyr Natur (Milbona), 50 g for Alex. Logged as a snack: Zitronenkuchen, 50 g for Alex, 72 kcal."},
 		{"eat", ate2("lemon cake", "lunch", "50 g", "50 g"), "Logged for lunch: Zitronenkuchen, 50 g each for Alex and Kim, 72 kcal each."},
+		{"correct_meal", ate2("lemon cake", "lunch", "20 g", "0"), "Changed for lunch: Zitronenkuchen, 20 g for Alex, 29 kcal, instead of 50 g. Kim is still in the diary with 50 g. Or did Kim have none of it?"},
+		{"correct_meal", ate2("lemon cake", "lunch", "50 g", "="), "Changed for lunch: Zitronenkuchen, 50 g for Alex, 72 kcal, instead of 20 g."},
 		{"correct_meal", ate2("cake", "", "0", ""), "? Which one do you mean: snack or lunch?"},
 		{"correct_meal", ate2("cake", "snack", "0", ""), "Removed from the snacks: Zitronenkuchen, 50 g for Alex."},
 	})
