@@ -218,7 +218,7 @@ func TestCorrectingTheDiary(t *testing.T) {
 	k := atHome(t)
 	k.log(t, map[string]any{"product_id": k.known(t, "Falafel").ID, "amount": 100, "date": "2026-12-24", "meal": "dinner"})
 	k.steps(t, []step{
-		{"correct_meal", ate2("falafel", "", "50 g", ""), "Changed for dinner yesterday: Falafel, 50 g for Alex, 72 kcal, instead of 100 g."},
+		{"correct_meal", ate2("falafel", "", "50 g", "="), "Changed for dinner yesterday: Falafel, 50 g for Alex, 72 kcal, instead of 100 g."},
 		{"eat", ate2("skyr", "lunch", "", "100 g"), "Logged for lunch: Skyr Natur (Milbona), 100 g for Kim, 144 kcal."},
 		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Changed for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
 		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Already in the diary for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
@@ -296,6 +296,8 @@ func TestChangingTheFridgeAndTheShoppingList(t *testing.T) {
 		{"change_product", fridge("marble cake", "delete", true), "? Everything that the app knows about Marmorkuchen would be gone. Shall I really delete it?"},
 		{"change_product", fridge("marble cake", "delete", true, "confirmed", fmt.Sprintf("delete product %d", k.known(t, "Marmorkuchen").ID)), "Deleted: Marmorkuchen."},
 		{"shopping", map[string]any{"need": []map[string]any{{"name": "oat milk", "amount": "2 l"}, {"name": "skyr", "amount": ""}}, "bought": names("butter")}, "On the shopping list: Oat milk, Skyr. Bought: Butter."},
+		{"shopping", map[string]any{"need": []map[string]any{{"name": "the oat milk", "amount": "1 l"}, {"name": "skyr", "amount": ""}}}, "Already on the shopping list: The oat milk, Skyr."},
+		{"shopping", map[string]any{"need": []map[string]any{{"name": "oat milk", "amount": "3 l"}}}, "On the shopping list: Oat milk."},
 		{"shopping", map[string]any{"bought": names("lemon cake")}, "Bought: Zitronenkuchen."},
 		{"shopping", map[string]any{"out": []string{"eier"}, "remove": []string{"oat milk"}}, "On the shopping list: Eier. Fridge: Eier Größe M: out. Off the shopping list: oat milk."},
 		{"shopping", map[string]any{"remove": []string{"caviar"}}, "! caviar is not on the shopping list."},

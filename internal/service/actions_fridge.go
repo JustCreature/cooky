@@ -209,7 +209,12 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 		plan.Add = append(plan.Add, goods)
 		return product
 	}
+	var there []string
 	for _, wanted := range in.Need {
+		if k.enough(list, wanted) { // planning a recipe has put it there, for example
+			there = append(there, capital(wanted.Name))
+			continue
+		}
 		need(wanted.Name, wanted.Amount, wanted.Category)
 	}
 	for _, out := range in.Out {
@@ -235,6 +240,9 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 		return domain.Outcome{}, err
 	}
 	text := k.l.shopped(update)
+	if len(there) > 0 {
+		text = strings.TrimSpace(text + " " + k.l.say("Already on the shopping list: %s.", strings.Join(there, ", ")))
+	}
 	if len(gone) > 0 {
 		text = strings.TrimSpace(text + " " + k.l.say("Off the shopping list: %s.", strings.Join(gone, ", ")))
 	}
@@ -245,6 +253,19 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 		}
 	}
 	return did(cmp.Or(text, k.l.say("I found nothing to change on the shopping list."))), nil
+}
+
+// enough reports whether the list has as much as somebody wants of something already.
+func (k kitchen) enough(list []domain.ShoppingItem, wanted domain.Wanted) bool {
+	ids := k.items(list, wanted.Name)
+	amount, unit, known := domain.ParseAmount(wanted.Amount)
+	return slices.ContainsFunc(list, func(item domain.ShoppingItem) bool {
+		if !slices.Contains(ids, item.ID) {
+			return false
+		}
+		has, in, ok := domain.ParseAmount(item.Quantity)
+		return wanted.Amount == "" || known && ok && in == unit && has >= amount
+	})
 }
 
 // items returns the ids of what somebody means on the shopping list. Two recipes can need the same.

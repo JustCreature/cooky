@@ -733,8 +733,8 @@ func (s *Operator) schema(opened string, files, look bool) map[string]any {
 }
 
 // decisions are fields that nobody has to send, but that a small model forgets to think about when it does not have to. Then a recipe had no amounts, and
-// a second portion was none.
-var decisions = map[string][]string{"eat": {"again", "person1", "person2"}, "save_recipe": {"ingredients", "steps"}}
+// a second portion was none. "Alex's portion is right" became a number of its own, until there was a way to say that.
+var decisions = map[string][]string{"eat": {"again", "person1", "person2"}, "correct_meal": {"person1", "person2"}, "save_recipe": {"ingredients", "steps"}}
 
 // actionSchema adds the name of an action to its fields. It has to come first, because everything after it depends on it.
 func actionSchema(name string, fields map[string]any, files bool) map[string]any {
