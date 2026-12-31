@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -335,5 +336,39 @@ func TestCompare(t *testing.T) {
 	}
 	if strings.Contains(got, " d ") || strings.Contains(got, " e ") {
 		t.Errorf("cases that only one of them has:\n%s", got)
+	}
+}
+
+func TestEveryCompleteExamIsInTheHistory(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "history.md")
+	history := func() string {
+		raw, err := os.ReadFile(file) //nolint:gosec // a file of this test
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if _, out, err := hold(t, &fakeGoogle{other: plan("Of course.")}, Options{Cases: "timer", History: file}); err != nil || history() != "" || strings.Contains(out, "Added to") {
+		t.Errorf("a part of the exam is in the history (%v):\n%s", err, history())
+	}
+	exam, out, err := hold(t, &fakeGoogle{other: plan("Of course.")}, Options{Version: "abc123", History: file, Note: "one | two"})
+	if err != nil || !strings.Contains(out, "Added to "+file) {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if !exam.complete(cases) || !strings.HasPrefix(history(), "# History of the exams\n") || strings.Count(history(), "| abc123 | gemini-3.5-flash-lite |") != 1 || !strings.HasSuffix(history(), "| one / two |\n") {
+		t.Errorf("history:\n%s", history())
+	}
+
+	result := func(name, outcome string) Result { return Result{Case: name, Run: 1, Outcome: outcome} }
+	earlier := &Exam{Began: "2026-12-30T22:27:09+01:00", Version: "1", Model: "small", Results: []Result{result("a", passed), result("b", notPassed), result("long: c", passed)}}
+	for _, note := range []string{"the first one", ""} { // it went on later, and keeps its note
+		if err := earlier.remember(file, note); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "|---|\n| 2026-12-30 22:27 | 1 | small | 66.7 | 2 of 3 | 1 of 1 | 0 | b | the first one |\n| 20"
+	if !strings.Contains(history(), want) || strings.Count(history(), "| small |") != 1 { // the oldest comes first
+		t.Errorf("history:\n%s\nwant\n%s", history(), want)
 	}
 }

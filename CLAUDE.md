@@ -108,6 +108,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - `make exam` measures the assistant: real sentences, the real Gemini, a made-up kitchen (`internal/exam/cases.go`). A change to its prompts, actions or models needs a score that is not worse (`COMPARE=`). It costs about 200
   requests, so it is not part of `make check`. A case says what people want to have afterwards, also when the app cannot do that yet, and what it does not mention has to stay as it was. Sentences from the journal are
   rewritten first, with Alex and Kim. A proxy (`google.go`) has the key and the limits: what a quota or an overloaded model has stopped is "not judged", never "failed".
+  Every complete exam adds a line to `docs/exam-history.md` (`NOTE=` says what has changed): commit it with the change. All answers are in `data/exams`, also in the backup.
 
 ## Git on this laptop
 

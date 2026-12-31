@@ -65,11 +65,12 @@ e2e: build ## Run Playwright against the real binary
 	wait $$first; status=$$?; wait $$second && exit $$status
 
 # MODEL=gemini-3.1-flash-lite, CASES=timer (part of a name), REPEAT=3, REQUESTS=100 (at most), COMPARE=<earlier results>, RESUME=<results of a run
-# that has stopped>. With RESUME and COMPARE of complete results, it only compares them. Limits of another key: PER_MINUTE=, TOKENS_PER_MINUTE=
+# that has stopped>, NOTE="what has changed". With RESUME and COMPARE of complete results, it only compares them. Limits of another key:
+# PER_MINUTE=, TOKENS_PER_MINUTE=. A complete exam gets a line in docs/exam-history.md, and all answers are in data/exams
 exam: ## Measure the assistant with real Gemini questions and a made-up kitchen; costs about 200 requests
 	@$(LOAD_ENV); go run ./cmd/exam -version "$$(git describe --always --dirty)" $(if $(MODEL),-model "$(MODEL)") $(if $(CASES),-cases "$(CASES)") \
 		$(if $(REPEAT),-repeat "$(REPEAT)") $(if $(REQUESTS),-requests "$(REQUESTS)") $(if $(PER_MINUTE),-per-minute "$(PER_MINUTE)") \
-		$(if $(TOKENS_PER_MINUTE),-tokens-per-minute "$(TOKENS_PER_MINUTE)") $(if $(RESUME),-resume "$(RESUME)") $(if $(COMPARE),-compare "$(COMPARE)")
+		$(if $(TOKENS_PER_MINUTE),-tokens-per-minute "$(TOKENS_PER_MINUTE)") $(if $(RESUME),-resume "$(RESUME)") $(if $(COMPARE),-compare "$(COMPARE)") $(if $(NOTE),-note "$(NOTE)")
 
 openapi: web/node_modules ## Regenerate the API spec and TypeScript types after API changes
 	go run ./cmd/server openapi > docs/openapi.yaml.tmp

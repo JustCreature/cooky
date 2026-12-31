@@ -29,6 +29,8 @@ type Options struct {
 	Folder  string // for the results
 	Resume  string // results of a run that has stopped
 	Compare string // results to compare with
+	History string // the file with a line for each complete exam. Empty for none
+	Note    string // for that line, such as what has changed
 	Out     io.Writer
 }
 
@@ -85,6 +87,12 @@ func run(ctx context.Context, o Options, all []Case, g *google) error {
 		}
 	}
 	_, _ = fmt.Fprintf(o.Out, "\nDetails: %s\n", file)
+	if o.History != "" && exam.complete(all) {
+		if err := exam.remember(o.History, o.Note); err != nil {
+			return fmt.Errorf("write the history: %w", err)
+		}
+		_, _ = fmt.Fprintf(o.Out, "Added to %s. Commit it with the change that it is about.\n", o.History)
+	}
 	if stopped != nil {
 		return fmt.Errorf("the exam has stopped: %w. What is missing can follow later: make exam RESUME=%s", stopped, file)
 	}

@@ -108,7 +108,7 @@ The `Makefile` is the only entry point; CI calls the same targets. Run `make hel
 | `make build` | Build the web bundle and the Go binary |
 | `make lint` / `make test` / `make e2e` | Linters and type checks / Go and Vitest / Playwright |
 | `make check` | Lint and test: run before every push |
-| `make exam` | Measure the assistant with the real Gemini: before and after every change to its prompts, actions or models |
+| `make exam` | Measure the assistant with the real Gemini: before and after every change to its prompts, actions or models. `docs/exam-history.md` has a line for each complete one |
 
 Targets are added by the PR that introduces the code they run.
 
