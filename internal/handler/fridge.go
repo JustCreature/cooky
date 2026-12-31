@@ -117,7 +117,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
 		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.origin())
 		if err == nil {
-			svc.KeepPhotos(ctx, product.ID, in.Body.Photos)
+			svc.KeepPhotos(ctx, product.ID, "", in.Body.Photos)
 		}
 		return &productOutput{Body: product}, err
 	})
@@ -142,7 +142,7 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		}
 		err := save(ctx, in.ID, in.Body.ProductDraft, in.Body.origin(), in.Body.PackageName)
 		if err == nil {
-			svc.KeepPhotos(ctx, in.ID, in.Body.Photos)
+			svc.KeepPhotos(ctx, in.ID, "", in.Body.Photos)
 		}
 		return nil, err
 	})

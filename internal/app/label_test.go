@@ -193,6 +193,9 @@ func TestSomethingInventedIsAskedAbout(t *testing.T) {
 	k.photograph(t, "/fridge", "1", front, wrapsCode)
 	k.waitForMessage(t, "The photos seem to show Chocolate cake as well, but I am not sure, so it is not in the fridge. Did you buy it?")
 	k.expectLevels(t, "one box", "Wraps have, 320 g")
+	if photos := k.photosOf(t, "Wraps"); len(photos) != 2 || !k.isRed(t, "Wraps") {
+		t.Errorf("photos = %+v, want both, and the front as the main one: there is no cake on it", photos)
+	}
 
 	// On a photo of its own, it is there.
 	cake.photos, cake.shared = "2", false

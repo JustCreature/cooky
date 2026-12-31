@@ -171,8 +171,7 @@ func (s *Macros) Log(ctx context.Context, n domain.NewEntry) (domain.LoggedEntry
 	if s.changed(err) != nil || logged.ProductID == nil {
 		return logged, err
 	}
-	s.scanner.fridge.keepPhotos(ctx, *logged.ProductID, domain.PhotoOfFront, n.Image)
-	s.scanner.fridge.KeepPhotos(ctx, *logged.ProductID, n.Photos)
+	s.scanner.fridge.KeepPhotos(ctx, *logged.ProductID, n.Image, n.Photos)
 	if product, err := s.products.Get(ctx, *logged.ProductID); err == nil {
 		logged.Left = product.Level()
 	}
