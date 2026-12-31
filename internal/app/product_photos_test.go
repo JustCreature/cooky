@@ -138,10 +138,14 @@ func TestAddingPhotos(t *testing.T) {
 		t.Helper()
 		return call[domain.ProductPhoto](t, k, http.MethodPost, path, map[string]any{"photo": scene(t, seed, 1200, 900, 70)})
 	}
+	second := add(2) // nobody has ever chosen the old one, and it still stays in front
+	if photos := k.photosOf(t, "Tofu"); len(photos) != 2 || !photos[0].IsMain {
+		t.Errorf("photos = %+v, want the new one behind the old one", photos)
+	}
 	if same := add(1); same.Name != body["image"] || !same.IsMain || !same.HasLarge {
 		t.Errorf("the same photo = %+v, want the one that is there, now also large", same)
 	}
-	second, third := add(2), add(3)
+	third := add(3)
 	if again := add(2); again.ID != second.ID || second.IsMain || third.IsMain || !second.HasLarge {
 		t.Errorf("added = %+v, %+v and again %+v", second, third, again)
 	}
