@@ -9,9 +9,10 @@ import { Toggles } from "../../ui/Pills";
 import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError, showToast } from "../../ui/toast";
 import { choosePhoto, toBase64 } from "./photo";
+import { PhotoViewer } from "./PhotoViewer";
 import { ProductCard } from "./ProductCard";
 import { ProductForm, toScan } from "./ProductForm";
-import { categories, type Category, type Stock, stocks } from "./products";
+import { categories, type Category, type Product, type Stock, stocks } from "./products";
 import { ShoppingCard } from "./ShoppingCard";
 
 const asOption = <T extends string>({ value, label, tint }: { value: T; label: string; tint?: string }) => ({ id: value, title: label, tint });
@@ -23,6 +24,7 @@ export function FridgeScreen() {
   const [stock, setStock] = useState<Stock[]>([]);
   const [picked, setPicked] = useState<Category[]>([]);
   const [editing, setEditing] = useState<{ start: Schemas["ScanResult"]; scanned: boolean }>();
+  const [looking, setLooking] = useState<Product>(); // at its photos
   const [scanning, setScanning] = useState(false);
   const scan = async () => {
     const file = await choosePhoto();
@@ -82,7 +84,12 @@ export function FridgeScreen() {
           )}
           <View style={styles.grid}>
             {products?.map((product) => (
-              <ProductCard key={product.id} product={product} onEdit={() => setEditing({ start: toScan(product), scanned: false })} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                onEdit={() => setEditing({ start: toScan(product), scanned: false })}
+                onPhotos={() => setLooking(product)}
+              />
             ))}
           </View>
         </Scroller>
@@ -91,6 +98,7 @@ export function FridgeScreen() {
         <ShoppingCard />
       </View>
       {editing && <ProductForm {...editing} products={data} onClose={() => setEditing(undefined)} />}
+      {looking && <PhotoViewer {...looking} onClose={() => setLooking(undefined)} />}
     </View>
   );
 }

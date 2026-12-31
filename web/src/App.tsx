@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { type DimensionValue, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { useLiveConnection } from "./api/useLive";
 import { CookingProvider } from "./cooking/CookingContext";
@@ -20,7 +20,7 @@ import { TimerBubble } from "./timers/TimerBubble";
 import { TimersProvider } from "./timers/TimersContext";
 import { Toast } from "./ui/toast";
 import { RoomForBubble, usePanes } from "./ui/Scroller";
-import { css, fading } from "./ui/web";
+import { css, edge, fading } from "./ui/web";
 
 export function App() {
   useLiveConnection();
@@ -65,10 +65,6 @@ function Shell() {
 }
 
 const hidden = css({ opacity: 0, visibility: "hidden" });
-
-// The installed app also draws under the iPad's status bar and home indicator, so keep the content away from them.
-const edge = (side: "top" | "right" | "bottom" | "left") =>
-  `max(12px, env(safe-area-inset-${side}))` as DimensionValue;
 
 function Screen({ tab, id, onPicture }: { tab: TabId; id?: number; onPicture: () => void }) {
   if (tab === "home") return <HomeScreen onPicture={onPicture} />;
