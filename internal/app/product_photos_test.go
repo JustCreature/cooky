@@ -218,6 +218,21 @@ func TestTheAssistantKeepsThePhotosOfWhatWasEaten(t *testing.T) {
 	if len(photos) != 3 || !k.isRed(t, "Biscuits") {
 		t.Errorf("photos = %+v, want all three, also the barcode that the assistant forgot", photos)
 	}
+
+	// It can also forget all of them.
+	k.operate(plan(t, "Logged it, too.", 0, strings.Replace(ate("person1", "Rusks", 100, `,"barcode":"`+mysteryCode+`"`), "breakfast", "lunch", 1)))
+	k.photograph(t, "And this", "2", "", mysteryCode)
+	k.waitForMessage(t, "to 101: Logged it, too.")
+	if photos := k.photosOf(t, "Rusks"); len(photos) != 1 || !photos[0].IsMain {
+		t.Errorf("photos = %+v, want the one with the barcode", photos)
+	}
+	// Or think of photos that nobody has sent.
+	k.operate(plan(t, "Logged without one.", 0, strings.Replace(ate("person1", "Rusks", 50, `,"barcode":"`+mysteryCode+`","image":1,"photos":[1]`), "breakfast", "dinner", 1)))
+	k.remote.telegram.receive(partnerA, "and I ate 50 g more")
+	k.waitForMessage(t, "to 101: Logged without one.")
+	if n := len(k.entries(t)); n != 3 {
+		t.Errorf("%d diary entries, want 3", n)
+	}
 	if strings.Contains(k.seen(), "/api/fridge/products/{id}/photos") {
 		t.Error("the assistant may delete photos that it does not see")
 	}

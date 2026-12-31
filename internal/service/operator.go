@@ -388,11 +388,14 @@ func (s *Operator) run(ctx context.Context, chatID int64, call operatorCall, all
 	return fmt.Sprintf("%s\nStatus %d: %s", name, status, cut(answer)), got
 }
 
+// withPhotos lists what stores a product with all its photos. A correction only has the main one.
+var withPhotos = []string{"/api/macros/diary", "/api/fridge/products"}
+
 // withPictures replaces the numbers of photos, which are all that the assistant knows, with the names of stored copies, and returns those.
 func (s *Operator) withPictures(ctx context.Context, call operatorCall, photos []image.Image) (changed string, stored []string) {
 	body := call.body()
 	var fields map[string]any
-	if json.Unmarshal([]byte(body), &fields) != nil || fields["image"] == nil && fields["photos"] == nil {
+	if json.Unmarshal([]byte(body), &fields) != nil || len(photos) == 0 && fields["image"] == nil && fields["photos"] == nil {
 		return body, nil
 	}
 	names := map[int]string{}
@@ -415,7 +418,7 @@ func (s *Operator) withPictures(ctx context.Context, call operatorCall, photos [
 			fields["image"] = name(wanted)
 		}
 	}
-	if call.Method == http.MethodPost { // a correction has only the main picture
+	if call.Method == http.MethodPost && slices.Contains(withPhotos, call.Path) {
 		wanted, _ := fields["photos"].([]any)
 		shown := []string{}
 		for _, number := range wanted {
@@ -429,7 +432,9 @@ func (s *Operator) withPictures(ctx context.Context, call operatorCall, photos [
 				shown = append(shown, name(i+1))
 			}
 		}
-		fields["photos"] = shown
+		if delete(fields, "photos"); len(shown) > 0 {
+			fields["photos"] = shown
+		}
 	}
 	raw, err := json.Marshal(fields)
 	if err != nil {
