@@ -406,3 +406,39 @@ func TestTheSameCallTwiceIsDoneOnce(t *testing.T) {
 	happenings(t, conn)
 	k.expectTimers(t, "at the end", "Eggs 480")
 }
+
+// People say it again when nothing seems to happen, and then a second portion was in the diary. The model also shortens what they say.
+func TestWhatPeopleRepeatWhileTheyWaitIsDoneOnce(t *testing.T) {
+	k := atHome(t)
+	app := func(id, text string) string {
+		return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"app","text":"` + text + `"}}]}}`
+	}
+	k.operate(does(t, "", "", `eat {"food":"skyr","meal":"lunch","person1":"100 g","again":true}`), does(t, "", "", `eat {"food":"skyr","meal":"lunch","person1":"50 g","again":true}`))
+	k.remote.gemini.gate, k.remote.gemini.gated = make(chan struct{}), operatorQuestion
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("Alex had 100 grams of the sky"), heard("er for lunch."), app("1", "Alex had 100 g of skyr for lunch"))
+		for range 500 {
+			if k.remote.gemini.waiting.Load() > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		gemini.send(heard("I said, Alex had 100 grams of skyr for lunch."), app("2", "Alex had 100 g of the skyr for lunch"), heard("And 50 grams more."), app("3", "Alex had 50 g of skyr for lunch"))
+		time.Sleep(50 * time.Millisecond)
+		close(k.remote.gemini.gate)
+		for _, want := range []string{"Logged for lunch: Skyr Natur (Milbona), 100 g for Alex", "the same call again, so nothing more was done. Logged for lunch", "Skyr Natur (Milbona), 50 g for Alex"} {
+			if answer := gemini.hear("toolResponse"); !strings.Contains(answer, want) {
+				t.Errorf("answer = %s, want %s", answer, want)
+			}
+		}
+		gemini.send(said("Done."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, false, k.URL)
+	happenings(t, conn)
+	if got, want := k.diary(t), "person1 lunch Skyr Natur (Milbona) 100 g 144\nperson1 lunch Skyr Natur (Milbona) 50 g 72"; got != want {
+		t.Errorf("diary =\n%s\nwant\n%s", got, want)
+	}
+	if seen := k.everything(); !strings.Contains(seen, "The microphone has heard: Alex had 100 grams of the skyer for lunch.") {
+		t.Error("the assistant does not know what was really said")
+	}
+}

@@ -28,7 +28,7 @@ type Eat struct {
 	Again     bool          `json:"again,omitempty" doc:"Only for a second portion, on top of the one in the diary. Without it, the amount in the diary changes to this one"`
 	Elsewhere bool          `json:"elsewhere,omitempty" doc:"It is not from this kitchen, but from a restaurant or a shop"`
 	Piece     string        `json:"piece,omitempty" maxLength:"60" example:"20 g" doc:"What one piece weighs, when they have said that"`
-	Values    *FoodValues   `json:"values,omitempty" doc:"Only for food that is not in the list, and from a nutrition table on a photo"`
+	Values    *FoodValues   `json:"values,omitempty" doc:"Needed for all food that is not in the list, as you estimate it. Otherwise only from a nutrition table on a photo"`
 	Package   *EatenPackage `json:"package,omitempty" doc:"Only for food with a photo of its package"`
 }
 

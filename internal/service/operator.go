@@ -100,6 +100,7 @@ type Operator struct {
 
 	mu        sync.Mutex
 	unclaimed map[int64]pending  // of each chat
+	running   map[string]*flight // the messages that are being answered, by chat and words
 	fresh     map[int64][]string // what was done for the message that is being answered
 	deeds     map[int64][]deed   // and for those before it
 }
@@ -108,6 +109,7 @@ type Operator struct {
 type deed struct {
 	reply string
 	did   []string
+	at    time.Time
 }
 
 // pending are the calls that wait for a yes.
@@ -122,7 +124,7 @@ type pending struct {
 func NewOperator(g, patient, hurried *gemini.Client, api API, scanner *Scanner, macros *Macros, chats *repo.Chats, settings *Settings, actions *Actions, zone *time.Location, now func() time.Time) *Operator {
 	return &Operator{
 		gemini: g, patient: patient, hurried: hurried, scanner: scanner, api: api, macros: macros, chats: chats, settings: settings, actions: actions, zone: zone, now: now,
-		unclaimed: map[int64]pending{}, fresh: map[int64][]string{}, deeds: map[int64][]deed{},
+		unclaimed: map[int64]pending{}, running: map[string]*flight{}, fresh: map[int64][]string{}, deeds: map[int64][]deed{},
 	}
 }
 
@@ -132,6 +134,7 @@ type Request struct {
 	Name   string // of the sender, if known
 	Person string // one of domain.People, if known
 	Text   string
+	Exact  string // what the microphone has heard, when the text is from a model
 	Spoken bool   // the reply is read aloud
 	Manual string // what else the person can do in this chat
 
@@ -156,7 +159,7 @@ func (s *Operator) Remember(ctx context.Context, chatID int64, message, reply st
 		delete(s.unclaimed, chatID)
 	}
 	if did := s.fresh[chatID]; len(did) > 0 {
-		all := append(s.deeds[chatID], deed{reply, did})
+		all := append(s.deeds[chatID], deed{reply, did, s.now()})
 		s.deeds[chatID] = all[max(0, len(all)-mostDeeds):]
 	}
 	delete(s.fresh, chatID)
@@ -168,6 +171,14 @@ func (s *Operator) Remember(ctx context.Context, chatID int64, message, reply st
 	); err != nil {
 		slog.WarnContext(ctx, "the message will be missing in the context", "err", err)
 	}
+}
+
+// inTalk reports whether something was done or asked in a chat a moment ago, which the next sentence is probably about.
+func (s *Operator) inTalk(chatID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := s.deeds[chatID]
+	return len(all) > 0 && s.now().Sub(all[len(all)-1].at) < sameTalk
 }
 
 // History returns the last messages of a chat.
@@ -209,8 +220,42 @@ func (p plan) answer(told bool) string {
 	return p.Reply
 }
 
-// Reply does what a message asks for and answers it.
+// flight is a message that is being answered.
+type flight struct {
+	over   chan struct{}
+	answer Answer
+	err    error
+}
+
+// Reply does what a message asks for and answers it. People who have to wait say it again, and then it still happens once.
 func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
+	key := fmt.Sprint(r.ChatID, " ", plainWords(r.Text))
+	s.mu.Lock()
+	first, again := s.running[key]
+	if again && len(r.Files) == 0 && r.Text != "" {
+		s.mu.Unlock()
+		slog.InfoContext(ctx, "somebody has said the same again while the assistant is working on it")
+		select {
+		case <-first.over:
+			return first.answer, first.err
+		case <-ctx.Done():
+			return Answer{}, ctx.Err()
+		}
+	}
+	f := &flight{over: make(chan struct{})}
+	s.running[key] = f
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.running, key)
+		s.mu.Unlock()
+		close(f.over)
+	}()
+	f.answer, f.err = s.reply(ctx, r)
+	return f.answer, f.err
+}
+
+func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 	var answer Answer
 	attachments, photos, err := attach(r.Files)
 	if err != nil {
@@ -810,6 +855,9 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 	language, err := s.settings.language(ctx) // again at the end: the messages before this one can be in others
 	if r.Text == "" {
 		return fmt.Sprintf("%s\nThe message has no text, only the attached files. Answer in %s.", b.String(), language), err
+	}
+	if r.Exact != "" && plainWords(r.Exact) != plainWords(r.Text) {
+		fmt.Fprintf(&b, "\nThe message is what the voice understood. The microphone has heard: %s\nWhen the two contradict each other, go by the amounts and people that were heard, and by the names of food that make sense here.\n", r.Exact)
 	}
 	return fmt.Sprintf("%s\nAnswer this message in %s:\n%s", b.String(), language, r.Text), err
 }

@@ -52,12 +52,13 @@ const (
 - "note": only about an improvisation, which is a dish without a recipe: what they do with it, what they add and how much of it, or a correction of that. "text" is all of it, in their words. "dish" is the name of
   the improvisation, as it is written below, when they name another one than the one that they cook now: "the salad had 50 g of cheese" is about a paused "Greek salad". Otherwise it is empty. Who has
   eaten how much is never a note but "app", and so is every answer to your last question, also when an amount is in it.
-- "app": they want to know or change something else in the app: what somebody ate, calories and nutrients, a correction such as
+- "app": they want to know or change something else in this kitchen: what is at home or missing, what somebody ate, what something weighs, calories and nutrients, a correction such as
   "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, feedback for the people who build this app ("make a note that the timer was wrong"), or cooking without a recipe ("let us improvise"), finishing or pausing the dish, going on with a paused one, writing its recipe, making two dishes of it or one of two, or any answer to your last question, such as yes or no.
 `
 
 	voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:
-` + voiceKinds + `- "answer": anything else, mostly questions about cooking. Answer in "text", in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
+` + voiceKinds + `- "answer": only a question about cooking or the world that has nothing to do with this kitchen. Answer in "text", in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
+  You cannot note, log or change anything yourself, so never say that you have. What somebody tells about their food, or corrects, is "app".
 - "nothing": noise, or talk that is not meant for you.
 "heard" is exactly what was said, in the original language.
 "minutes" and "seconds" are 0, and "text", "timer" and "dish" are empty, when they do not apply.`
@@ -92,6 +93,7 @@ type voiceWish struct {
 	Minutes int    `json:"minutes"`
 	Seconds int    `json:"seconds"`
 	All     bool   `json:"-"` // timers
+	Exact   string `json:"-"` // what the microphone has heard, when Heard are the words of a model
 }
 
 func (w voiceWish) length() time.Duration {
@@ -167,8 +169,16 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 	if err != nil {
 		return domain.VoiceReply{}, err
 	}
-	if answers := s.answering(); wish.Kind == voiceNote && (answers || meant == nil) {
-		wish.Kind = voiceApp // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
+	asked := s.answering()
+	switch wish.Kind {
+	case voiceNote:
+		if asked || meant == nil { // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
+			wish.Kind = voiceApp
+		}
+	case voiceShopping, voiceTask, voiceAnswer: // only the assistant knows what "one of them weighs 20 grams" belongs to. "And we had no cheese for it" is about the dinner, and not about shopping
+		if asked || s.operator.inTalk(kitchenChat) {
+			wish.Kind = voiceApp
+		}
 	}
 	switch wish.Kind {
 	case voiceNote:
@@ -181,7 +191,7 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		reply.Text, reply.Language = strings.TrimSpace(wish.Text), settings.Language
 	case voiceApp:
 		var answer Answer
-		answer, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Spoken: true})
+		answer, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Exact: wish.Exact, Spoken: true})
 		reply.Text, reply.Language = answer.Text, settings.Language
 		if strings.HasSuffix(strings.TrimSpace(answer.Text), "?") {
 			s.mu.Lock()

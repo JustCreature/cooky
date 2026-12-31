@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
@@ -202,15 +204,19 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 		result string // for the people
 		err    error
 	}
-	calls, answered, waiting := make(chan []gemini.Call, 20), make(chan outcome, 20), 0
+	type order struct {
+		calls []gemini.Call
+		at    time.Time
+	}
+	calls, answered, waiting, heard := make(chan order, 20), make(chan outcome, 20), 0, &hearing{}
 	go func() { // one after the other: calls can build on each other
 		var before done
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case list := <-calls:
-				result, err := s.answer(ctx, talk, list, &before)
+			case o := <-calls:
+				result, err := s.answer(ctx, talk, o.calls, o.at, heard, &before)
 				answered <- outcome{result, err}
 			}
 		}
@@ -277,6 +283,7 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			}
 			if m.Heard != "" {
 				wait = silence // they have not finished after all
+				heard.add(m.Heard)
 			}
 			if slices.ContainsFunc(m.Calls, func(c gemini.Call) bool { return c.Name == goodbye }) {
 				wait = partingTime
@@ -284,7 +291,7 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			hush() // whoever says goodbye may finish the sentence
 			if m.Calls != nil {
 				waiting++
-				calls <- m.Calls
+				calls <- order{m.Calls, time.Now()}
 			}
 			if err = show(screen, m); err != nil {
 				reason = endScreen
@@ -368,14 +375,70 @@ type done struct {
 const sameCall = 3 * time.Second
 
 // again reports whether the model repeats a call at once: it does that sometimes, and nobody can say "two more minutes" twice as fast. People do
-// say "next, next".
-func (d *done) again(w voiceWish) bool {
-	return w == d.wish && w.Kind != voiceNext && w.Kind != voiceRepeat && time.Since(d.at) < sameCall
+// say "next, next". While the first call was still running, they also say the same in other words, because nothing seems to happen.
+func (d *done) again(w voiceWish, at time.Time) bool {
+	if w.Kind == voiceNext || w.Kind == voiceRepeat {
+		return false
+	}
+	w.Exact = d.wish.Exact
+	if w == d.wish && time.Since(d.at) < sameCall {
+		return true
+	}
+	return at.Before(d.at) && w.Kind == d.wish.Kind && slices.Contains([]string{voiceApp, voiceShopping, voiceTask, voiceNote}, w.Kind) && w.Dish == d.wish.Dish && alike(w.Heard, d.wish.Heard)
+}
+
+// alike reports whether two sentences say the same with nearly the same words. Another number is something else.
+func alike(a, b string) bool {
+	x, y := tokens(a), tokens(b)
+	number := func(word string) bool { return strings.ContainsFunc(word, unicode.IsDigit) }
+	differ := 0
+	for _, pair := range [][2][]string{{x, y}, {y, x}} {
+		for _, word := range pair[0] {
+			if !slices.Contains(pair[1], word) {
+				if differ++; number(word) {
+					return false
+				}
+			}
+		}
+	}
+	return differ*4 <= len(x)+len(y) // three of four words are the same
+}
+
+// hearing collects what the microphone has heard since the last call.
+type hearing struct {
+	mu   sync.Mutex
+	text string
+}
+
+func (h *hearing) add(text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.text += text
+}
+
+const lateWords = 400 * time.Millisecond // the words of a sentence can come after the call that it has led to, or never
+
+// take returns what was heard, and forgets it.
+func (h *hearing) take(ctx context.Context, wait time.Duration) string {
+	for until := time.Now().Add(wait); ; {
+		h.mu.Lock()
+		text := strings.TrimSpace(h.text)
+		h.text = ""
+		h.mu.Unlock()
+		if text != "" || time.Now().After(until) {
+			return text
+		}
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(lateWords / 10):
+		}
+	}
 }
 
 // answer does what the model has called for, also when somebody hangs up meanwhile: half a meal in the diary helps nobody. What goes wrong
 // is an answer, too, so that people hear about it. It returns what they should hear.
-func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, before *done) (string, error) {
+func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, at time.Time, heard *hearing, before *done) (string, error) {
 	var results []string
 	for _, call := range calls {
 		if call.Name == goodbye {
@@ -393,7 +456,12 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, befo
 			return "", err
 		}
 		wish.Heard = strings.TrimSpace(wish.Text)
-		if before.again(wish) {
+		wait := time.Duration(0)
+		if wish.Kind == voiceApp {
+			wait = lateWords
+		}
+		wish.Exact = heard.take(ctx, wait)
+		if before.again(wish, at) {
 			slog.InfoContext(ctx, "the voice asked for the same thing twice", "kind", wish.Kind)
 			journal.Write(ctx, journal.Repeated, "input", call.Input)
 			if err := talk.Answer(call, "This was the same call again, so nothing more was done. "+before.result, false); err != nil {

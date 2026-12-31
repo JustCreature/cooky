@@ -2139,7 +2139,7 @@ export interface components {
              * @example 330 g
              */
             shared?: string;
-            /** @description Only for food that is not in the list, and from a nutrition table on a photo */
+            /** @description Needed for all food that is not in the list, as you estimate it. Otherwise only from a nutrition table on a photo */
             values?: components["schemas"]["FoodValues"];
         };
         EatInputBody: {
