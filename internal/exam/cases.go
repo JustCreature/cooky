@@ -178,6 +178,18 @@ var cases = []Case{
 		Talk:   []Turn{say("Alex did not eat any of the fries tonight. Kim had her normal portion.")},
 		Want:   Want{Diary: []Ate{{alex, dinner, "burger", about(555)}, {kim, dinner, "burger", portion(burger, 50)}}, Free: []string{inFridge}},
 	},
+	{ // some models write a 0 for the person that nobody has talked about
+		Name:   "only one of them had less",
+		Before: func(k *Kitchen) { k.eat(today, alex, breakfast, skyr, 100); k.eat(today, kim, breakfast, skyr, 100) },
+		Talk:   []Turn{say("Alex only had 50 grams of the skyr this morning.")},
+		Want:   Want{Diary: []Ate{{alex, breakfast, "skyr", of(skyr, 50)}, {kim, breakfast, "skyr", of(skyr, 100)}}, Free: []string{inFridge}},
+	},
+	{
+		Name:   "the other one has logged the same before",
+		Before: func(k *Kitchen) { k.eat(today, kim, breakfast, skyr, 100) },
+		Talk:   []Turn{say("Alex had 150 grams of skyr for breakfast.")},
+		Want:   Want{Diary: []Ate{{alex, breakfast, "skyr", of(skyr, 150)}, {kim, breakfast, "skyr", of(skyr, 100)}}, Free: []string{inFridge}},
+	},
 	{
 		Name:   "another portion for one of them",
 		Before: burgerTonight,
