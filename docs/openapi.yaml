@@ -215,6 +215,9 @@ components:
           type:
             - array
             - "null"
+        clear:
+          description: Take away everything that is checked off
+          type: boolean
         need:
           description: What they want to buy
           items:
@@ -972,6 +975,14 @@ components:
           description: The number of the photo that shows its front best
           maxLength: 60
           type: string
+        photos:
+          description: Names of all other uploaded photos that show it
+          items:
+            type: string
+          maxItems: 30
+          type:
+            - array
+            - "null"
       type: object
     EntryChange:
       additionalProperties: false

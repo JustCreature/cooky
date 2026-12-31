@@ -125,9 +125,8 @@ func TestPlanningFromTelegram(t *testing.T) {
 	k.operate(plan(t, "Planned.", 0, `PATCH /api/recipes/1 {"is_planned":true}`))
 	k.remote.telegram.receive(partnerA, "plan it")
 	k.waitForMessage(t, "to 101: Planned.")
-	if question := strings.ReplaceAll(k.remote.gemini.askedAbout("You are the assistant of Kitchen Hub"), `\`, ""); !strings.Contains(question, `"title":"Spicy Miso Ramen"`) ||
-		!strings.Contains(question, "PATCH /api/recipes/{id}") {
-		t.Error("the assistant does not know the recipes or how to plan them")
+	if question := k.seen(); !strings.Contains(question, "Spicy Miso Ramen (id 1) | 2 servings, 25 min | Ramen noodles 200 g, Eggs 2 pcs") || !strings.Contains(question, "not at home: Ramen noodles 200 g, Eggs 2 pcs") {
+		t.Error("the assistant does not know the recipes")
 	}
 	call[any](t, k, http.MethodPost, "/api/shopping", map[string]any{"name": "Foil"})
 	k.remote.telegram.receive(partnerA, "/list")

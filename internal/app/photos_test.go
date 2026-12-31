@@ -114,7 +114,7 @@ func TestTheAssistantLooksAtEarlierPhotos(t *testing.T) {
 	if got := k.diary(t); got != "person1 breakfast Cookies 175 g 700" {
 		t.Errorf("diary = %s", got)
 	}
-	if asked := k.seen(); strings.Count(asked, jpegData) != 2 || !strings.Contains(asked, `"text":"we ate this"`) || !strings.Contains(asked, `"text":"[2 photos] we ate this"`) {
+	if asked := k.seen(); strings.Count(asked, jpegData) != 2 || !strings.Contains(asked, `"text":"we ate this"`) || !strings.Contains(asked, "person: [2 photos] we ate this") {
 		t.Error("the assistant did not get the photos from before with their text")
 	}
 

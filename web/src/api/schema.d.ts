@@ -1764,6 +1764,8 @@ export interface components {
         ChangeShopping: {
             /** @description What they have bought. It is in the fridge then */
             bought?: components["schemas"]["Wanted"][] | null;
+            /** @description Take away everything that is checked off */
+            clear?: boolean;
             /** @description What they want to buy */
             need?: components["schemas"]["Wanted"][] | null;
             /** @description What has run out. It goes on the list */
@@ -2192,6 +2194,8 @@ export interface components {
             holds?: string;
             /** @description The number of the photo that shows its front best */
             photo?: string;
+            /** @description Names of all other uploaded photos that show it */
+            photos?: string[] | null;
         };
         EntryChange: {
             /** @description The portion as text, such as 250 g. It does not change the calories */

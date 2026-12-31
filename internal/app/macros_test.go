@@ -239,7 +239,7 @@ func TestTheBotAsksForNamesOnce(t *testing.T) {
 	k.remote.telegram.receive(partnerB, "hi")
 	k.waitForMessage(t, "to 102: Hi there!")
 	asked(1, "for two people")
-	if got := k.seen(); !strings.Contains(got, `The people are "person1" (called Sam) "person2" (name not known). You talk with "person2", whose first name is Alex.`) {
+	if got := k.seen(); !strings.Contains(got, "The people are person1 (called Sam) person2 (name not known). You talk with person2, whose first name is Alex.") {
 		t.Error("the assistant does not know the names")
 	}
 }

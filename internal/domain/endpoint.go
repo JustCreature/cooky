@@ -10,8 +10,18 @@ type Endpoint struct {
 	Method  string
 	Path    string // with placeholders, such as /api/recipes/{id}
 	Summary string
-	Input   string // query and body, in short
-	Confirm string // when to ask the person before: Always, or when a field of the body has this value
+	Input   string         // query and body, in short
+	Schema  map[string]any // of the body of an action, as Gemini wants it
+	Confirm string         // when to ask the person before: Always, or when a field of the body has this value
+	Area    string         // of the app
+}
+
+// Action returns the name of the action, or nothing for any other endpoint.
+func (e Endpoint) Action() string {
+	if name, found := strings.CutPrefix(e.Path, ActionPath); found {
+		return name
+	}
+	return ""
 }
 
 // Always is for endpoints that destroy something with every call.

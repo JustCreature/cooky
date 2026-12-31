@@ -238,6 +238,12 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 	if len(gone) > 0 {
 		text = strings.TrimSpace(text + " " + k.l.say("Off the shopping list: %s.", strings.Join(gone, ", ")))
 	}
+	if in.Clear {
+		text = strings.TrimSpace(text + " " + k.l.say("What was checked off is gone from the list."))
+		if err := s.Fridge.ClearBought(ctx); err != nil {
+			return domain.Outcome{}, err
+		}
+	}
 	return did(cmp.Or(text, k.l.say("I found nothing to change on the shopping list."))), nil
 }
 

@@ -118,7 +118,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 		Scanner: scanner, Matcher: matcher, Settings: settings, Zone: cfg.Zone, Now: now,
 	})
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
-	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, cfg.Zone, now)
+	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, actions, cfg.Zone, now)
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Improviser: improviser, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,

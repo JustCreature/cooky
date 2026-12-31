@@ -330,3 +330,43 @@ func (s *Actions) days(ctx context.Context, k kitchen, from, to string) (string,
 	}
 	return b.String(), nil
 }
+
+// about returns the addresses of what somebody means with a name in an area of the app, or what they do there now.
+func (s *Actions) about(ctx context.Context, area, name string) []string {
+	k, err := s.look(ctx)
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	switch area {
+	case "recipes":
+		all := make([]called, len(k.recipes))
+		for i, r := range k.recipes {
+			all[i] = called{name: r.Title}
+		}
+		for _, at := range closest(name, all) {
+			paths = append(paths, fmt.Sprintf("/api/recipes/%d", k.recipes[at].ID))
+		}
+	case "cooking":
+		if session, _, err := s.Cooking.Active(ctx); err == nil && session != nil {
+			paths = append(paths, fmt.Sprintf("/api/recipes/%d", session.RecipeID))
+		}
+	case "improvisations":
+		improvised, err := s.Notes.List(ctx)
+		if err != nil {
+			return nil
+		}
+		all := make([]called, len(improvised))
+		for i, n := range improvised {
+			all[i] = called{name: n.Title}
+		}
+		found := closest(name, all)
+		if len(found) == 0 && len(improvised) > 0 {
+			found = []int{0}
+		}
+		for _, at := range found {
+			paths = append(paths, fmt.Sprintf("/api/improvisations/%d", improvised[at].ID))
+		}
+	}
+	return paths[:min(len(paths), 3)]
+}
