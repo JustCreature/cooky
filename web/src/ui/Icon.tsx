@@ -42,6 +42,7 @@ const paths = {
   split: "M12 21v-7M12 14 6 8V4M12 14l6-6V4M4 6l2-2 2 2M16 6l2-2 2 2",
   remove: "M5 7h14M9.5 7V4h5v3M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5",
   language: "M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6",
+  close: "M6 6l12 12M18 6 6 18",
   stop: "M6 6h12v12H6z",
 } as const;
 

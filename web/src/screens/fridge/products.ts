@@ -2,7 +2,7 @@ import { api, change, type Schemas } from "../../api/client";
 import { color } from "../../theme";
 import { describeOrigin } from "../../ui/origin";
 import { showError, showToast } from "../../ui/toast";
-import { formatQuantity } from "./quantity";
+import { formatQuantity, packagesText } from "./quantity";
 
 export type Product = Schemas["Product"];
 export type Draft = Schemas["ProductDraft"];
@@ -34,11 +34,12 @@ export const largeUrl = (name: string) => `${pictureUrl(name)}?large=true`;
 /** Bought from the shopping list, and nobody has entered its nutrition yet. */
 export const lacksNutrition = (p: Product) => p.source === "shopping";
 
-/** How much there is, such as "1.5 kg" or "200 g · 2 pcs". Undefined when nobody knows, or when there is nothing. */
+/** How much there is, such as "1.5 kg", "200 g · 2 pcs" or, when people count it that way, "3 packages · 3 l". Undefined when nobody knows, or when there is nothing. */
 export function quantityOf(p: Product): string | undefined {
   if (!p.quantity) return undefined;
   const pieces = p.default_unit !== "pcs" && p.grams_per_piece ? ` · ${formatQuantity(p.quantity / p.grams_per_piece, "pcs")}` : "";
-  return formatQuantity(p.quantity, p.default_unit) + pieces;
+  const packages = p.in_packages && p.package_quantity ? `${packagesText(p.quantity, p.package_quantity)} · ` : "";
+  return packages + formatQuantity(p.quantity, p.default_unit) + pieces;
 }
 
 /** The energy of a product for lists to choose from. */

@@ -339,3 +339,32 @@ func TestAddingAgainWithAnExactRest(t *testing.T) {
 	k.addProduct(t, none)
 	k.expectLevels(t, "nothing is left", "Flour low, 150 g; Rice out")
 }
+
+func TestPeopleKeepCountingInPackages(t *testing.T) {
+	k := start(t)
+	draft := measured("Milk", "ml", 1200, 1000)
+	draft["in_packages"] = true
+	milk := k.addProduct(t, draft)
+	path := fmt.Sprintf("/api/fridge/products/%d", milk.ID)
+	counted := func(when string, want bool) {
+		t.Helper()
+		if now := call[[]domain.Product](t, k, http.MethodGet, "/api/fridge/products", nil); len(now) != 1 || now[0].InPackages != want {
+			t.Errorf("%s: %+v, want in_packages %v", when, now, want)
+		}
+	}
+	counted("saved", true)
+	call[any](t, k, http.MethodPatch, path+"/stock", map[string]any{"quantity": 2000})
+	counted("another quantity", true)
+	call[any](t, k, http.MethodPatch, path, map[string]any{"kcal_100g": 47})
+	counted("a correction of the assistant", true)
+	k.addProduct(t, measured("Milk", "ml", 1000, 1000))
+	counted("bought again", true)
+	k.expectLevels(t, "bought again", "Milk have, 3 l")
+	form := measured("Milk", "ml", 3000, 1000)
+	call[any](t, k, http.MethodPut, path, form)
+	counted("somebody has chosen ml", false)
+	form["in_packages"] = true
+	delete(form, "package_quantity")
+	call[any](t, k, http.MethodPut, path, form)
+	counted("without the size of a package", false)
+}

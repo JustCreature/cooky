@@ -25,6 +25,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - The fridge has `have / low / out` for every product, and a quantity (`default_unit`: g, ml or pcs) when it is known. The owner added that
   later; the PRD has only the levels. A known quantity decides, `NULL` means that nobody knows, and it is better to say so than to guess.
   Level and quantity change only through the methods in `domain/quantity.go`, which keep them in agreement.
+  `in_packages` only says how people count a product. The quantity itself is always in `default_unit`.
 - An amount is in g or ml, pieces (`pcs`) or packages (`pack`), as far as the product knows them. Only `ProductDraft.Grams` and `InUnit` convert. Of package size, pieces and the weight of one, two give the third
   (`SettlePackage`): what somebody has just typed counts, and otherwise what is printed on the package. A typed size survives the next scan (`LearnPackage`).
 - A dish in the diary is a record of its own (`dishes`, `dish_parts`), which everybody eats a `portion` of. `eaten_parts` has only what somebody ate more or less
@@ -141,6 +142,7 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - systemd: `EnvironmentFile=` wins over `Environment=`, whatever the order. Fixed values go into `ExecStart=/usr/bin/env NAME=…`.
 - `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`. And the height of
   `useWindowDimensions` shrinks when the keyboard opens: a layout that depends on it takes the field away from under the fingers. Use a media query (`usePanes`).
+  Safari also leaves the page where the keyboard has pushed it, and taps miss their buttons: `ui/inPlace.ts` brings it back.
 - A test that fails now and then: repeat it with logging (`--repeat-each`, `-count`) before blaming the load or touching the timeout. Once it
   was a real bug, and three times a test that only guessed when something had happened, or started a background job twice (`runJobs` returns its stop).
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that

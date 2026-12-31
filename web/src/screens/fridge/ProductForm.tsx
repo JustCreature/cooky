@@ -11,7 +11,7 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
-import { asPackages, fillIn, type PackageField, packageOf, type Packages, quietly, recount, sizesOf, tidy } from "./package";
+import { asPackages, fillIn, type PackageField, packageOf, quietly, recount, sizesOf, tidy } from "./package";
 import { choosePhoto, toBase64 } from "./photo";
 import { PhotoViewer } from "./PhotoViewer";
 import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
@@ -80,9 +80,10 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const [looking, setLooking] = useState(false);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
   // The quantities are text while someone types, who may also write "1.5 kg". What is at home can be packages, too.
-  const [home, setHome] = useState(start.draft.quantity === undefined ? "" : plainQuantity(start.draft.quantity));
-  const [inPackages, setInPackages] = useState(false);
-  const [exactly, setExactly] = useState<Packages>();
+  const { quantity: before, package_quantity: sizeBefore } = start.draft;
+  const [inPackages, setInPackages] = useState(() => sizeBefore !== undefined && Boolean(saved?.in_packages ?? start.draft.in_packages)); // a scan does not know how people count it
+  const [exactly, setExactly] = useState(() => (inPackages && before !== undefined && sizeBefore ? asPackages(before, sizeBefore) : undefined));
+  const [home, setHome] = useState(exactly?.text ?? (before === undefined ? "" : plainQuantity(before)));
   const [pack, setPack] = useState(() => packageOf(start.draft));
   const [packed, setPacked] = useState<PackageField[]>([]); // the fields of the package that somebody has typed, in this order
   // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
@@ -96,7 +97,9 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const types = useRef<ViewInstance>(null);
   useLayoutEffect(() => {
     const row = types.current as unknown as HTMLElement | null;
-    row?.querySelector("[aria-checked=true]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    const [scroller, chosen] = [row?.closest<HTMLElement>("[data-testid=types]"), row?.querySelector<HTMLElement>("[aria-checked=true]")];
+    // Not scrollIntoView, which can move the whole page as well.
+    if (scroller && chosen) scroller.scrollLeft = chosen.offsetLeft + (chosen.offsetWidth - scroller.offsetWidth) / 2;
   }, [draft.category]);
 
   const typePack = (field: PackageField) => (text: string) => {
@@ -202,6 +205,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
       fiber_100g: readAmount(numbers.fiber_100g, "Fiber"),
       fiber_source: fiberTyped ? "manual" : fiberSource,
       quantity: readHome(),
+      in_packages: inPackages,
       package_quantity: draft.default_unit === "pcs" ? pieces : size,
       pieces_per_package: pieces,
       grams_per_piece: readAmount(pack.weight, weightName) || undefined,
@@ -237,7 +241,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
         <Field aria-label="Product name" placeholder="Name" value={draft.name} onChangeText={(name) => set({ name })} autoFocus={draft.name === ""} />
       </View>
       {/* On a phone, the types slide sideways. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.line}>
+      <ScrollView horizontal testID="types" showsHorizontalScrollIndicator={false} style={styles.line}>
         <View ref={types}>
           <Pills small label="Category" options={categories} value={draft.category} onChange={(category) => set({ category })} />
         </View>
@@ -274,6 +278,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
             aria-label="Quantity at home"
             placeholder="?"
             inputMode="decimal"
+            selectTextOnFocus
             value={home}
             onChangeText={setHome}
             onBlur={() => !inPackages && setHome(tidy(home, draft.default_unit))}

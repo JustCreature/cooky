@@ -3247,6 +3247,8 @@ export interface components {
             id: number;
             /** @description Name of an uploaded picture */
             image?: string;
+            /** @description People count in packages how much is at home. The quantity is still in default_unit */
+            in_packages?: boolean;
             /** Format: double */
             kcal_100g: number;
             name: string;
@@ -3311,6 +3313,8 @@ export interface components {
             grams_per_piece?: number;
             /** @description Name of an uploaded picture */
             image?: string;
+            /** @description People count in packages how much is at home. The quantity is still in default_unit */
+            in_packages?: boolean;
             /** Format: double */
             kcal_100g: number;
             name: string;
@@ -3422,6 +3426,8 @@ export interface components {
             grams_per_piece?: number;
             /** @description Name of an uploaded picture */
             image?: string;
+            /** @description People count in packages how much is at home. The quantity is still in default_unit */
+            in_packages?: boolean;
             /** Format: double */
             kcal_100g: number;
             name: string;
@@ -3913,6 +3919,8 @@ export interface components {
             grams_per_piece?: number;
             /** @description Name of an uploaded picture */
             image?: string;
+            /** @description People count in packages how much is at home. The quantity is still in default_unit */
+            in_packages?: boolean;
             /** Format: double */
             kcal_100g: number;
             name: string;

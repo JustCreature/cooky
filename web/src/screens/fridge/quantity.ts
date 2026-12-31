@@ -87,16 +87,21 @@ export function meaningOf(product: Sizes & Pick<Product, "kcal_100g" | "source">
   return weight.length + energy.length > 0 ? `= ${[...weight, ...energy].join(", ")}` : undefined;
 }
 
+/** "1 package" or "1.5 packages". */
+export const packagesText = (quantity: number, size: number) => {
+  const packages = round(quantity / size);
+  return `${packages} ${packages === 1 ? "package" : "packages"}`;
+};
+
 /** What a quantity, in the unit of the product, is in everything else that is known, such as "= 6 pcs · 1.5 packages". */
 export function equalTo({ default_unit, grams_per_piece, package_quantity }: Sizes, quantity: number, shown: Measure): string | undefined {
   const counted = default_unit === "pcs";
   const grams = counted ? grams_per_piece && quantity * grams_per_piece : quantity;
   const pieces = counted ? quantity : grams_per_piece && quantity / grams_per_piece;
-  const packages = package_quantity && round(quantity / package_quantity);
   const all: [Measure, string | false | undefined | 0][] = [
     [weighedIn(default_unit), grams && formatQuantity(grams, weighedIn(default_unit))],
     ["pcs", pieces && formatQuantity(pieces, "pcs")],
-    ["pack", packages && `${packages} ${packages === 1 ? "package" : "packages"}`],
+    ["pack", package_quantity && quantity && packagesText(quantity, package_quantity)],
   ];
   const others = all.flatMap(([measure, text]) => (measure !== shown && text ? [text] : []));
   return others.length > 0 ? `= ${others.join(" · ")}` : undefined;

@@ -339,6 +339,7 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, before *dom
 		d.StopCounting(before.ProductDraft)
 		d.SettlePackage(&before.ProductDraft)
 	}
+	d.InPackages = d.InPackages && d.Package != nil
 	if d.Name == "" {
 		return d, fmt.Errorf("%w: a product needs a name", domain.ErrInvalid)
 	}

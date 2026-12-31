@@ -91,6 +91,7 @@ export function NumberField({ label, value, placeholder = "0", missing, name = l
           aria-label={name}
           placeholder={placeholder}
           inputMode="decimal"
+          selectTextOnFocus // otherwise a "2" next to a "1" makes 21
           value={value}
           onChangeText={onChange}
           onBlur={onBlur}

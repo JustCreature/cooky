@@ -182,6 +182,11 @@ test("the filters of the fridge are in one line, and several can be chosen", asy
   await expect(products).toHaveCount(3);
   await quantity.getByRole("checkbox", { name: "Low" }).click(); // both groups count
   await expect(products).toHaveAccessibleName("Some protein");
+  await page.getByRole("button", { name: "Show every type" }).click();
+  await expect(products).toHaveCount(3); // the other group still counts
+  await expect(type.getByRole("checkbox", { name: "Dairy" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Show every quantity" }).click();
+  await expect(products).toHaveCount(7);
 
   await page.setViewportSize({ width: 390, height: 780 }); // there, the types slide sideways
   await page.reload(); // otherwise the page is being built anew while the test looks at it

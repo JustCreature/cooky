@@ -30,6 +30,7 @@ type ProductDraft struct {
 	Quantity      *float64 `json:"quantity,omitempty" minimum:"0" maximum:"1000000" doc:"How much is at home, in default_unit. Missing when nobody knows; 0 means out"`
 	Package       *float64 `json:"package_quantity,omitempty" exclusiveMinimum:"0" maximum:"1000000" doc:"What one package holds, in default_unit. Buying the product again adds it"`
 	Pieces        *float64 `json:"pieces_per_package,omitempty" exclusiveMinimum:"0" maximum:"100000" doc:"How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each"`
+	InPackages    bool     `json:"in_packages,omitempty" doc:"People count in packages how much is at home. The quantity is still in default_unit"`
 	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`
 }
 
