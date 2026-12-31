@@ -17,11 +17,12 @@ import (
 )
 
 const (
-	quietTime   = 15 * time.Second // after this silence, nobody is talking to us any more
-	alwaysQuiet = 30 * time.Second // the same when the microphone is always on. The words of a sentence only come at its end
-	partingTime = 3 * time.Second  // the same after a goodbye
-	unsaidTime  = 5 * time.Second  // after this, the model has forgotten to say a result
-	promiseTime = 3 * time.Second  // after this, it has forgotten to do what it has promised
+	quietTime   = 15 * time.Second       // after this silence, nobody is talking to us any more
+	alwaysQuiet = 30 * time.Second       // the same when the microphone is always on. The words of a sentence only come at its end
+	partingTime = 3 * time.Second        // the same after a goodbye
+	unsaidTime  = 5 * time.Second        // after this, the model has forgotten to say a result
+	promiseTime = 3 * time.Second        // after this, it has forgotten to do what it has promised
+	together    = 150 * time.Millisecond // calls within this belong to the same sentence
 	longestTalk = 10 * time.Minute
 	recently    = 5 * time.Minute // so long, a new conversation can refer to the last one
 
@@ -203,11 +204,8 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 
 	type outcome struct {
 		result string // for the people
+		orders int
 		err    error
-	}
-	type order struct {
-		calls []gemini.Call
-		at    time.Time
 	}
 	calls, answered, waiting, heard := make(chan order, 20), make(chan outcome, 20), 0, &hearing{}
 	go func() { // one after the other: calls can build on each other
@@ -217,8 +215,17 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			case <-ctx.Done():
 				return
 			case o := <-calls:
-				result, err := s.answer(ctx, talk, o.calls, o.at, heard, &before)
-				answered <- outcome{result, err}
+				all := []order{o}
+				for more := time.After(together); more != nil; { // "timers for 3, 4 and 5 minutes" are three calls
+					select {
+					case o := <-calls:
+						all = append(all, o)
+					case <-more:
+						more = nil
+					}
+				}
+				result, err := s.answer(ctx, talk, all, heard, &before)
+				answered <- outcome{result, len(all), err}
 			}
 		}
 	}()
@@ -253,7 +260,7 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			}
 			err = talk.Hear(sound)
 		case a := <-answered:
-			waiting--
+			waiting -= a.orders
 			err = a.err
 			unsaid = strings.TrimSpace(unsaid + " " + a.result) // another call does not make them hear the result before it
 			reminder.Reset(unsaidTime)
@@ -318,6 +325,12 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 			return reason, err
 		}
 	}
+}
+
+// order is what the model has called for at one moment.
+type order struct {
+	calls []gemini.Call
+	at    time.Time
 }
 
 // promise is what the model still has to do. Sometimes it says "One moment", as it should before it calls the app, and then it calls nothing. Without the next
@@ -487,7 +500,7 @@ func (h *hearing) look(at time.Time, late bool) (words string, shared bool) {
 	text, since := h.text, at.Sub(h.at)
 	h.text = ""
 	switch {
-	case h.words != "" && since == 0:
+	case h.words != "" && since < together: // they have arrived together
 		h.words += text
 		return strings.TrimSpace(h.words), true
 	case strings.TrimSpace(text) != "":
@@ -501,59 +514,78 @@ func (h *hearing) look(at time.Time, late bool) (words string, shared bool) {
 
 // answer does what the model has called for, also when somebody hangs up meanwhile: half a meal in the diary helps nobody. What goes wrong
 // is an answer, too, so that people hear about it. It returns what they should hear.
-func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, at time.Time, heard *hearing, before *done) (string, error) {
+func (s *Voice) answer(ctx context.Context, talk line, orders []order, heard *hearing, before *done) (string, error) {
 	var results []string
-	for _, call := range calls {
-		if call.Name == goodbye {
-			if err := talk.Answer(call, "Goodbye.", false); err != nil {
+	var served []gemini.Call
+	for _, o := range orders {
+		for _, call := range o.calls {
+			result, again, err := s.serve(ctx, call, o.at, heard, before)
+			if err != nil {
 				return "", err
 			}
-			continue
-		}
-		var wish voiceWish
-		raw, err := json.Marshal(call.Input)
-		if err == nil {
-			err = json.Unmarshal(raw, &wish)
-		}
-		if err != nil {
-			return "", err
-		}
-		wish.Heard = strings.TrimSpace(wish.Text)
-		wait := time.Duration(0)
-		if wish.Kind == voiceApp {
-			wait = lateWords
-		}
-		wish.Exact, wish.Partly = heard.take(ctx, at, wait)
-		if before.again(wish, at) {
-			slog.InfoContext(ctx, "the voice asked for the same thing twice", "kind", wish.Kind)
-			journal.Write(ctx, journal.Repeated, "input", call.Input)
-			if err := talk.Answer(call, "This was the same call again, so nothing more was done. "+before.result, false); err != nil {
-				return "", err
+			if again {
+				if err := talk.Answer(call, result, false); err != nil {
+					return "", err
+				}
+				continue
 			}
-			continue
+			results, served = append(results, result), append(served, call)
 		}
-		slog.InfoContext(ctx, "the voice used the kitchen", "kind", wish.Kind)
-		began, request := time.Now(), journal.WithRequest(ctx, journal.Kitchen)
-		journal.Remember(request)
-		journal.Write(request, journal.Call, "call", wish.Kind, "input", call.Input)
-		working, cancel := detach(request, s.stopping)
-		reply, err := s.act(working, wish)
-		cancel()
-		switch {
-		case errors.Is(err, domain.ErrInvalid), errors.Is(err, domain.ErrUnavailable), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict):
-			reply.Text = "That did not work: " + err.Error()
-		case err != nil:
-			slog.ErrorContext(ctx, "the voice could not use the kitchen", "err", err)
-			reply.Text = "That did not work because of an error in the app."
-		}
-		journal.Write(request, journal.Reply, "text", reply.Text, "error", err, "ms", time.Since(began).Milliseconds())
-		if *before = (done{}); err == nil { // what has failed can be tried again
-			*before = done{wish, reply.Text, time.Now()}
-		}
-		if err := talk.Answer(call, reply.Text, true); err != nil && ctx.Err() == nil {
-			return "", err
-		}
-		results = append(results, reply.Text)
 	}
-	return strings.Join(results, " "), nil
+	all := strings.Join(results, " ")
+	for i, call := range served { // the model talks about every result, so five timers were five times the same sentence
+		result, last := results[i], i == len(served)-1
+		if last {
+			result = all
+		}
+		if err := talk.Answer(call, result, last); err != nil && ctx.Err() == nil {
+			return "", err
+		}
+	}
+	return all, nil
+}
+
+// serve does what one call wants. The result is not for the ears of the people when it was done before, or when it is only a goodbye.
+func (s *Voice) serve(ctx context.Context, call gemini.Call, at time.Time, heard *hearing, before *done) (result string, quiet bool, err error) {
+	if call.Name == goodbye {
+		return "Goodbye.", true, nil
+	}
+	var wish voiceWish
+	raw, err := json.Marshal(call.Input)
+	if err == nil {
+		err = json.Unmarshal(raw, &wish)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	wish.Heard = strings.TrimSpace(wish.Text)
+	wait := time.Duration(0)
+	if wish.Kind == voiceApp {
+		wait = lateWords
+	}
+	wish.Exact, wish.Partly = heard.take(ctx, at, wait)
+	if before.again(wish, at) {
+		slog.InfoContext(ctx, "the voice asked for the same thing twice", "kind", wish.Kind)
+		journal.Write(ctx, journal.Repeated, "input", call.Input)
+		return "This was the same call again, so nothing more was done. " + before.result, true, nil
+	}
+	slog.InfoContext(ctx, "the voice used the kitchen", "kind", wish.Kind)
+	began, request := time.Now(), journal.WithRequest(ctx, journal.Kitchen)
+	journal.Remember(request)
+	journal.Write(request, journal.Call, "call", wish.Kind, "input", call.Input)
+	working, cancel := detach(request, s.stopping)
+	reply, err := s.act(working, wish)
+	cancel()
+	switch {
+	case errors.Is(err, domain.ErrInvalid), errors.Is(err, domain.ErrUnavailable), errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrConflict):
+		reply.Text = "That did not work: " + err.Error()
+	case err != nil:
+		slog.ErrorContext(ctx, "the voice could not use the kitchen", "err", err)
+		reply.Text = "That did not work because of an error in the app."
+	}
+	journal.Write(request, journal.Reply, "text", reply.Text, "error", err, "ms", time.Since(began).Milliseconds())
+	if *before = (done{}); err == nil { // what has failed can be tried again
+		*before = done{wish, reply.Text, time.Now()}
+	}
+	return reply.Text, false, nil
 }
