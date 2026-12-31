@@ -8,7 +8,7 @@ export function OnTop({ style, ...props }: ViewProps) {
 
 const styles = StyleSheet.create({
   layer: {
-    position: "fixed" as "absolute", // works in browsers, but react-native has no type for it
+    position: "absolute", // and not "fixed", for the same reason as in Overlay
     zIndex: 10_000, // dialogs of react-native-web have 9999
   },
 });

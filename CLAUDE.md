@@ -142,7 +142,8 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - systemd: `EnvironmentFile=` wins over `Environment=`, whatever the order. Fixed values go into `ExecStart=/usr/bin/env NAME=…`.
 - `react-native-web` silently ignores some React Native props, for example `onEndEditing`. Use `onBlur` and `onSubmitEditing`. And the height of
   `useWindowDimensions` shrinks when the keyboard opens: a layout that depends on it takes the field away from under the fingers. Use a media query (`usePanes`).
-  Safari also leaves the page where the keyboard has pushed it, and taps miss their buttons: `ui/inPlace.ts` brings it back.
+  Safari also leaves the page where the keyboard has pushed it (`ui/inPlace.ts` brings it back), and taps then miss what is `fixed`: use `Overlay` and `OnTop`, never `Modal`.
+  Did a tap reach the server? The journal knows: a save that is not there was no problem of the form.
 - A test that fails now and then: repeat it with logging (`--repeat-each`, `-count`) before blaming the load or touching the timeout. Once it
   was a real bug, and three times a test that only guessed when something had happened, or started a background job twice (`runJobs` returns its stop).
 - Port 8080 on this laptop belongs to another project, whose `/api/health` answers just like ours. Check who answers, not only that

@@ -468,3 +468,32 @@ test("the page comes back when the keyboard of an iPad has moved it", async ({ p
   await search.blur();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
+
+test("a tap next to the form does not throw away what somebody has typed", async ({ page, request }) => {
+  await request.post("/api/fridge/products", { data: { category: "pantry", stock_status: "have", name: "Honey sauce", default_unit: "ml", quantity: 280, package_quantity: 300, in_packages: true, kcal_100g: 100, protein_100g: 1, fat_100g: 1, carbs_100g: 1 } });
+  await page.goto("/#fridge");
+  const form = page.getByRole("dialog", { name: "Edit product" });
+  const edit = page.getByRole("button", { name: "Edit Honey sauce" });
+  const nextToIt = () => page.mouse.click(12, 400);
+  await edit.click();
+  await nextToIt(); // nothing would be lost
+  await expect(form).toBeHidden();
+  await edit.click();
+  const home = form.getByLabel("Quantity at home");
+  await expect(home).toHaveValue("0.93");
+  await home.fill("1");
+  await nextToIt();
+  await expect(page.getByRole("alert")).toContainText("not saved yet");
+  await expect(home).toHaveValue("1");
+  // Safari looks for "fixed" things in another place than where it draws them, after the keyboard was there.
+  expect(await page.evaluate(() => [...document.querySelectorAll("body *")].filter((node) => getComputedStyle(node).position === "fixed").length)).toBe(0);
+  const covers = await page.evaluate(() => { const { x, y, width, height } = document.querySelector("[aria-modal]")!.getBoundingClientRect(); return [x, y, width, height]; });
+  expect(covers).toEqual([0, 0, page.viewportSize()!.width, page.viewportSize()!.height]);
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("group", { name: "Honey sauce" })).toContainText("1 package · 300 ml");
+  await edit.click();
+  await home.fill("2");
+  await form.getByRole("button", { name: "Close" }).click(); // on purpose
+  await expect(page.getByRole("group", { name: "Honey sauce" })).toContainText("1 package · 300 ml");
+});

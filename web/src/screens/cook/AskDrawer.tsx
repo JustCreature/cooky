@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
-import { type DimensionValue, Modal, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
+import { type DimensionValue, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from "react-native";
 
 import { api, type Schemas, unwrap } from "../../api/client";
 import { color, radius } from "../../theme";
 import { Button, Field } from "../../ui/controls";
 import { useCovered } from "../../timers/TimersContext";
 import { showError } from "../../ui/toast";
+import { Overlay } from "../../ui/Overlay";
 
 type Message = Schemas["ChatMessage"];
 
@@ -47,7 +48,7 @@ export function AskDrawer({ recipe, visible, onClose }: AskDrawerProps) {
   };
 
   return (
-    <Modal visible={visible} transparent onRequestClose={onClose}>
+    <Overlay visible={visible} onRequestClose={onClose}>
       <View style={styles.overlay}>
         <Pressable aria-label="Close chat" onPress={onClose} style={styles.outside} />
         <View role="complementary" aria-label="Ask Gemini" style={[styles.drawer, covered > 0 && { paddingBottom: covered }]}>
@@ -93,7 +94,7 @@ export function AskDrawer({ recipe, visible, onClose }: AskDrawerProps) {
           </View>
         </View>
       </View>
-    </Modal>
+    </Overlay>
   );
 }
 
