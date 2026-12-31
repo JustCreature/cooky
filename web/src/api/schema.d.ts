@@ -2035,7 +2035,7 @@ export interface components {
              */
             part_amount?: string;
             /**
-             * @description What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. Leave out who is right
+             * @description What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them
              * @example 0
              */
             person1?: string;

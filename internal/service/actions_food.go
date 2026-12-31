@@ -19,7 +19,7 @@ type eater struct {
 // readEaters returns those who have said how much, and those who have not.
 func readEaters(person1, person2 string) (all []eater, unsaid []string) {
 	for i, said := range []string{person1, person2} {
-		if strings.TrimSpace(said) == "" {
+		if said = strings.TrimSpace(said); said == "" || said == "=" { // nothing is different about them
 			continue
 		}
 		if had, ok := domain.ParseHad(said); ok {

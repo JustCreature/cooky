@@ -117,6 +117,7 @@ var inGerman = map[string]string{
 	"one piece has %s":           "ein Stück hat %s",
 	"one package has %s":         "eine Packung hat %s",
 	"100 %s have %s kcal, %s g protein, %s g fat and %s g carbs": "100 %s haben %s kcal, %s g Eiweiß, %s g Fett und %s g Kohlenhydrate",
+	"Already on the shopping list: %s.":                          "Steht schon auf der Einkaufsliste: %s.",
 	"%s is not on the shopping list.":                            "%s steht nicht auf der Einkaufsliste.",
 	"Off the shopping list: %s.":                                 "Von der Einkaufsliste entfernt: %s.",
 	"What was checked off is gone from the list.":                "Was abgehakt war, ist von der Liste weg.",

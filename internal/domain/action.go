@@ -80,7 +80,7 @@ type CorrectMeal struct {
 	Food       string   `json:"food" minLength:"1" maxLength:"120" doc:"What is wrong, with its name in the diary"`
 	Meal       string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"Where it is now"`
 	Date       string   `json:"date,omitempty" format:"date" doc:"Where it is now, when that is not today"`
-	Person1    string   `json:"person1,omitempty" maxLength:"60" example:"0" doc:"What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. Leave out who is right"`
+	Person1    string   `json:"person1,omitempty" maxLength:"60" example:"0" doc:"What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them"`
 	Person2    string   `json:"person2,omitempty" maxLength:"60" doc:"The same for person2"`
 	Part       string   `json:"part,omitempty" maxLength:"120" doc:"The ingredient of this dish that was different"`
 	PartAmount string   `json:"part_amount,omitempty" maxLength:"60" example:"200 g" doc:"With part: how much of it was in the whole dish, for both. 0 when there was none in it"`
