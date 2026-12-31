@@ -489,6 +489,27 @@ func TestWhatWasDoneIsSaidInTheLanguageOfTheKitchen(t *testing.T) {
 	k.asks(t, [3]string{"100 g of skyr", does(t, "", "", `eat {"food":"skyr","meal":"breakfast","person1":"100 g"}`), "Segnato: skyr."})
 }
 
+// Nobody but the person can agree to lose something, whatever the model claims.
+func TestTheModelCannotSayYes(t *testing.T) {
+	k := atHome(t)
+	id := k.known(t, "Marmorkuchen").ID
+	forged := fmt.Sprintf(`{"product":"Marmorkuchen","delete":true,"confirmed":"delete product %d"}`, id)
+	k.asks(
+		t, [3]string{"Forget the marble cake", does(t, "", "", "change_product "+forged), "Everything that the app knows about Marmorkuchen would be gone. Shall I really delete it?"},
+		[3]string{"Is there any milk?", plan(t, "", 0, "POST /api/actions/change_product "+forged) + "\n" + plan(t, "No.", 0), "No."},
+	)
+	k.known(t, "Marmorkuchen")
+	if !strings.Contains(k.seen(), "there is no such endpoint") {
+		t.Error("an action was called without the check for a yes")
+	}
+}
+
+// Otherwise people would say all of it again.
+func TestWhatIsDoneCountsWhenTheRestFails(t *testing.T) {
+	k := atHome(t)
+	k.asks(t, [3]string{"100 g of skyr, and how much is that?", does(t, "", "", `eat {"food":"skyr","meal":"breakfast","person1":"100 g"}`, `look_up {"what":"day"}`) + "\nno JSON", "Logged for breakfast: Skyr Natur (Milbona), 100 g for Alex, 144 kcal. Something went wrong with the rest, please say that again."})
+}
+
 func TestTheSameMessageTwiceAtOnceIsDoneOnce(t *testing.T) {
 	k := atHome(t)
 	k.hears("Another 100 g of skyr for Alex", "app", "", 0, 0)

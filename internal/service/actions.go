@@ -40,6 +40,15 @@ type Actions struct{ ActionServices }
 // NewActions returns an Actions service.
 func NewActions(s ActionServices) *Actions { return &Actions{s} }
 
+// sorry is for a request that was only done in part.
+func (s *Actions) sorry(ctx context.Context) string {
+	settings, err := s.Settings.Get(ctx)
+	if err != nil {
+		return ""
+	}
+	return replyLanguage(settings.Language).say("Something went wrong with the rest, please say that again.")
+}
+
 // kitchen is what an action has to know to understand names and to answer.
 type kitchen struct {
 	products []domain.Product
