@@ -63,18 +63,6 @@ In the conversation, photos are only mentioned, such as "[3 photos]". When the m
 "Zitronenkuchen" that was heard as "citron and cucumber", and Tim can be Kim. When somebody else has eaten something, ask who is meant, and log it for nobody.`
 )
 
-// areaRules are what somebody has to know about a part of the app that has no actions of its own.
-var areaRules = map[string]string{
-	"recipes": `A new recipe is only stored. Plan it (is_planned) when they want to cook it or need its ingredients: that puts everything that is missing on the shopping list. Off the plan, it disappears again.
-Change a recipe with PATCH, only with what changes and with the ids of its ingredients and steps. Never create a second one for a change. The dish on the stove follows by itself. "undo" takes the last change back, and "redo" brings it again.
-Nobody can change or delete a locked recipe, and only people can open the lock, on the screen: never work around that.`,
-	"cooking": `When the recipe is locked, or a change is only for today, change the dish alone, with /api/cooking/used, and say that it can be kept as a new recipe when they finish it ("save_as").
-"percent" is how much of the dish somebody has eaten. Without a meal, nothing is in the diary.`,
-	"improvisations": `An improvisation is a dish without a recipe. What they do, add or correct is a note: only POST its notes, with all of their words, and reply "Noted." The app finds the ingredients. That is also right for a paused one, without "continue".
-"We are done" is finish, which only pauses it. The result has "questions": ask them in one sentence, except for spices and water. Who has eaten how much is the "meal" of finish, called again after they have said it. Never assume it. Without a meal, nothing is in the diary.
-Its recipe is only written when they want it ("write"), also later, and is on the screen a minute after that. "split" makes a dish of its own of the ingredients and notes of a part, and "merge" puts two together. Only people can delete one, on its page.`,
-}
-
 // mostDeeds is how many requests keep what was done for them.
 const mostDeeds = 10
 
@@ -405,7 +393,7 @@ func (w *work) do(ctx context.Context, p plan) (string, bool) {
 			continue
 		case name == otherArea:
 			w.opened, unseen = fmt.Sprint(action["area"]), true
-			results = append(results, w.area(ctx, w.opened, fmt.Sprint(action["name"])))
+			results = append(results, w.area(ctx, w.opened))
 			continue
 		case sets && len(w.asked) > 0: // the food before it is not in the diary yet, and would be taken away from what is left
 			w.remember("not done yet: %s", key)
@@ -675,7 +663,7 @@ const otherArea = "other"
 func (s *Operator) areas() []string {
 	var areas []string
 	for _, e := range s.api.Endpoints() {
-		if !slices.Contains([]string{"actions", "fridge", "macros", "shopping", "timers"}, e.Area) && !slices.Contains(areas, e.Area) {
+		if !slices.Contains([]string{"actions", "cooking", "fridge", "improvisations", "macros", "recipes", "shopping", "timers"}, e.Area) && !slices.Contains(areas, e.Area) {
 			areas = append(areas, e.Area)
 		}
 	}
@@ -683,20 +671,20 @@ func (s *Operator) areas() []string {
 	return areas
 }
 
-// area describes a part of the app: its rules, its endpoints, and what is in it now.
-func (w *work) area(ctx context.Context, area, name string) string {
+// area describes a part of the app: its endpoints, and what is in it now.
+func (w *work) area(ctx context.Context, area string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Now you can also use \"calls\", in the area %s. %s\nIts endpoints, with \"?\" after optional fields:\n", area, areaRules[area])
+	fmt.Fprintf(&b, "Now you can also use \"calls\", in the area %s. Its endpoints, with \"?\" after optional fields:\n", area)
 	var paths []string
 	for _, e := range w.api.Endpoints() {
 		if e.Area == area {
 			b.WriteString(e.String() + "\n")
-			if e.Method == http.MethodGet && !strings.Contains(e.Path+e.Input, "{") && area != "recipes" { // the recipes are in the list
+			if e.Method == http.MethodGet && !strings.Contains(e.Path+e.Input, "{") {
 				paths = append(paths, e.Path)
 			}
 		}
 	}
-	for _, path := range append(paths, w.actions.about(ctx, area, name)...) {
+	for _, path := range paths {
 		status, answer := w.api.Call(ctx, http.MethodGet, path, nil)
 		fmt.Fprintf(&b, "GET %s\nStatus %d: %s\n", path, status, cut(answer))
 	}
@@ -712,7 +700,7 @@ func (s *Operator) schema(opened string, files, look bool) map[string]any {
 			actions = append(actions, actionSchema(e.Action(), e.Schema, files))
 		}
 	}
-	actions = append(actions, actionSchema(otherArea, object(map[string]any{"area": choice(s.areas()...), "name": text()}, "area"), files))
+	actions = append(actions, actionSchema(otherArea, object(map[string]any{"area": choice(s.areas()...)}, "area"), files))
 	fields := map[string]any{"actions": list(map[string]any{"anyOf": actions}), "read_messages": map[string]any{"type": "integer"}, "reply": text(), "rest": text()}
 	required := []string{"actions", "reply", "rest"}
 	if look {
@@ -789,7 +777,7 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 			fmt.Fprintf(&b, "%s: %s. %s\n", e.Action(), e.Summary, strings.TrimPrefix(e.Input, "body: "))
 		}
 	}
-	fmt.Fprintf(&b, "%s: Everything else that the app can do. You get the endpoints of an area, and answer again. {area: %s, name?: string (Of the recipe or improvisation that it is about)}\n", otherArea, strings.Join(s.areas(), "|"))
+	fmt.Fprintf(&b, "%s: Everything else that the app can do. You get the endpoints of an area, and answer again. {area: %s}\n", otherArea, strings.Join(s.areas(), "|"))
 	b.WriteString("read_messages: how many messages of the conversation you need, when that is more than you see. Otherwise 0.\n\nWhat the app shows now:\n")
 	state, err := s.actions.State(ctx)
 	if err != nil {

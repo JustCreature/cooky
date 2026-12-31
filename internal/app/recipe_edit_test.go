@@ -325,13 +325,8 @@ func TestAProductIsInTheDishOnce(t *testing.T) {
 func TestTheAssistantChangesTheRecipeOnTheStove(t *testing.T) {
 	k, recipe := ramenKitchen(t)
 	k.cook(t, recipe)
-	noodles := recipe.Ingredients[0].ID
-	k.remote.gemini.set(`{"heard":"50 g more noodles","kind":"app","text":"","minutes":0}`, nil)
-	k.operate(`{"actions":[{"do":"other","area":"recipes","name":"the ramen"}],"reply":""}`, plan(t, "Now 250 g of noodles.", 0, fmt.Sprintf(`PATCH /api/recipes/%d {"ingredients":[{"id":%d,"amount":250}]}`, recipe.ID, noodles)))
-	if got := k.say(t, "50 g more noodles"); got != "Now 250 g of noodles." {
-		t.Errorf("reply = %q", got)
-	}
-	if asked := k.seen(); !strings.Contains(asked, fmt.Sprintf(`{"id":%d,"product_id"`, noodles)) || !strings.Contains(asked, "They cook Spicy Miso Ramen now") || !strings.Contains(asked, "PATCH /api/recipes/{id}: ") {
+	k.asks(t, [3]string{"50 g more noodles", does(t, "", "", `change_recipe {"recipe":"Spicy Miso Ramen","ingredients":[{"name":"Ramen noodles","amount":"+50 g"}]}`), "Changed in Spicy Miso Ramen: 250 g Ramen noodles, instead of 200 g. All of it has 1055 kcal."})
+	if asked := k.seen(); !strings.Contains(asked, "They cook Spicy Miso Ramen now") || !strings.Contains(asked, "In the dish: Ramen noodles 200 g") {
 		t.Error("the assistant does not know what is being cooked")
 	}
 	k.expectDish(t, "after that", "1 Prep aromatics idle 0, 2 Simmer broth idle 720, 3 Cook noodles idle 180 | Ramen noodles 250, Eggs 120")
