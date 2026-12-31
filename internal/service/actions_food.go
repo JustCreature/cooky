@@ -22,7 +22,11 @@ func readEaters(person1, person2 string) (all []eater, unsaid []string) {
 		if said = strings.TrimSpace(said); said == "" || said == "=" { // nothing is different about them
 			continue
 		}
-		if had, ok := domain.ParseHad(said); ok {
+		had, ok := domain.ParseHad(said)
+		if !ok {
+			had, ok = domain.Rest(said, []string{person2, person1}[i])
+		}
+		if ok {
 			all = append(all, eater{domain.People[i], had})
 		} else {
 			unsaid = append(unsaid, domain.People[i])

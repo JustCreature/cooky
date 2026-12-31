@@ -261,8 +261,14 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(open) == 0 && b.hasAsked(history) { // sorted by its words alone, the answer "1 liter" went to the shopping list
-		return b.ask(ctx, m, text, nil)
+	if len(open) == 0 { // sorted by its words alone, the answer "1 liter" went to the shopping list
+		engaged, err := b.operator.Engaged(ctx, m.Chat.ID)
+		if err != nil {
+			return "", err
+		}
+		if engaged || b.hasAsked(history) {
+			return b.ask(ctx, m, text, nil)
+		}
 	}
 	intent, err := b.assistant.Understand(ctx, text, history, len(open))
 	if err != nil {

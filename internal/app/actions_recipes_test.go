@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
@@ -115,11 +116,33 @@ func TestImprovisingByAction(t *testing.T) {
 	k.steps(t, []step{
 		{"improvise", map[string]any{"what": "finish"}, "Falafel plate is paused, and you can always go on with it." +
 			"Nobody has said this yet. Ask for it in one sentence, except for spices and water, and note the answers: How much is in it of Pommes frites? Who has eaten how much of it? It is in nobody's diary yet."},
-		{"improvise", map[string]any{"what": "eaten", "name": "falafel plate", "meal": "dinner", "person1": "60%", "person2": "40%"}, "Logged for dinner: Falafel plate, 60% for Alex, 173 kcal, and 40% for Kim, 115 kcal." +
+		{"improvise", map[string]any{"what": "eaten", "name": "falafel plate", "meal": "dinner", "person1": "60%", "person2": "rest"}, "Logged for dinner: Falafel plate, 60% for Alex, 173 kcal, and 40% for Kim, 115 kcal." +
 			"Nobody has said this yet. Ask for it in one sentence, except for spices and water, and note the answers: How much is in it of Pommes frites?"},
 		{"improvise", map[string]any{"what": "note", "name": "the falafel plate", "text": "nothing more"}, "Noted for Falafel plate."},
 		{"improvise", map[string]any{"what": "split", "name": "falafel", "part": []string{"french fries"}, "title": "Chips"}, "Chips is a dish of its own now, next to Falafel plate."},
 		{"improvise", map[string]any{"what": "merge", "name": "falafel plate", "other": "chips"}, "Falafel plate is one dish now, with everything of Chips."},
 		{"improvise", map[string]any{"what": "continue"}, "You go on with Falafel plate."},
 	})
+}
+
+// Sorted by its words alone, "200 g of falafel" was something that they had bought.
+func TestTheChatKnowsThatSomebodyCooks(t *testing.T) {
+	k := atHome(t)
+	k.runJobs(t)
+	sorted := func() bool { return k.remote.gemini.askedAbout("Classify a message") != "" }
+	k.act(t, "improvise", map[string]any{"what": "start", "name": "Salad"})
+	k.operate(does(t, "", "", `improvise {"what":"note","text":"200 grams of falafel"}`))
+	k.remote.telegram.receive(partnerA, "200 grams of falafel")
+	k.waitForMessage(t, "to 101: Noted")
+	if sorted() {
+		t.Error("the message was sorted, although it is about the salad")
+	}
+	k.act(t, "improvise", map[string]any{"what": "finish"})
+	k.clock.Advance(time.Hour)
+	k.operate(does(t, "Good night!", ""))
+	k.remote.telegram.receive(partnerB, "Good night")
+	k.waitForMessage(t, "to 102: Good night!")
+	if !sorted() {
+		t.Error("nobody cooks any more, and the message was not sorted")
+	}
 }
