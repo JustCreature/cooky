@@ -504,3 +504,26 @@ func TestTheModelIsRemindedOfWhatItHasPromised(t *testing.T) {
 		t.Errorf("reminded of %q, want only of the first sentence", reminded)
 	}
 }
+
+// "All five timers are ready" was said five times.
+func TestWhatIsWantedTogetherIsAnsweredOnce(t *testing.T) {
+	k := start(t)
+	timer := func(minutes int) string {
+		return fmt.Sprintf(`{"id":"%d","name":"kitchen","args":{"kind":"timer","text":"three timers","minutes":%d}}`, minutes, minutes)
+	}
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(heard("Set timers for three, four and five minutes."), `{"toolCall":{"functionCalls":[`+timer(3)+`,`+timer(4)+`]}}`, `{"toolCall":{"functionCalls":[`+timer(5)+`]}}`)
+		for i, want := range [][]string{{"SILENT", "Timer, 3 minutes"}, {"SILENT", "Timer 2, 4 minutes"}, {"WHEN_IDLE", "Timer, 3 minutes", "Timer 2, 4 minutes", "Timer 3, 5 minutes"}} {
+			answer := gemini.hear("toolResponse")
+			for _, part := range want {
+				if !strings.Contains(answer, part) {
+					t.Errorf("answer %d = %s, want %s", i+1, answer, part)
+				}
+			}
+		}
+		gemini.send(said("All three are running."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, false, k.URL)
+	happenings(t, conn)
+	k.expectTimers(t, "at the end", "Timer 180, Timer 2 240, Timer 3 300")
+}
