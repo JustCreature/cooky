@@ -23,3 +23,14 @@ func TestParseHad(t *testing.T) {
 		}
 	}
 }
+
+func TestRest(t *testing.T) {
+	for _, c := range []struct {
+		text, other string
+		want        float64
+	}{{"the rest", "60%", 40}, {"Rest", "a quarter", 75}, {"den Rest.", "30 Prozent", 70}, {"остальное", "половину", 50}, {"the rest", "100 g", 0}, {"the rest", "all", 0}, {"the rest", "", 0}, {"restaurant", "50%", 0}} {
+		if got, ok := Rest(c.text, c.other); ok != (c.want > 0) || ok && got.Percent != c.want {
+			t.Errorf("Rest(%q, %q) = %+v %t, want %g%%", c.text, c.other, got, ok, c.want)
+		}
+	}
+}

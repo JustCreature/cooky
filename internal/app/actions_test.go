@@ -196,7 +196,7 @@ func TestEatingARecipe(t *testing.T) {
 	without := " That is without Pickles, because nobody knows the calories."
 	k.steps(t, []step{
 		{"eat", ate2("egg and chips", "dinner", "50%", "1 portion"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without},
-		{"eat", ate2("Egg and Chips", "dinner", "60%", "40%"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%, and 40% for Kim, 242 kcal, instead of 50%." + without},
+		{"eat", ate2("Egg and Chips", "dinner", "60%", "the rest"), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%, and 40% for Kim, 242 kcal, instead of 50%." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "50%", "=", "part", "all of it"), "Changed for dinner: Egg and Chips, 50% for Alex, 302 kcal, instead of 60%." + without}, // that is no ingredient
 		{"correct_meal", ate2("Egg and Chips", "", "60%", "=", "part", ""), "Changed for dinner: Egg and Chips, 60% for Alex, 363 kcal, instead of 50%." + without},
 		{"eat", ate2("Egg and Chips", "dinner", "200 g", ""), "? What part of all of Egg and Chips did Alex have, in percent?"},

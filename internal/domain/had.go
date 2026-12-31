@@ -124,6 +124,14 @@ func ParseHad(text string) (Had, bool) {
 	return Had{Amount: count, Unit: unit}, ok
 }
 
+var theRest = regexp.MustCompile(`^(?:the |den |der )?(?:rest|remaining|remainder|остальное|остаток)(?:$|[\s.!])`)
+
+// Rest reads "the rest", next to the part that somebody else had of the same.
+func Rest(text, other string) (Had, bool) {
+	had, ok := ParseHad(other)
+	return Had{Percent: 100 - had.Percent}, ok && had.Percent > 0 && had.Percent < 100 && theRest.MatchString(strings.ToLower(strings.TrimSpace(text)))
+}
+
 func decimal(digits string) (float64, bool) {
 	v, err := strconv.ParseFloat(strings.Replace(digits, ",", ".", 1), 64)
 	return v, err == nil

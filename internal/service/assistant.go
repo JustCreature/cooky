@@ -41,7 +41,7 @@ The products of the household:
   It goes before "shopping" and "list". A dish that they have no recipe for is "recipe".
 - "ideas": they ask which dish they could cook, without naming one, for example "what can we cook in under 20 min?".
   "max_minutes" is the time limit or 0, and "from_fridge" is true when they want to use what is at home.
-- "other": anything else, for example what somebody ate, corrections, questions, music, calories, or timers, also
+- "other": anything else, for example what somebody ate, what they cook without a recipe ("we improvise a salad"), corrections, questions, music, calories, or timers, also
   a reminder in some minutes: "10 minutes for the eggs", "remind me of the oven in half an hour". "text" is empty.
 Keep the language of the message. When it refers to earlier messages, "text" must make sense without them.`
 

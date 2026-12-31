@@ -163,6 +163,20 @@ func (s *Operator) Remember(ctx context.Context, chatID int64, message, reply st
 	}
 }
 
+// Engaged reports whether a message probably belongs to what they are doing: something was done or asked a moment ago, or somebody cooks. Without that,
+// "200 g of falafel" for the salad that they improvise was sorted as shopping.
+func (s *Operator) Engaged(ctx context.Context, chatID int64) (bool, error) {
+	if s.inTalk(chatID) {
+		return true, nil
+	}
+	session, _, err := s.actions.Cooking.Active(ctx)
+	if session != nil || err != nil {
+		return session != nil, err
+	}
+	improvised, _, err := s.actions.Notes.Meant(ctx, "")
+	return improvised != nil, err
+}
+
 // inTalk reports whether something was done or asked in a chat a moment ago, which the next sentence is probably about.
 func (s *Operator) inTalk(chatID int64) bool {
 	s.mu.Lock()
