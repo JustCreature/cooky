@@ -204,7 +204,7 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 	need := func(name, amount, category string) *domain.Product {
 		goods, product := wantedGoods{Name: capital(name), Quantity: amount, Category: category}, (*domain.Product)(nil)
 		if found := k.findProducts(name); len(found) == 1 {
-			product, goods.product = &found[0], &found[0].ID
+			product, goods.product, goods.Name = &found[0], &found[0].ID, spelled(name, &found[0])
 		}
 		plan.Add = append(plan.Add, goods)
 		return product

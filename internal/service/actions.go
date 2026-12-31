@@ -126,6 +126,14 @@ func tokens(text string) []string {
 	return all
 }
 
+// spelled is a name for a list, as somebody has said it. Only when they mean a product and its name is just misspelled, it is the one of the product.
+func spelled(said string, p *domain.Product) string {
+	if said = strings.TrimSpace(said); p != nil && domain.Misspelled(p.Name, said) {
+		return p.Name
+	}
+	return capital(said)
+}
+
 // closest returns the places of what somebody can mean with a name. The first way to compare them that finds anything counts, so "Milk" is not the "Oat milk".
 func closest(said string, all []called) []int {
 	words := tokens(said)
@@ -146,6 +154,9 @@ func closest(said string, all []called) []int {
 			return found && strings.ContainsAny(rest[:1], "(=|")
 		},
 		func(c called) bool { return slices.Equal(tokens(c.name), words) },
+		func(c called) bool {
+			return domain.Misspelled(c.name, said) || slices.ContainsFunc(c.words, func(word string) bool { return domain.Misspelled(word, said) })
+		},
 		func(c called) bool {
 			known := tokens(c.name + " " + strings.Join(c.words, " "))
 			return every(words, func(word string) bool { return slices.Contains(known, word) })

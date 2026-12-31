@@ -459,6 +459,8 @@ func TestTheAssistantActs(t *testing.T) {
 		"The person gets this from the app together with your reply, so do not repeat it: Logged for lunch: Döner",
 		"Skyr Natur (Milbona) = skyr, plain yoghurt | have, 500 g | 1 pack 1 kg | 144 kcal 15 P 8 F 2 C",
 		"lunch | Alex | Döner | 100% | 700 kcal", "Alex in all: ",
+		// It writes the fields in this order, so the ones that others depend on come first.
+		`"propertyOrdering":["do","food","part","person1","person2",`, `"propertyOrdering":["do","food","meal","again","person1","person2",`, `"propertyOrdering":["do","what","food","amount",`,
 	} {
 		if !strings.Contains(seen, strings.TrimSpace(want)) {
 			t.Errorf("Gemini did not see %s", want)
