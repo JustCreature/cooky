@@ -80,9 +80,9 @@ type CorrectMeal struct {
 	Food       string   `json:"food" minLength:"1" maxLength:"120" doc:"What is wrong, with its name in the diary"`
 	Meal       string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"Where it is now"`
 	Date       string   `json:"date,omitempty" format:"date" doc:"Where it is now, when that is not today"`
-	Person1    string   `json:"person1,omitempty" maxLength:"60" example:"0" doc:"What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them"`
+	Person1    string   `json:"person1,omitempty" maxLength:"60" example:"0" doc:"What person1 really had of the part, or of all of it without a part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them"`
 	Person2    string   `json:"person2,omitempty" maxLength:"60" doc:"The same for person2"`
-	Part       string   `json:"part,omitempty" maxLength:"120" doc:"The ingredient of this dish that was different"`
+	Part       string   `json:"part,omitempty" maxLength:"120" doc:"The ingredient of this dish that was different, for one of them or for both. Empty when it is about all of it"`
 	PartAmount string   `json:"part_amount,omitempty" maxLength:"60" example:"200 g" doc:"With part: how much of it was in the whole dish, for both. 0 when there was none in it"`
 	ToPerson   string   `json:"to_person,omitempty" enum:"person1,person2" doc:"Who has really eaten it"`
 	ToMeal     string   `json:"to_meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"The right meal"`
@@ -178,7 +178,7 @@ type ChangeRecipe struct {
 type Cook struct {
 	What      string `json:"what" enum:"start,next,repeat,used,finish,abandon" doc:"start: they begin to cook a recipe now. next: a step is done. repeat: read the step again. used: only this dish is different from its recipe. finish: it is cooked. abandon: they stop, and nobody eats it"`
 	Recipe    string `json:"recipe,omitempty" maxLength:"200" doc:"With start: its title from the list"`
-	Food      string `json:"food,omitempty" maxLength:"120" doc:"With used: the ingredient"`
+	Food      string `json:"food,omitempty" maxLength:"120" doc:"With used: the ingredient. Otherwise empty"`
 	Amount    string `json:"amount,omitempty" maxLength:"60" example:"200 g" doc:"With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there. Otherwise empty"`
 	Meal      string `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"With finish: when they eat it. Needed with person1 and person2"`
 	Date      string `json:"date,omitempty" format:"date" doc:"Only when they do not eat it today"`

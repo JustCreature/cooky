@@ -1961,7 +1961,7 @@ export interface components {
              * @description Only when they do not eat it today
              */
             date?: string;
-            /** @description With used: the ingredient */
+            /** @description With used: the ingredient. Otherwise empty */
             food?: string;
             /**
              * @description With finish: when they eat it. Needed with person1 and person2
@@ -2027,7 +2027,7 @@ export interface components {
              * @enum {string}
              */
             meal?: "breakfast" | "lunch" | "dinner" | "snack";
-            /** @description The ingredient of this dish that was different */
+            /** @description The ingredient of this dish that was different, for one of them or for both. Empty when it is about all of it */
             part?: string;
             /**
              * @description With part: how much of it was in the whole dish, for both. 0 when there was none in it
@@ -2035,7 +2035,7 @@ export interface components {
              */
             part_amount?: string;
             /**
-             * @description What person1 really had of it, or of the part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them
+             * @description What person1 really had of the part, or of all of it without a part: 50 g, 2 pcs or 30%. 0 when they had none, which removes it. = when the diary is right about them
              * @example 0
              */
             person1?: string;
