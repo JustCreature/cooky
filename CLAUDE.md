@@ -50,8 +50,10 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   The assistant (`voice/assistant.ts`) lives outside of the tabs. While it is on, the device itself notices voices (`Ears`), and only then connects.
 - With a microphone that is always on, a model alone answers private talk too often. The `doorman` asks the `Judge` who was meant, before any sound or call
   of an answer passes, unless they say the name of the assistant (`Settings.Assistant`). Not sure means private: nothing happens. What was private is never shown. A result that nobody has heard after 5 s is given to the model again (`Remind`).
-- Gemini estimates, the app calculates: a shared dish is logged with the macros of the whole dish and a `percent`, another portion with `times`.
-  Dividing them itself, Gemini gave both people the calories of a whole döner.
+- The assistant only chooses actions (`domain/action.go`, `POST /api/actions/…`), with the words of the person: names, and amounts such as "half", "2 pcs" or "+50 g". The app finds, calculates, asks for what is missing, and words the
+  reply from receipts (`language.say`, English and German). Fix a wrong action in its code or in its `doc` text, not with another rule in the prompt: at 32 rules and 86 endpoints, two of them contradicted each other and it got worse.
+- Small models leave out what is optional, so what they have to think about is required in the schema (`decisions` in `operator.go`), such as `again` for a second portion.
+- After something was done or asked, the next sentence goes to the assistant (`Operator.inTalk`), which sees what was done (`deeds`). Only a person can say yes: `confirmed` is removed from everything that a model sends.
 - The two people are `person1` and `person2` everywhere, in the order of `ALLOWED_TELEGRAM_USER_IDS`. Only their names say who they are: nobody is
   "me" to everybody, least of all to the assistant. A daily goal is either calories or grams (`Goals.Settled`), because both contradict each other.
 - A recipe changes only through `Recipes.Edit` and `Undo`, with nothing but the differences: other people and the assistant change it at the same time. The dish on
@@ -120,7 +122,7 @@ merge or delete stale ones, and move anything longer to `development-approach.md
 - What only suggests something must not write. A scan forgot what a check mark had counted, before anybody saved it.
 - A pipe hides a failure: after `go test … | tail`, a script went on and pushed. Start scripts with `set -euo pipefail`.
 - What people do in several steps ("I bought everything", then photos of it) reports the same purchase twice. Ask what counts once.
-- The assistant learns the app from the summaries of the endpoints. An outdated one makes it tell people things that did not happen.
+- The assistant learns the app from the `doc` texts of the actions, and for `other` from the summaries of the endpoints. An outdated one makes it tell people things that did not happen.
 - Work that takes longer than a few seconds belongs into a queue in the database, with its state in the API. A button that only the page
   knows to be busy is free again after a reload, and a failure in the background is seen by nobody.
 - `repo.Open` migrates. A command that runs next to the app, like `cooky backup`, needs `repo.OpenExisting`, or it changes the live database.

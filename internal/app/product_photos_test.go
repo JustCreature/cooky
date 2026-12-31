@@ -248,3 +248,30 @@ func TestTheAssistantKeepsThePhotosOfWhatWasEaten(t *testing.T) {
 		t.Error("the assistant may delete photos that it does not see")
 	}
 }
+
+// With an action, the assistant only says which photo shows the front. The app finds the other ones.
+func TestAnActionKeepsAllPhotosOfAPackage(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	eaten := func(food, meal, barcode, photo string) string {
+		return fmt.Sprintf(`{"do":"eat","food":%q,"meal":%q,"person1":"100 g","again":false,"values":{"of":"100 g","kcal":450,"protein":7,"fat":18,"carbs":63,"source":"label","confidence":95},
+			"package":{"barcode":%q,"photo":%q,"holds":"300 g"}}`, food, meal, barcode, photo)
+	}
+	k.operate(`{"actions":[` + eaten("Biscuits", "breakfast", unknownCode, "3") + `],"reply":"","rest":""}`)
+	k.photograph(t, "I ate 100 g of this", "1", unknownCode, "", front)
+	k.waitForMessage(t, "The fridge says now: have, 200 g.")
+	if photos := k.photosOf(t, "Biscuits"); len(photos) != 3 || !k.isRed(t, "Biscuits") {
+		t.Errorf("photos = %+v, want all three, and the front as the main picture", photos)
+	}
+
+	// Of two packages, each gets the front and the side with its barcode.
+	k.operate(`{"actions":[` + eaten("Rusks", "lunch", mysteryCode, "1") + "," + eaten("Biscuits", "lunch", unknownCode, "9") + `],"reply":"","rest":""}`)
+	k.photograph(t, "And 100 g of both for lunch", "2", front, mysteryCode, "")
+	k.waitForMessage(t, "Rusks")
+	if photos := k.photosOf(t, "Rusks"); len(photos) != 2 {
+		t.Errorf("photos = %+v, want the front and the barcode", photos)
+	}
+	if photos := k.photosOf(t, "Biscuits"); len(photos) != 3 {
+		t.Errorf("photos = %+v, want the same as before", photos)
+	}
+}
