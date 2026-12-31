@@ -83,8 +83,9 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	writing := g.For(gemini.Task{Name: "writing", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 20 * time.Second, Timeout: 2 * time.Minute})
 	watching := g.For(gemini.Task{Name: "watching", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 30 * time.Second, Timeout: 3 * time.Minute})
 	looking := g.For(gemini.Task{Name: "looking", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 10 * time.Second, Timeout: 75 * time.Second}) // at photos
-	talking := g.For(gemini.Task{Name: "talking", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 45 * time.Second})
-	hurried := g.For(gemini.Task{Name: "hurried", Models: cfg.Gemini.Spoken, Thinking: gemini.Medium, Patience: 3 * time.Second, Timeout: 30 * time.Second}) // out loud
+	talking := g.For(gemini.Task{Name: "talking", Models: cfg.Gemini.Strong, Thinking: gemini.Medium, Patience: 9 * time.Second, Timeout: 45 * time.Second})
+	// 3.5 Flash-Lite passes the whole exam, and answers 9 of 10 questions within 6.4 s. After 3 s, 3.1 was often faster, and wrong more often.
+	hurried := g.For(gemini.Task{Name: "hurried", Models: cfg.Gemini.Spoken, Thinking: gemini.Medium, Patience: 6 * time.Second, Timeout: 30 * time.Second}) // out loud
 	quick := g.For(gemini.Task{Name: "quick", Models: cfg.Gemini.Fast, Thinking: gemini.Minimal, Patience: 5 * time.Second, Timeout: 15 * time.Second})
 	speech := g.For(gemini.Task{Name: "speech", Models: cfg.Gemini.Speech, Patience: 5 * time.Second, Timeout: 15 * time.Second})
 	live, listening := g.For(gemini.Task{Name: "live", Models: cfg.Gemini.Live}), g.For(gemini.Task{Name: "listening", Models: cfg.Gemini.Listening})
