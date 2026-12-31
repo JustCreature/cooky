@@ -26,8 +26,8 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	if question != nil || err != nil {
 		return *cmp.Or(question, &domain.Outcome{}), err
 	}
-	if len(entries) == 0 {
-		return k.not("I cannot find %s in the diary of that day.", in.Food)
+	if len(entries) == 0 { // the assistant knows better what else they can mean
+		return domain.Outcome{}, fmt.Errorf("%w: the diary of %s has no %q. When nobody has logged it yet, use eat. Otherwise tell them that it is not there", domain.ErrNotFound, cmp.Or(in.Date, k.today), in.Food)
 	}
 	in.Part = cmp.Or(in.Part, part)
 	day, err := s.Macros.Day(ctx, entries[0].Date)
@@ -35,17 +35,9 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		return domain.Outcome{}, err
 	}
 	b := &bite{Actions: s, k: k, all: all, day: day}
+	in.ToPerson = cmp.Or(in.ToPerson, b.swapped(entries))
 	switch {
 	case in.Part != "" && in.PartAmount != "": // for everybody who ate of it
-	case len(all) > 0:
-		entries = slices.DeleteFunc(entries, func(e domain.MacroEntry) bool { return b.had(e.Person) == nil })
-		if len(entries) == 0 {
-			persons := make([]string, len(all))
-			for i, e := range all {
-				persons[i] = e.person
-			}
-			return k.not("The diary has no %s for %s.", in.Food, k.people(persons))
-		}
 	case in.ToPerson != "":
 		others := slices.DeleteFunc(slices.Clone(entries), func(e domain.MacroEntry) bool { return e.Person == in.ToPerson })
 		if len(others) == 0 && in.ToMeal+in.ToDate+in.ToFood == "" {
@@ -56,6 +48,15 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		}
 		if len(others) > 0 {
 			entries = others
+		}
+	case len(all) > 0:
+		for _, e := range all {
+			if !e.had.Nothing() && !slices.ContainsFunc(entries, func(o domain.MacroEntry) bool { return o.Person == e.person }) {
+				return domain.Outcome{}, fmt.Errorf("%w: the diary has %s only for %s, and nothing has changed. Use eat for what %s had, or to_person when it was somebody else", domain.ErrInvalid, entries[0].Name, k.names[entries[0].Person], k.names[e.person])
+			}
+		}
+		if entries = slices.DeleteFunc(entries, func(e domain.MacroEntry) bool { return b.had(e.Person) == nil }); len(entries) == 0 {
+			return k.not("The diary has no %s for %s.", in.Food, k.people([]string{all[0].person}))
 		}
 	}
 	meals := []string{}
@@ -85,6 +86,19 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		}
 	}
 	return b.outcome(err)
+}
+
+// swapped returns who has really eaten something when only the other person has it in the diary, and had none of it.
+func (b *bite) swapped(entries []domain.MacroEntry) string {
+	for _, e := range b.all {
+		if !e.had.Nothing() && !slices.ContainsFunc(entries, func(o domain.MacroEntry) bool {
+			had := b.had(o.Person)
+			return o.Person == e.person || had == nil || !had.Nothing()
+		}) {
+			return e.person
+		}
+	}
+	return ""
 }
 
 // had returns what somebody has said about a person, or nil.
@@ -139,6 +153,10 @@ func (s *Actions) logged(ctx context.Context, k kitchen, in domain.CorrectMeal, 
 		asked, _ := k.which([]string{entries[0].Name, k.l.say("only the %s in it", part)})
 		return nil, "", &asked, nil
 	}
+	if in.Meal != "" { // it is at another meal, and the answer says at which
+		in.Meal = ""
+		return s.logged(ctx, k, in, all)
+	}
 	return nil, "", nil, nil
 }
 
@@ -173,7 +191,11 @@ func (k kitchen) partOf(e domain.MacroEntry, said string) (domain.DishPart, bool
 // correct changes one entry, or removes it.
 func (b *bite) correct(ctx context.Context, e domain.MacroEntry, in domain.CorrectMeal) (*domain.Outcome, error) {
 	change, was := domain.EntryChange{Person: in.ToPerson, Meal: in.ToMeal, Date: in.ToDate}, ""
-	if had := b.had(e.Person); had != nil {
+	had := b.had(e.Person)
+	if in.ToPerson != "" && in.ToPerson != e.Person { // what the right person had, and nothing was for the wrong one
+		had = b.had(in.ToPerson)
+	}
+	if had != nil {
 		if had.Nothing() {
 			receipt, err := b.Macros.Remove(ctx, e.ID)
 			if err == nil {

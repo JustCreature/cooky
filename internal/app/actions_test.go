@@ -223,8 +223,10 @@ func TestCorrectingTheDiary(t *testing.T) {
 		{"correct_meal", ate2("skyr", "", "", "", "to_person", "person1"), "Already in the diary for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
 		{"correct_meal", ate2("Skyr", "", "50 g", ""), "Changed for lunch: Skyr Natur (Milbona), 50 g for Alex, 72 kcal, instead of 100 g."},
 		{"correct_meal", ate2("Skyr", "", "", "", "to_meal", "snack"), "Changed as a snack: Skyr Natur (Milbona), 50 g for Alex, 72 kcal."},
-		{"correct_meal", ate2("Skyr", "", "", "20 g"), "! The diary has no Skyr for Kim."},
-		{"correct_meal", ate2("the pizza", "", "20 g", ""), "! I cannot find the pizza in the diary of that day."},
+		{"correct_meal", ate2("Skyr", "", "", "20 g"), "422"}, // Kim had none, so that is new, or about somebody else
+		{"correct_meal", ate2("the pizza", "", "20 g", ""), "404"},
+		{"correct_meal", ate2("Skyr", "lunch", "0", "60 g"), "Changed as a snack: Skyr Natur (Milbona), 60 g for Kim, 86 kcal, instead of 50 g."}, // it was Kim, and not at lunch
+		{"correct_meal", ate2("Skyr", "", "50 g", "", "to_person", "person1"), "Changed as a snack: Skyr Natur (Milbona), 50 g for Alex, 72 kcal, instead of 60 g."},
 		{"correct_meal", ate2("skyr", "", "", ""), "422"},
 		{"correct_meal", ate2("skyr", "", "", "", "to_food", "lemon cake"), "Removed from the snacks: Skyr Natur (Milbona), 50 g for Alex. Logged as a snack: Zitronenkuchen, 50 g for Alex, 72 kcal."},
 		{"eat", ate2("lemon cake", "lunch", "50 g", "50 g"), "Logged for lunch: Zitronenkuchen, 50 g each for Alex and Kim, 72 kcal each."},
