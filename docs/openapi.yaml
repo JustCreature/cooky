@@ -469,7 +469,7 @@ components:
       additionalProperties: false
       properties:
         amount:
-          description: "With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there"
+          description: "With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there. Otherwise empty"
           examples:
             - 200 g
           maxLength: 60

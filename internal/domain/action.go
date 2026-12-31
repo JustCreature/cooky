@@ -179,7 +179,7 @@ type Cook struct {
 	What      string `json:"what" enum:"start,next,repeat,used,finish,abandon" doc:"start: they begin to cook a recipe now. next: a step is done. repeat: read the step again. used: only this dish is different from its recipe. finish: it is cooked. abandon: they stop, and nobody eats it"`
 	Recipe    string `json:"recipe,omitempty" maxLength:"200" doc:"With start: its title from the list"`
 	Food      string `json:"food,omitempty" maxLength:"120" doc:"With used: the ingredient"`
-	Amount    string `json:"amount,omitempty" maxLength:"60" example:"200 g" doc:"With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there"`
+	Amount    string `json:"amount,omitempty" maxLength:"60" example:"200 g" doc:"With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there. Otherwise empty"`
 	Meal      string `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"With finish: when they eat it. Needed with person1 and person2"`
 	Date      string `json:"date,omitempty" format:"date" doc:"Only when they do not eat it today"`
 	Person1   string `json:"person1,omitempty" maxLength:"60" example:"50%" doc:"With finish: what part of all of it person1 has eaten, when they have said it"`

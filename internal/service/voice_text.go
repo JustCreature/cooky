@@ -116,6 +116,7 @@ var inGerman = map[string]string{
 	"have":                       "vorhanden",
 	"one piece has %s":           "ein Stück hat %s",
 	"one package has %s":         "eine Packung hat %s",
+
 	"100 %s have %s kcal, %s g protein, %s g fat and %s g carbs": "100 %s haben %s kcal, %s g Eiweiß, %s g Fett und %s g Kohlenhydrate",
 	"Already on the shopping list: %s.":                          "Steht schon auf der Einkaufsliste: %s.",
 	"%s is not on the shopping list.":                            "%s steht nicht auf der Einkaufsliste.",
@@ -124,6 +125,7 @@ var inGerman = map[string]string{
 	"What goes into %s?":                                         "Was kommt in %s?",
 	"The recipe %s is saved, with %s.":                           "Das Rezept %s ist gespeichert, mit %s.",
 	"All of it has %.0f kcal.":                                   "Alles zusammen hat %.0f kcal.",
+
 	"%s is locked, so nothing has changed. Only you can open its lock, on the screen.": "%s ist gesperrt, deshalb hat sich nichts geändert. Nur ihr könnt das Schloss öffnen, auf dem Bildschirm.",
 	"The recipe %s would be gone. Shall I really delete it?":                           "Das Rezept %s wäre weg. Soll ich es wirklich löschen?",
 	"The last change of %s is taken back.":                                             "Die letzte Änderung von %s ist zurückgenommen.",
