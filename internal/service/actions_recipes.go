@@ -269,6 +269,9 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		if was.ID == 0 && strings.ContainsAny(said.Amount[:min(1, len(said.Amount))], "+-") {
 			return c, nil, nil, fmt.Errorf("%w: there is no %s in %s, so there cannot be more or less of it", domain.ErrNotFound, said.Name, r.Title)
 		}
+		if was.ID != 0 && strings.TrimSpace(said.Amount) == "" {
+			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then", domain.ErrInvalid, was.Name, r.Title)
+		}
 		item, question, err := k.ingredient(was, said)
 		if question != nil || err != nil {
 			return c, nil, question, err

@@ -950,7 +950,7 @@ components:
           format: date
           type: string
         elsewhere:
-          description: It is not from this kitchen, but from a restaurant or a shop
+          description: It is not from this kitchen, but from a restaurant or a snack bar
           type: boolean
         food:
           description: One product or recipe, with its name from the list. When several fit, only the word that they have used, and the app asks. When none fits, a short name such as Döner
@@ -969,7 +969,7 @@ components:
           $ref: "#/components/schemas/EatenPackage"
           description: Only for food with a photo of its package
         person1:
-          description: "What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none"
+          description: "What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"
           examples:
             - 100 g
           maxLength: 60
@@ -3300,7 +3300,7 @@ components:
       additionalProperties: false
       properties:
         amount:
-          description: "In g, ml, pcs, tbsp, tsp or pack. Leave it out when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"
+          description: "In g, ml, pcs, tbsp, tsp or pack, and empty when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"
           examples:
             - 300 g
           maxLength: 60
@@ -3322,6 +3322,7 @@ components:
           type: string
       required:
         - name
+        - amount
       type: object
     RecipeStep:
       additionalProperties: false
@@ -4380,7 +4381,7 @@ components:
       additionalProperties: false
       properties:
         amount:
-          description: Only when they have said it
+          description: Empty when they have not said it
           examples:
             - 2 l
           maxLength: 60
@@ -4402,6 +4403,7 @@ components:
           type: string
       required:
         - name
+        - amount
       type: object
     Weather:
       additionalProperties: false

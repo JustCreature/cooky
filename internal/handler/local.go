@@ -170,7 +170,10 @@ func plainSchema(s *huma.Schema, schemas huma.Registry) map[string]any {
 				properties[name] = plainSchema(property, schemas)
 			}
 		}
-		plain["properties"], plain["required"] = properties, s.Required
+		plain["properties"] = properties
+		if len(s.Required) > 0 {
+			plain["required"] = s.Required
+		}
 	}
 	return plain
 }
