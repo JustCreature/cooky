@@ -22,12 +22,18 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	if len(unsaid) > 0 {
 		return k.not("How much of %s did %s have?", cmp.Or(in.Part, in.Food), k.people(unsaid))
 	}
+	if wholeOf(in.Part, in.Food) {
+		in.Part = ""
+	}
 	entries, part, question, err := s.logged(ctx, k, in, all)
 	if question != nil || err != nil {
 		return *cmp.Or(question, &domain.Outcome{}), err
 	}
 	if len(entries) == 0 { // the assistant knows better what else they can mean
 		return domain.Outcome{}, fmt.Errorf("%w: the diary of %s has no %q. When nobody has logged it yet, use eat. Otherwise tell them that it is not there", domain.ErrNotFound, cmp.Or(in.Date, k.today), in.Food)
+	}
+	if wholeOf(in.Part, entries[0].Name) {
+		in.Part = ""
 	}
 	in.Part = cmp.Or(in.Part, part)
 	day, err := s.Macros.Day(ctx, entries[0].Date)
@@ -95,6 +101,12 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		}
 	}
 	return b.outcome(err)
+}
+
+// wholeOf reports whether what a model calls an ingredient is all of the food. Some cannot leave that empty, and write "all of it" or the food once more.
+func wholeOf(part, food string) bool {
+	had, ok := domain.ParseHad(part)
+	return ok && had.Percent == 100 || part != "" && (sameName(part, food) || domain.Misspelled(part, food))
 }
 
 // nothingNew reports whether an amount of an ingredient is in the diary already. "Alex left the fries": some models also say how much there was in the dish, or
