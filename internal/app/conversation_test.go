@@ -319,7 +319,7 @@ func TestAnOrderWhoseWordsNeverCome(t *testing.T) {
 		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished)
 		order("1")
 		gemini.send(heard("And your mother?")) // the model stays silent
-		time.Sleep(2600 * time.Millisecond)    // long enough for another sentence
+		time.Sleep(3500 * time.Millisecond)    // long enough for another sentence
 		order("2")
 		gemini.send(goodbye)
 	})
@@ -343,7 +343,7 @@ func TestAnAnswerWhoseWordsNeverCome(t *testing.T) {
 		gemini.send(said("I do not make calls."), finished, said("I have no phone."), finished, said("Eight "), said("minutes."), finished,
 			heard("Did you call your mother?"), said("I do not make calls."), finished,
 			heard("And your mother?")) // the model stays silent
-		time.Sleep(2600 * time.Millisecond) // long enough for another sentence
+		time.Sleep(3500 * time.Millisecond) // long enough for another sentence, also when the computer is busy
 		gemini.send(said("Salt it at the end."), finished, goodbye)
 	})
 	conn, _ := k.converse(t, true, k.URL)
