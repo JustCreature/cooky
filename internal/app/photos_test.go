@@ -86,8 +86,8 @@ func TestTheFridgeShowsTheFrontOfAPackage(t *testing.T) {
 	if !k.isRed(t, "Biscuits") {
 		t.Error("the picture is not the photo that the assistant has chosen")
 	}
-	if n := k.files(); n != 1 || len(k.entries(t)) != 2 {
-		t.Errorf("%d pictures and %d entries, want 1 and 2", n, len(k.entries(t)))
+	if n := k.files(); n != 2 || len(k.entries(t)) != 2 {
+		t.Errorf("%d pictures and %d entries, want 2, with the barcode that the assistant did not mention, and 2", n, len(k.entries(t)))
 	}
 
 	// After shopping, the barcode says everything, but its side of the package is not a nice picture.

@@ -19,6 +19,7 @@ func (r *System) Ping(ctx context.Context) error { return r.db.PingContext(ctx) 
 // because pictures that are missing in the answer are deleted.
 const picturesInUse = `SELECT name FROM (
 	SELECT image_path AS name FROM fridge_products
+	UNION SELECT name FROM product_photos
 	UNION SELECT image_path FROM recipes
 	UNION SELECT thumbnail_path FROM media_drops
 	UNION SELECT photo_path FROM memory_notes

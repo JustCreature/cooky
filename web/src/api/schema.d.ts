@@ -267,6 +267,58 @@ export interface paths {
         patch: operations["change-product"];
         trace?: never;
     };
+    "/api/fridge/products/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All photos of a product, the oldest first */
+        get: operations["list-product-photos"];
+        put?: never;
+        /** Add a photo to a product. It only becomes the main picture when there is none. The same photo is there only once */
+        post: operations["add-product-photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fridge/products/{id}/photos/{photo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a photo of a product. After the main picture, the next best one takes its place */
+        delete: operations["delete-product-photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fridge/products/{id}/photos/{photo}/main": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Make a photo the main picture of its product. The app does not replace it any more */
+        put: operations["set-main-photo"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fridge/products/{id}/stock": {
         parameters: {
             query?: never;
@@ -1416,7 +1468,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Store a small copy of a picture */
+        /** Store a picture of a product, to save it with that */
         post: operations["upload-picture"];
         delete?: never;
         options?: never;
@@ -1522,6 +1574,10 @@ export interface components {
             /** @description JPEG, PNG or WebP picture, base64 encoded */
             photo: string;
             text?: string;
+        };
+        AddProductPhotoInputBody: {
+            /** @description JPEG, PNG or WebP picture, base64 encoded */
+            photo: string;
         };
         AddShoppingInputBody: {
             name: string;
@@ -2480,6 +2536,8 @@ export interface components {
             percent?: number;
             /** @enum {string} */
             person: "person1" | "person2";
+            /** @description All photos that show this package, also only its barcode or nutrition table. For the fridge, too */
+            photos?: string[] | null;
             /**
              * Format: double
              * @description Of a package, how many pieces are in it, such as 4 patties, when the packaging or the person says so
@@ -2625,6 +2683,11 @@ export interface components {
              */
             package_quantity?: number;
             /**
+             * Format: int64
+             * @description How many photos of it there are
+             */
+            photo_count: number;
+            /**
              * Format: double
              * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
              */
@@ -2683,6 +2746,8 @@ export interface components {
              * @description What one package holds, in default_unit. Buying the product again adds it
              */
             package_quantity?: number;
+            /** @description All uploaded photos that show it, next to its image */
+            photos?: string[] | null;
             /**
              * Format: double
              * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
@@ -2807,6 +2872,18 @@ export interface components {
             /** @enum {string} */
             stock_status: "have" | "low" | "out";
         };
+        ProductPhoto: {
+            /** Format: date-time */
+            added_at: string;
+            /** @description There is a copy that is large enough to read a label */
+            has_large: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description The one that the fridge shows */
+            is_main: boolean;
+            /** @description Of the picture in /api/uploads */
+            name: string;
+        };
         Profile: {
             /** @description Person 1 or Person 2 as long as has_name is false */
             display_name: string;
@@ -2927,6 +3004,8 @@ export interface components {
             draft: components["schemas"]["ProductDraft"];
             /** @description What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it */
             package_name?: string;
+            /** @description Uploaded photos of the product. Save them with it */
+            photos?: string[] | null;
             /**
              * Format: int64
              * @description Set when the fridge already knows this product
@@ -3224,6 +3303,8 @@ export interface components {
              * @description What one package holds, in default_unit. Buying the product again adds it
              */
             package_quantity?: number;
+            /** @description All uploaded photos that show it, next to its image */
+            photos?: string[] | null;
             /**
              * Format: double
              * @description How many pieces are in a package. Of package_quantity, this and grams_per_piece, two give the third: 400 g and 4 pieces are 100 g each
@@ -4267,6 +4348,204 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-product-photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPhoto"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-product-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddProductPhotoInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPhoto"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-product-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                photo: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-main-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                photo: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7964,7 +8243,10 @@ export interface operations {
     };
     "get-picture": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The copy on which people can read a label, when there is one */
+                large?: boolean;
+            };
             header?: never;
             path: {
                 name: string;

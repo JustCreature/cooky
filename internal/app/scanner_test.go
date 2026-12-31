@@ -211,14 +211,20 @@ func TestUnusedPicturesAreRemovedAfterADay(t *testing.T) {
 	upload := func(age time.Duration) string {
 		name := call[struct{ Name string }](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": photo(t, "")}).Name
 		taken := k.clock.Now().Add(-age)
-		if err := os.Chtimes(filepath.Join(k.dir, "uploads", name), taken, taken); err != nil {
-			t.Fatal(err)
+		for _, file := range []string{name, strings.Replace(name, ".jpg", "-large.jpg", 1)} {
+			if err := os.Chtimes(filepath.Join(k.dir, "uploads", file), taken, taken); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return name
 	}
 	exists := func(name string) bool {
-		code, _ := k.send(t, http.MethodGet, "/api/uploads/"+name, nil)
-		return code == 200
+		small, _ := k.send(t, http.MethodGet, "/api/uploads/"+name, nil)
+		large, _ := k.send(t, http.MethodGet, "/api/uploads/"+name+"?large=true", nil)
+		if small != large {
+			t.Errorf("one size = %d, the other %d", small, large)
+		}
+		return small == 200
 	}
 	used, unused, fresh := upload(48*time.Hour), upload(25*time.Hour), upload(23*time.Hour)
 	uploads := service.NewUploads(filepath.Join(k.dir, "uploads"), repo.NewSystem(k.conn), k.clock.Now)

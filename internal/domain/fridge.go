@@ -33,12 +33,33 @@ type ProductDraft struct {
 	Image         string   `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Name of an uploaded picture"`
 }
 
+// PhotoFit says how good a photo is as the main picture of a product.
+type PhotoFit int
+
+// The app only replaces a main picture that fits less than a new one.
+const (
+	PhotoOfMore  PhotoFit = iota // it shows other products as well, so it is never the main picture unless a person wants that
+	PhotoOfSide                  // some side of the package, such as the one with the barcode: until there is a better one
+	PhotoOfFront                 // the front, the picture of the database, or what a person has chosen: the app never replaces it
+)
+
+// ProductPhoto is one of the photos of a product.
+type ProductPhoto struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name" doc:"Of the picture in /api/uploads"`
+	IsMain      bool      `json:"is_main" doc:"The one that the fridge shows"`
+	HasLarge    bool      `json:"has_large" doc:"There is a copy that is large enough to read a label"`
+	AddedAt     time.Time `json:"added_at"`
+	Fingerprint []byte    `json:"-"`
+}
+
 // ScanResult is a suggestion for a product. Nothing is saved until someone confirms it.
 type ScanResult struct {
 	ProductID   int64        `json:"product_id,omitempty" doc:"Set when the fridge already knows this product"`
 	Draft       ProductDraft `json:"draft"`
 	PackageName string       `json:"package_name,omitempty" doc:"What the package says, when the product has another name in the fridge. Save it with the product, and the next scan knows it"`
 	AskPieces   bool         `json:"ask_pieces,omitempty" doc:"People count this food, but nobody knows how many pieces are in a package: ask them"`
+	Photos      []string     `json:"photos,omitempty" doc:"Uploaded photos of the product. Save them with it"`
 	Origin
 	Counted bool `json:"-"` // people eat it by the piece
 }
@@ -48,6 +69,7 @@ type Product struct {
 	ID int64 `json:"id"`
 	ProductDraft
 	Origin
+	Photos     int       `json:"photo_count" doc:"How many photos of it there are"`
 	Info       string    `json:"additional_info,omitempty" doc:"What it is in the language of the kitchen, and other words for it. Only for finding it, never shown"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	OtherNames []string  `json:"-"` // in lower case, from earlier purchases

@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -207,12 +205,9 @@ func TestAScannedNameIsLearnedWhenItIsSaved(t *testing.T) {
 		t.Errorf("scanned again = %+v after %d questions, want only the one about the label", again, k.remote.gemini.questions()-asked)
 	}
 
-	// The picture of Open Food Facts is not needed, because the product has one.
-	if known := scan(t, k, misoCode); known.ProductID != oat.ID || known.Draft.Image != name {
+	// The product has a picture, so the one of Open Food Facts is only another photo.
+	if known := scan(t, k, misoCode); known.ProductID != oat.ID || known.Draft.Image != name || len(known.Photos) != 2 {
 		t.Errorf("with a barcode = %+v", known)
-	}
-	if files, _ := os.ReadDir(filepath.Join(k.dir, "uploads")); len(files) != 1 {
-		t.Errorf("%d pictures, want 1", len(files))
 	}
 }
 

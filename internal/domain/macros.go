@@ -118,6 +118,7 @@ type NewEntry struct {
 	Package   float64      `json:"whole_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, what all of it holds in g or ml, when the packaging or the person says so. The fridge keeps the rest of a new one"`
 	Pieces    float64      `json:"pieces_per_package,omitempty" minimum:"0" maximum:"100000" doc:"Of a package, how many pieces are in it, such as 4 patties, when the packaging or the person says so"`
 	Image     string       `json:"image,omitempty" pattern:"^[0-9a-f]{32}\\.jpg$" doc:"Of a package, an uploaded picture for the fridge. One from Open Food Facts goes before it"`
+	Photos    []string     `json:"photos,omitempty" maxItems:"30" doc:"All photos that show this package, also only its barcode or nutrition table. For the fridge, too"`
 	// Products and recipes bring their own origin.
 	Source     string `json:"source,omitempty" enum:"manual,estimate,label,off" default:"manual" doc:"With macros or per_100g: typed by a person, estimated by an AI, read from a nutrition table, or from Open Food Facts"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure the values are, in percent. Required unless the source is manual"`

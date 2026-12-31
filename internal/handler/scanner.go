@@ -41,7 +41,8 @@ type uploadOutput struct {
 }
 
 type uploadInput struct {
-	Name string `path:"name"`
+	Name  string `path:"name"`
+	Large bool   `query:"large" doc:"The copy on which people can read a label, when there is one"`
 }
 
 func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Uploads) {
@@ -73,9 +74,9 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 
 	register(api, huma.Operation{
 		OperationID: "upload-picture", Method: http.MethodPost, Path: "/api/uploads", Tags: tags,
-		Summary: "Store a small copy of a picture", DefaultStatus: http.StatusCreated, MaxBodyBytes: maxPhoto,
+		Summary: "Store a picture of a product, to save it with that", DefaultStatus: http.StatusCreated, MaxBodyBytes: maxPhoto,
 	}, func(_ context.Context, in *photoInput) (*uploadOutput, error) {
-		name, err := uploads.Save(in.Body.Photo)
+		name, err := uploads.SavePhoto(in.Body.Photo)
 		out := &uploadOutput{}
 		out.Body.Name = name
 		return out, err
@@ -85,7 +86,7 @@ func registerScanner(api huma.API, scanner *service.Scanner, uploads *service.Up
 		OperationID: "get-picture", Method: http.MethodGet, Path: "/api/uploads/{name}", Tags: tags,
 		Summary: "A stored picture", Errors: []int{http.StatusNotFound}, Responses: pictureResponse("image/jpeg"),
 	}, func(_ context.Context, in *uploadInput) (*imageOutput, error) {
-		img, err := uploads.Open(in.Name)
+		img, err := uploads.Open(in.Name, in.Large)
 		// A new picture gets a new name, so browsers may keep this one forever.
 		return &imageOutput{ContentType: img.ContentType, CacheControl: "private, max-age=31536000, immutable", Body: img.Data}, err
 	})

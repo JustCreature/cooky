@@ -3,8 +3,6 @@ package app_test
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -247,10 +245,10 @@ func TestAKnownBarcodeWithAnotherNameIsTheSameProduct(t *testing.T) {
 // upload stores a picture and returns its name.
 func (k kitchen) upload(t *testing.T) string {
 	t.Helper()
-	return call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": photo(t, "")})["name"]
+	return call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": scene(t, 9, 1200, 900, 80)})["name"]
 }
 
-func TestPicturesThatAreNotNeededAreRemoved(t *testing.T) {
+func TestAllPicturesOfAKnownProductStay(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.pick("The purchase: Misopaste", "Miso")
 	name := k.upload(t)
@@ -260,7 +258,7 @@ func TestPicturesThatAreNotNeededAreRemoved(t *testing.T) {
 	k.runJobs(t)
 	k.photograph(t, "/fridge", "", misoCode) // Open Food Facts has a picture, too
 	k.waitForMessage(t, "In the fridge now")
-	if files, _ := os.ReadDir(filepath.Join(k.dir, "uploads")); len(files) != 1 || files[0].Name() != name {
-		t.Errorf("%d pictures, want only the one of the product", len(files))
+	if p := k.known(t, "Miso"); p.Image != name || p.Photos != 3 || k.files() != 3 {
+		t.Errorf("%d photos and %d files with %s in front, want also the one of the package and of Open Food Facts behind %s", p.Photos, k.files(), p.Image, name)
 	}
 }

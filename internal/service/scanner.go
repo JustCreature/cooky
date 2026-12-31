@@ -79,14 +79,13 @@ func (s *Scanner) Known(ctx context.Context, id int64, barcode string) (*domain.
 
 // Package makes sure that the fridge knows the product that somebody ate from a package. Known is what Known has found, and seen what the assistant
 // has read from the package or was told. The source of seen is empty when nobody knows any values. The grams are what was eaten, and check can refuse the
-// product before anything is stored. After an error, the picture of seen still belongs to the caller.
+// product before anything is stored.
 func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domain.ScanResult, grams float64, check func(domain.ProductDraft) error) (domain.Product, error) {
 	rated := known != nil && known.HasNutrition()
 	if rated && !teaches(seen, *known) {
-		s.uploads.Remove(ctx, seen.Draft.Image)
 		return *known, nil
 	}
-	name, photo := seen.Draft.Name, seen.Draft.Image
+	name := seen.Draft.Name
 	var facts domain.ScanResult
 	if seen.Draft.Barcode != "" && (!rated || known.Barcode == "") {
 		var err error
@@ -103,13 +102,8 @@ func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domai
 	if seen.Source != domain.SourceShopping || rated {
 		product, err = s.fridge.Remember(ctx, known, seen, grams, check)
 	}
-	if seen.Draft.Image != photo { // Open Food Facts has a better one
-		switch {
-		case err == nil:
-			s.uploads.Remove(ctx, photo)
-		case errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict): // nothing was stored
-			s.uploads.Remove(ctx, seen.Draft.Image)
-		}
+	if err != nil {
+		s.uploads.Remove(ctx, facts.Draft.Image)
 	}
 	return product, err
 }
@@ -117,7 +111,7 @@ func (s *Scanner) Package(ctx context.Context, known *domain.Product, seen domai
 // teaches reports whether a package says something new about a product of the fridge.
 func teaches(seen domain.ScanResult, known domain.Product) bool {
 	d := seen.Draft
-	return seen.Source == domain.SourceLabel || d.Image != "" && known.Image == "" || d.Barcode != "" && known.Barcode == "" ||
+	return seen.Source == domain.SourceLabel || d.Barcode != "" && known.Barcode == "" ||
 		d.Package != nil && known.Package == nil || d.Pieces != nil && known.Pieces == nil
 }
 
@@ -142,8 +136,8 @@ func (s *Scanner) bought(ctx context.Context, seen domain.ScanResult) (domain.Sc
 	pack := seen.Draft
 	seen.Draft, seen.Origin = refreshed(product, pack, seen.Origin, 1)
 	seen.AskPieces = seen.Counted && seen.Draft.Pieces == nil
-	if pack.Image != seen.Draft.Image { // the product has a picture already
-		s.uploads.Remove(ctx, pack.Image)
+	if pack.Image != "" && pack.Image != seen.Draft.Image { // the product has a picture already
+		seen.Photos = append(seen.Photos, pack.Image)
 	}
 	if pack.Name != "" && !sameName(pack.Name, seen.Draft.Name) {
 		seen.PackageName = pack.Name
@@ -157,6 +151,11 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 	seen, err := s.look(ctx, photo)
 	if err != nil {
 		return seen, err
+	}
+	if name, err := s.uploads.SavePhoto(photo); err != nil {
+		slog.WarnContext(ctx, "saving the photo of a scan failed", "err", err)
+	} else {
+		seen.Photos = []string{name}
 	}
 	if seen.ProductID != 0 {
 		return s.bought(ctx, seen)
@@ -183,7 +182,7 @@ func (s *Scanner) Photo(ctx context.Context, photo []byte) (domain.ScanResult, e
 
 // look finds out what is on a photo. The barcode and the label are asked about at the same time, because somebody is waiting.
 func (s *Scanner) look(ctx context.Context, photo []byte) (domain.ScanResult, error) {
-	img, err := images.Decode(photo)
+	img, err := images.DecodePhoto(photo)
 	if err != nil {
 		return domain.ScanResult{}, err
 	}
@@ -289,7 +288,7 @@ func (s *Scanner) lookUp(ctx context.Context, barcode string) (domain.ScanResult
 	if found.Picture != "" {
 		data, err := s.facts.Picture(ctx, found.Picture)
 		if err == nil {
-			draft.Image, err = s.uploads.Save(data)
+			draft.Image, err = s.uploads.SavePhoto(data)
 		}
 		if err != nil {
 			slog.WarnContext(ctx, "product picture failed", "err", err)

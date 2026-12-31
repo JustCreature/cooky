@@ -194,7 +194,7 @@ func (s *Media) VideoPath(ctx context.Context, id int64) (string, error) {
 
 // Picture returns the preview picture of a drop.
 func (s *Media) Picture(drop domain.MediaDrop) (domain.Image, error) {
-	return s.uploads.Open(drop.Thumbnail)
+	return s.uploads.Open(drop.Thumbnail, false)
 }
 
 // Delete removes a video with its files.
