@@ -104,7 +104,6 @@ var inGerman = map[string]string{
 	"How many grams of %s was that?":                                                  "Wie viel Gramm %s waren das?",
 	"What part of all of %s did %s have, in percent?":                                 "Wie viel Prozent von %s hatten %s?",
 	"How much of %s was in all of %s?":                                                "Wie viel %s war insgesamt in %s?",
-	"I cannot find %s in the diary of that day.":                                      "Ich finde %s nicht im Tagebuch dieses Tages.",
 	"The diary has no %s for %s.":                                                     "Im Tagebuch steht kein %s für %s.",
 	"There is no %s in %s.":                                                           "In %[2]s ist kein %[1]s.",
 	"only the %s in it":                                                               "nur %s darin",
