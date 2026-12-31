@@ -110,15 +110,21 @@ func (k kitchen) missing(receipts []domain.Receipt) []string {
 		unplanned = unplanned || r.Dish != nil && r.Dish.Unplanned
 	}
 	if len(unknown) > 0 {
-		sentences = append(sentences, k.l.say("That is without %s, because nobody knows the calories.", strings.Join(unknown, k.l.say(" and "))))
+		sentences = append(sentences, k.l.say("That is without %s, because nobody knows the calories.", k.l.list(unknown)))
 	}
 	if len(unweighed) > 0 {
-		sentences = append(sentences, k.l.say("That is without %s, because nobody knows what one piece weighs.", strings.Join(unweighed, k.l.say(" and "))))
+		sentences = append(sentences, k.l.say("That is without %s, because nobody knows what one piece weighs.", k.l.list(unweighed)))
 	}
 	if unplanned {
 		sentences = append(sentences, k.l.say("It is not planned any more."))
 	}
 	return sentences
+}
+
+// list joins names as people say them: "butter, eggs and milk".
+func (l language) list(names []string) string {
+	last := max(0, len(names)-2)
+	return strings.Join(append(slices.Clone(names[:last]), strings.Join(names[last:], l.say(" and "))), ", ")
 }
 
 // with says how much of an ingredient is in a dish now.

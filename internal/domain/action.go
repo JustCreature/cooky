@@ -130,6 +130,79 @@ type Wanted struct {
 	Category string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
 }
 
+// SaveRecipe writes down a new recipe.
+type SaveRecipe struct {
+	Title       string       `json:"title" minLength:"1" maxLength:"200"`
+	Ingredients []RecipeItem `json:"ingredients,omitempty" maxItems:"100"`
+	Steps       []RecipeStep `json:"steps,omitempty" maxItems:"50" doc:"What they have said, or how it is usually cooked, in a few steps"`
+	Servings    int          `json:"servings,omitempty" minimum:"1" maximum:"50" doc:"2 when they have not said it"`
+	Minutes     int          `json:"minutes,omitempty" minimum:"0" maximum:"6000" doc:"How long all of it takes"`
+	Invent      string       `json:"invent,omitempty" maxLength:"2000" doc:"Instead of ingredients and steps: what they feel like, in their words, when the app should think of a recipe itself. That takes a minute"`
+	Plan        bool         `json:"plan,omitempty" doc:"They want to cook it soon, or to buy what is missing for it"`
+}
+
+// RecipeItem is an ingredient in the words of a person.
+type RecipeItem struct {
+	Name     string `json:"name" minLength:"1" maxLength:"120" doc:"As in the fridge, when it is there"`
+	Amount   string `json:"amount,omitempty" maxLength:"60" example:"300 g" doc:"In g, ml, pcs, tbsp, tsp or pack. Leave it out when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"`
+	Category string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+}
+
+// RecipeStep is a step of a recipe that is new or changes.
+type RecipeStep struct {
+	Step    int     `json:"step,omitempty" minimum:"1" maximum:"50" doc:"Only to change a step of a recipe: its number. Without it, this is a new one at the end"`
+	Title   string  `json:"title,omitempty" maxLength:"120" doc:"Two or three words"`
+	Text    string  `json:"text,omitempty" maxLength:"2000"`
+	Minutes float64 `json:"minutes,omitempty" minimum:"0" maximum:"1440" doc:"Of its timer, when it needs one"`
+	Remove  bool    `json:"remove,omitempty"`
+}
+
+// ChangeRecipe changes a recipe, what people want to do with it, or takes changes back.
+type ChangeRecipe struct {
+	Recipe      string       `json:"recipe" minLength:"1" maxLength:"200" doc:"Its title from the list"`
+	Title       string       `json:"title,omitempty" maxLength:"200" doc:"Its new title"`
+	Ingredients []RecipeItem `json:"ingredients,omitempty" maxItems:"100" doc:"Only what is new or has another amount now"`
+	Remove      []string     `json:"remove,omitempty" maxItems:"100" doc:"Ingredients that are not in it any more"`
+	Steps       []RecipeStep `json:"steps,omitempty" maxItems:"50" doc:"Only those that are new or different. look_up shows all of them"`
+	Servings    int          `json:"servings,omitempty" minimum:"1" maximum:"50"`
+	Minutes     int          `json:"minutes,omitempty" minimum:"0" maximum:"6000" doc:"How long all of it takes"`
+	Plan        *bool        `json:"plan,omitempty" doc:"true: they want to cook it, also on another day, or need its ingredients, and what is missing goes on the shopping list. false: not any more"`
+	Favorite    *bool        `json:"favorite,omitempty"`
+	Undo        bool         `json:"undo,omitempty" doc:"Take its last change back"`
+	Redo        bool         `json:"redo,omitempty" doc:"Bring back what was undone"`
+	Delete      bool         `json:"delete,omitempty"`
+	Confirmed   string       `json:"confirmed,omitempty" maxLength:"200" doc:"What confirm said, after the person has said yes"`
+}
+
+// Cook is about the recipe on the stove.
+type Cook struct {
+	What      string `json:"what" enum:"start,next,repeat,used,finish,abandon" doc:"start: they begin to cook a recipe now. next: a step is done. repeat: read the step again. used: only this dish is different from its recipe. finish: it is cooked. abandon: they stop, and nobody eats it"`
+	Recipe    string `json:"recipe,omitempty" maxLength:"200" doc:"With start: its title from the list"`
+	Food      string `json:"food,omitempty" maxLength:"120" doc:"With used: the ingredient"`
+	Amount    string `json:"amount,omitempty" maxLength:"60" example:"200 g" doc:"With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there"`
+	Meal      string `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"With finish: when they eat it. Needed with person1 and person2"`
+	Date      string `json:"date,omitempty" format:"date" doc:"Only when they do not eat it today"`
+	Person1   string `json:"person1,omitempty" maxLength:"60" example:"50%" doc:"With finish: what part of all of it person1 has eaten, when they have said it"`
+	Person2   string `json:"person2,omitempty" maxLength:"60" example:"50%" doc:"The same for person2"`
+	SaveAs    string `json:"save_as,omitempty" maxLength:"200" doc:"With finish: also keep the dish, as it was cooked, as a new recipe with this title"`
+	Confirmed string `json:"confirmed,omitempty" maxLength:"200" doc:"What confirm said, after the person has said yes"`
+}
+
+// Improvise is about dishes without a recipe.
+type Improvise struct {
+	What    string   `json:"what" enum:"start,note,continue,finish,eaten,split,merge,write" doc:"start: they cook without a recipe. note: what they do, add or correct, also for a paused one. finish: they are done, which only pauses it. continue: go on with a paused one. eaten: who has had how much. split: a part of it is a dish of its own. merge: put another one into it. write: they want its recipe, also once more after a correction"`
+	Name    string   `json:"name,omitempty" maxLength:"200" doc:"Of the improvisation, from the list. Leave it out for the one that they cook now. With start: only when they have given it a name"`
+	Text    string   `json:"text,omitempty" maxLength:"1000" doc:"With note: all of their words. The app finds the ingredients in it"`
+	Meal    string   `json:"meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"With eaten"`
+	Date    string   `json:"date,omitempty" format:"date" doc:"Only when it was not today"`
+	Person1 string   `json:"person1,omitempty" maxLength:"60" example:"50%" doc:"With eaten: what part of all of it person1 has had. Never assume it"`
+	Person2 string   `json:"person2,omitempty" maxLength:"60" example:"50%" doc:"The same for person2"`
+	Part    []string `json:"part,omitempty" maxItems:"100" doc:"With split: the ingredients that belong to the new dish"`
+	Title   string   `json:"title,omitempty" maxLength:"200" doc:"With split: the name of the new dish. With write: the name of the recipe, when they have said one"`
+	Rest    string   `json:"rest,omitempty" maxLength:"200" doc:"With split: a new name for what stays, when the old one has the new dish in it"`
+	Other   string   `json:"other,omitempty" maxLength:"200" doc:"With merge: the one that is put into it"`
+}
+
 // LookUp asks for something that is not in the short description of the kitchen.
 type LookUp struct {
 	What string `json:"what" enum:"day,days,recipe,product" doc:"day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one"`

@@ -15,21 +15,22 @@ import (
 
 // ActionServices are what the actions need.
 type ActionServices struct {
-	Macros   *Macros
-	Fridge   *Fridge
-	Recipes  *Recipes
-	Notes    *Improviser
-	Cooking  *Cooking
-	Timers   *Timers
-	Clock    *Timekeeper
-	Home     *Home
-	Ambient  *Ambient
-	Feedback *Feedback
-	Scanner  *Scanner
-	Matcher  *Matcher
-	Settings *Settings
-	Zone     *time.Location
-	Now      func() time.Time
+	Macros    *Macros
+	Fridge    *Fridge
+	Recipes   *Recipes
+	Notes     *Improviser
+	Cooking   *Cooking
+	Timers    *Timers
+	Clock     *Timekeeper
+	Home      *Home
+	Ambient   *Ambient
+	Feedback  *Feedback
+	Scanner   *Scanner
+	Matcher   *Matcher
+	Assistant *Assistant
+	Settings  *Settings
+	Zone      *time.Location
+	Now       func() time.Time
 }
 
 // Actions does what the assistant wants: a few complete things, such as logging a meal for both people. A model only says what somebody wants, in the words

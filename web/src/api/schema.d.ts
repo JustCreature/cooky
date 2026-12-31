@@ -21,6 +21,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/actions/change_recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change, plan, undo or delete a recipe of the list. A dish that they cook now follows */
+        post: operations["action-change_recipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/cook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The recipe that they cook now, or want to start with now */
+        post: operations["action-cook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/actions/correct_meal": {
         parameters: {
             query?: never;
@@ -72,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/actions/improvise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A dish that they cook without a recipe */
+        post: operations["action-improvise"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/actions/look_up": {
         parameters: {
             query?: never;
@@ -83,6 +134,23 @@ export interface paths {
         put?: never;
         /** Get what is not written below. You answer after that */
         post: operations["action-look_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/save_recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write down a new recipe. It is only planned with plan */
+        post: operations["action-save_recipe"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1761,6 +1829,35 @@ export interface components {
         BarcodeInputBody: {
             barcode: string;
         };
+        ChangeRecipe: {
+            /** @description What confirm said, after the person has said yes */
+            confirmed?: string;
+            delete?: boolean;
+            favorite?: boolean;
+            /** @description Only what is new or has another amount now */
+            ingredients?: components["schemas"]["RecipeItem"][] | null;
+            /**
+             * Format: int64
+             * @description How long all of it takes
+             */
+            minutes?: number;
+            /** @description true: they want to cook it, also on another day, or need its ingredients, and what is missing goes on the shopping list. false: not any more */
+            plan?: boolean;
+            /** @description Its title from the list */
+            recipe: string;
+            /** @description Bring back what was undone */
+            redo?: boolean;
+            /** @description Ingredients that are not in it any more */
+            remove?: string[] | null;
+            /** Format: int64 */
+            servings?: number;
+            /** @description Only those that are new or different. look_up shows all of them */
+            steps?: components["schemas"]["RecipeStep"][] | null;
+            /** @description Its new title */
+            title?: string;
+            /** @description Take its last change back */
+            undo?: boolean;
+        };
         ChangeShopping: {
             /** @description What they have bought. It is in the fridge then */
             bought?: components["schemas"]["Wanted"][] | null;
@@ -1850,6 +1947,46 @@ export interface components {
              * @enum {string}
              */
             what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "left" | "add" | "warn";
+        };
+        Cook: {
+            /**
+             * @description With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there
+             * @example 200 g
+             */
+            amount?: string;
+            /** @description What confirm said, after the person has said yes */
+            confirmed?: string;
+            /**
+             * Format: date
+             * @description Only when they do not eat it today
+             */
+            date?: string;
+            /** @description With used: the ingredient */
+            food?: string;
+            /**
+             * @description With finish: when they eat it. Needed with person1 and person2
+             * @enum {string}
+             */
+            meal?: "breakfast" | "lunch" | "dinner" | "snack";
+            /**
+             * @description With finish: what part of all of it person1 has eaten, when they have said it
+             * @example 50%
+             */
+            person1?: string;
+            /**
+             * @description The same for person2
+             * @example 50%
+             */
+            person2?: string;
+            /** @description With start: its title from the list */
+            recipe?: string;
+            /** @description With finish: also keep the dish, as it was cooked, as a new recipe with this title */
+            save_as?: string;
+            /**
+             * @description start: they begin to cook a recipe now. next: a step is done. repeat: read the step again. used: only this dish is different from its recipe. finish: it is cooked. abandon: they stop, and nobody eats it
+             * @enum {string}
+             */
+            what: "start" | "next" | "repeat" | "used" | "finish" | "abandon";
         };
         CookingNote: {
             /** Format: date-time */
@@ -2513,6 +2650,45 @@ export interface components {
              * @enum {string}
              */
             writing?: "queued" | "failed";
+        };
+        Improvise: {
+            /**
+             * Format: date
+             * @description Only when it was not today
+             */
+            date?: string;
+            /**
+             * @description With eaten
+             * @enum {string}
+             */
+            meal?: "breakfast" | "lunch" | "dinner" | "snack";
+            /** @description Of the improvisation, from the list. Leave it out for the one that they cook now. With start: only when they have given it a name */
+            name?: string;
+            /** @description With merge: the one that is put into it */
+            other?: string;
+            /** @description With split: the ingredients that belong to the new dish */
+            part?: string[] | null;
+            /**
+             * @description With eaten: what part of all of it person1 has had. Never assume it
+             * @example 50%
+             */
+            person1?: string;
+            /**
+             * @description The same for person2
+             * @example 50%
+             */
+            person2?: string;
+            /** @description With split: a new name for what stays, when the old one has the new dish in it */
+            rest?: string;
+            /** @description With note: all of their words. The app finds the ingredients in it */
+            text?: string;
+            /** @description With split: the name of the new dish. With write: the name of the recipe, when they have said one */
+            title?: string;
+            /**
+             * @description start: they cook without a recipe. note: what they do, add or correct, also for a paused one. finish: they are done, which only pauses it. continue: go on with a paused one. eaten: who has had how much. split: a part of it is a dish of its own. merge: put another one into it. write: they want its recipe, also once more after a correction
+             * @enum {string}
+             */
+            what: "start" | "note" | "continue" | "finish" | "eaten" | "split" | "merge" | "write";
         };
         ImproviseInputBody: {
             /** @description Only a name that they have said. Without it, the name comes from what they cook */
@@ -3352,6 +3528,33 @@ export interface components {
             steps: components["schemas"]["Step"][];
             title: string;
         };
+        RecipeItem: {
+            /**
+             * @description In g, ml, pcs, tbsp, tsp or pack. Leave it out when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs
+             * @example 300 g
+             */
+            amount?: string;
+            /** @enum {string} */
+            category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @description As in the fridge, when it is there */
+            name: string;
+        };
+        RecipeStep: {
+            /**
+             * Format: double
+             * @description Of its timer, when it needs one
+             */
+            minutes?: number;
+            remove?: boolean;
+            /**
+             * Format: int64
+             * @description Only to change a step of a recipe: its number. Without it, this is a new one at the end
+             */
+            step?: number;
+            text?: string;
+            /** @description Two or three words */
+            title?: string;
+        };
         RecipeSummary: {
             /** Format: int64 */
             est_total_sec: number;
@@ -3389,6 +3592,26 @@ export interface components {
             /** @description Items without a known place */
             others: components["schemas"]["ShoppingItem"][];
             stops: components["schemas"]["Stop"][];
+        };
+        SaveRecipe: {
+            ingredients?: components["schemas"]["RecipeItem"][] | null;
+            /** @description Instead of ingredients and steps: what they feel like, in their words, when the app should think of a recipe itself. That takes a minute */
+            invent?: string;
+            /**
+             * Format: int64
+             * @description How long all of it takes
+             */
+            minutes?: number;
+            /** @description They want to cook it soon, or to buy what is missing for it */
+            plan?: boolean;
+            /**
+             * Format: int64
+             * @description 2 when they have not said it
+             */
+            servings?: number;
+            /** @description What they have said, or how it is usually cooked, in a few steps */
+            steps?: components["schemas"]["RecipeStep"][] | null;
+            title: string;
         };
         ScanResult: {
             /** @description People count this food, but nobody knows how many pieces are in a package: ask them */
@@ -3923,6 +4146,126 @@ export interface operations {
             };
         };
     };
+    "action-change_recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeRecipe"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-cook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Cook"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "action-correct_meal": {
         parameters: {
             query?: never;
@@ -4103,6 +4446,66 @@ export interface operations {
             };
         };
     };
+    "action-improvise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Improvise"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "action-look_up": {
         parameters: {
             query?: never;
@@ -4113,6 +4516,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LookUp"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-save_recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveRecipe"];
             };
         };
         responses: {

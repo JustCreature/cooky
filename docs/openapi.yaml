@@ -204,6 +204,73 @@ components:
       required:
         - barcode
       type: object
+    ChangeRecipe:
+      additionalProperties: false
+      properties:
+        confirmed:
+          description: What confirm said, after the person has said yes
+          maxLength: 200
+          type: string
+        delete:
+          type: boolean
+        favorite:
+          type: boolean
+        ingredients:
+          description: Only what is new or has another amount now
+          items:
+            $ref: "#/components/schemas/RecipeItem"
+          maxItems: 100
+          type:
+            - array
+            - "null"
+        minutes:
+          description: How long all of it takes
+          format: int64
+          maximum: 6000
+          minimum: 0
+          type: integer
+        plan:
+          description: "true: they want to cook it, also on another day, or need its ingredients, and what is missing goes on the shopping list. false: not any more"
+          type: boolean
+        recipe:
+          description: Its title from the list
+          maxLength: 200
+          minLength: 1
+          type: string
+        redo:
+          description: Bring back what was undone
+          type: boolean
+        remove:
+          description: Ingredients that are not in it any more
+          items:
+            type: string
+          maxItems: 100
+          type:
+            - array
+            - "null"
+        servings:
+          format: int64
+          maximum: 50
+          minimum: 1
+          type: integer
+        steps:
+          description: Only those that are new or different. look_up shows all of them
+          items:
+            $ref: "#/components/schemas/RecipeStep"
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        title:
+          description: Its new title
+          maxLength: 200
+          type: string
+        undo:
+          description: Take its last change back
+          type: boolean
+      required:
+        - recipe
+      type: object
     ChangeShopping:
       additionalProperties: false
       properties:
@@ -394,6 +461,68 @@ components:
             - left
             - add
             - warn
+          type: string
+      required:
+        - what
+      type: object
+    Cook:
+      additionalProperties: false
+      properties:
+        amount:
+          description: "With used: all of it that is in the dish, or the difference with a sign. 0 when it is not in there"
+          examples:
+            - 200 g
+          maxLength: 60
+          type: string
+        confirmed:
+          description: What confirm said, after the person has said yes
+          maxLength: 200
+          type: string
+        date:
+          description: Only when they do not eat it today
+          format: date
+          type: string
+        food:
+          description: "With used: the ingredient"
+          maxLength: 120
+          type: string
+        meal:
+          description: "With finish: when they eat it. Needed with person1 and person2"
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+        person1:
+          description: "With finish: what part of all of it person1 has eaten, when they have said it"
+          examples:
+            - 50%
+          maxLength: 60
+          type: string
+        person2:
+          description: The same for person2
+          examples:
+            - 50%
+          maxLength: 60
+          type: string
+        recipe:
+          description: "With start: its title from the list"
+          maxLength: 200
+          type: string
+        save_as:
+          description: "With finish: also keep the dish, as it was cooked, as a new recipe with this title"
+          maxLength: 200
+          type: string
+        what:
+          description: "start: they begin to cook a recipe now. next: a step is done. repeat: read the step again. used: only this dish is different from its recipe. finish: it is cooked. abandon: they stop, and nobody eats it"
+          enum:
+            - start
+            - next
+            - repeat
+            - used
+            - finish
+            - abandon
           type: string
       required:
         - what
@@ -1517,6 +1646,76 @@ components:
         - is_named
         - spent_sec
         - created_at
+      type: object
+    Improvise:
+      additionalProperties: false
+      properties:
+        date:
+          description: Only when it was not today
+          format: date
+          type: string
+        meal:
+          description: With eaten
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+        name:
+          description: "Of the improvisation, from the list. Leave it out for the one that they cook now. With start: only when they have given it a name"
+          maxLength: 200
+          type: string
+        other:
+          description: "With merge: the one that is put into it"
+          maxLength: 200
+          type: string
+        part:
+          description: "With split: the ingredients that belong to the new dish"
+          items:
+            type: string
+          maxItems: 100
+          type:
+            - array
+            - "null"
+        person1:
+          description: "With eaten: what part of all of it person1 has had. Never assume it"
+          examples:
+            - 50%
+          maxLength: 60
+          type: string
+        person2:
+          description: The same for person2
+          examples:
+            - 50%
+          maxLength: 60
+          type: string
+        rest:
+          description: "With split: a new name for what stays, when the old one has the new dish in it"
+          maxLength: 200
+          type: string
+        text:
+          description: "With note: all of their words. The app finds the ingredients in it"
+          maxLength: 1000
+          type: string
+        title:
+          description: "With split: the name of the new dish. With write: the name of the recipe, when they have said one"
+          maxLength: 200
+          type: string
+        what:
+          description: "start: they cook without a recipe. note: what they do, add or correct, also for a paused one. finish: they are done, which only pauses it. continue: go on with a paused one. eaten: who has had how much. split: a part of it is a dish of its own. merge: put another one into it. write: they want its recipe, also once more after a correction"
+          enum:
+            - start
+            - note
+            - continue
+            - finish
+            - eaten
+            - split
+            - merge
+            - write
+          type: string
+      required:
+        - what
       type: object
     ImproviseInputBody:
       additionalProperties: false
@@ -3097,6 +3296,58 @@ components:
         - steps
         - ingredients
       type: object
+    RecipeItem:
+      additionalProperties: false
+      properties:
+        amount:
+          description: "In g, ml, pcs, tbsp, tsp or pack. Leave it out when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"
+          examples:
+            - 300 g
+          maxLength: 60
+          type: string
+        category:
+          enum:
+            - produce
+            - pantry
+            - dairy
+            - protein
+            - bakery
+            - frozen
+            - other
+          type: string
+        name:
+          description: As in the fridge, when it is there
+          maxLength: 120
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
+    RecipeStep:
+      additionalProperties: false
+      properties:
+        minutes:
+          description: Of its timer, when it needs one
+          format: double
+          maximum: 1440
+          minimum: 0
+          type: number
+        remove:
+          type: boolean
+        step:
+          description: "Only to change a step of a recipe: its number. Without it, this is a new one at the end"
+          format: int64
+          maximum: 50
+          minimum: 1
+          type: integer
+        text:
+          maxLength: 2000
+          type: string
+        title:
+          description: Two or three words
+          maxLength: 120
+          type: string
+      type: object
     RecipeSummary:
       additionalProperties: false
       properties:
@@ -3176,6 +3427,50 @@ components:
         - stops
         - others
         - busy
+      type: object
+    SaveRecipe:
+      additionalProperties: false
+      properties:
+        ingredients:
+          items:
+            $ref: "#/components/schemas/RecipeItem"
+          maxItems: 100
+          type:
+            - array
+            - "null"
+        invent:
+          description: "Instead of ingredients and steps: what they feel like, in their words, when the app should think of a recipe itself. That takes a minute"
+          maxLength: 2000
+          type: string
+        minutes:
+          description: How long all of it takes
+          format: int64
+          maximum: 6000
+          minimum: 0
+          type: integer
+        plan:
+          description: They want to cook it soon, or to buy what is missing for it
+          type: boolean
+        servings:
+          description: 2 when they have not said it
+          format: int64
+          maximum: 50
+          minimum: 1
+          type: integer
+        steps:
+          description: What they have said, or how it is usually cooked, in a few steps
+          items:
+            $ref: "#/components/schemas/RecipeStep"
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+      required:
+        - title
       type: object
     ScanResult:
       additionalProperties: false
@@ -4178,6 +4473,92 @@ paths:
       summary: "Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product"
       tags:
         - Actions
+  /api/actions/change_recipe:
+    post:
+      operationId: action-change_recipe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeRecipe"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outcome"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Change, plan, undo or delete a recipe of the list. A dish that they cook now follows
+      tags:
+        - Actions
+  /api/actions/cook:
+    post:
+      operationId: action-cook
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Cook"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outcome"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: The recipe that they cook now, or want to start with now
+      tags:
+        - Actions
   /api/actions/correct_meal:
     post:
       operationId: action-correct_meal
@@ -4307,6 +4688,49 @@ paths:
       summary: Something is wrong with this app, or missing in it, and somebody wants its developers to know
       tags:
         - Actions
+  /api/actions/improvise:
+    post:
+      operationId: action-improvise
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Improvise"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outcome"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: A dish that they cook without a recipe
+      tags:
+        - Actions
   /api/actions/look_up:
     post:
       operationId: action-look_up
@@ -4348,6 +4772,49 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: Get what is not written below. You answer after that
+      tags:
+        - Actions
+  /api/actions/save_recipe:
+    post:
+      operationId: action-save_recipe
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveRecipe"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outcome"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Write down a new recipe. It is only planned with plan
       tags:
         - Actions
   /api/actions/shopping:
