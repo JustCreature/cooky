@@ -83,12 +83,14 @@ func findPhoto(photos []domain.ProductPhoto, fits func(domain.ProductPhoto) bool
 	return photos[at], nil
 }
 
-// KeepPhotos adds uploaded photos to a product that was just saved.
-func (s *Fridge) KeepPhotos(ctx context.Context, id int64, names []string) {
-	if len(names) > 0 {
-		s.keepPhotos(ctx, id, domain.PhotoOfSide, names...)
-		s.hub.Publish(TopicFridge)
+// KeepPhotos adds uploaded photos to a product that was just saved: one of its front, unless that is empty, and any others.
+func (s *Fridge) KeepPhotos(ctx context.Context, id int64, front string, others []string) {
+	if front == "" && len(others) == 0 {
+		return
 	}
+	s.keepPhotos(ctx, id, domain.PhotoOfFront, front)
+	s.keepPhotos(ctx, id, domain.PhotoOfSide, others...)
+	s.hub.Publish(TopicFridge)
 }
 
 // keepPhotos adds uploaded photos to a product. A product without a photo is better than none, so nothing fails because of them.

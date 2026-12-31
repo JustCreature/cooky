@@ -126,17 +126,10 @@ func (s *Groceries) recognise(ctx context.Context, text string, files []domain.C
 	if err != nil {
 		return nil, err
 	}
+	seen = withoutInvented(ctx, seen, photos, found, done)
 	for i, p := range seen {
-		if p.Draft.Name == "" {
-			continue
-		}
 		others := slices.Delete(slices.Clone(seen), i, i+1)
 		number := p.which(others, photos, found)
-		if number < 0 && p.doubtful(others, photos) {
-			slog.InfoContext(ctx, "a product that is probably only on the package of another one", "name", p.Draft.Name)
-			done.Doubtful = append(done.Doubtful, p.Draft.Name)
-			continue
-		}
 		if number < 0 {
 			number = len(found)
 			found = append(found, grocery{packages: 1})
@@ -149,6 +142,25 @@ func (s *Groceries) recognise(ctx context.Context, text string, files []domain.C
 		found[number].learn(p, number, others, photos)
 	}
 	return found, nil
+}
+
+// withoutInvented leaves out what is probably no product of its own, and reports it. Without that, the others are alone on their photos.
+func withoutInvented(ctx context.Context, seen []seenGrocery, photos []*groceryPhoto, found []grocery, done *domain.Groceries) []seenGrocery {
+	seen = slices.DeleteFunc(seen, func(p seenGrocery) bool { return p.Draft.Name == "" })
+	bought := make([]seenGrocery, 0, len(seen))
+	for i, p := range seen {
+		others := slices.Delete(slices.Clone(seen), i, i+1)
+		if p.which(others, photos, found) < 0 && p.doubtful(others, photos) {
+			slog.InfoContext(ctx, "a product that is probably only on the package of another one", "name", p.Draft.Name)
+			done.Doubtful = append(done.Doubtful, p.Draft.Name)
+			continue
+		}
+		bought = append(bought, p)
+	}
+	for i := range bought {
+		bought[i].alone = bought[i].alone || len(bought) < len(seen)
+	}
+	return bought
 }
 
 // seenGrocery is what Gemini says about a product on some photos.
