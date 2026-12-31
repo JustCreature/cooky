@@ -40,6 +40,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   typed before both. When table and database differ, we are less sure (`domain.LabelOrigin`: 98, 95, 85, 80). The model only says what it sees. Sizes are read in code (`ProductDraft.ReadPackage`).
 - Photos of one message are one question to Gemini, with the text and what the barcodes say. What is probably invented is asked about, not stored. After a question of ours, the next message goes to the assistant (`Bot.hasAsked`).
 - The assistant corrects a product with PATCH. PUT is only for the form: whatever it leaves out is gone.
+- All photos of a product stay (`product_photos`), and `fridge_products.image_path` is the best of them. `changePhotos` in the repo chooses it: the front, the picture of the database or what a person has chosen before any other side, and
+  never a photo that shows several products. Change pictures only through `keepPhoto` and `SetMainPhoto`. One name stands for both sizes: `x.jpg` for cards, `x-large.jpg` to read the label. `Uploads.Remove` keeps what something still refers to.
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its list of models, how much they think, and
   how long somebody waits before the next one is asked as well. The lists (strong, fast, live) are in `config/gemini-free.env` and `gemini-paid.env`,
   and `GEMINI_PLAN` chooses between them. What is known about overloaded models is shared by all tasks (`Gemini.tooSlow`). Questions with a fixed set of answers go to the `Judge`.
