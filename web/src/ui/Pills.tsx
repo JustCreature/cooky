@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color } from "../theme";
+import { Icon } from "./Icon";
 
 interface PillsProps<T extends string> {
   label: string;
@@ -30,6 +31,15 @@ interface TogglesProps<T extends string | number> {
   onChange: (chosen: T[]) => void;
   /** Smaller, and in one line. */
   small?: boolean;
+}
+
+/** Forgets the choices of a row, so that everything is shown. It is always there, so that nothing moves when somebody chooses something. */
+export function ClearToggles({ name, disabled, onPress }: { name: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <Pressable role="button" aria-label={name} disabled={disabled} onPress={onPress} style={[styles.clear, disabled && styles.faint]}>
+      <Icon name="close" color={color.muted} size={16} />
+    </Pressable>
+  );
 }
 
 /** A row of choices of which any number can be selected. */
@@ -86,6 +96,8 @@ const styles = StyleSheet.create({
   },
   text: { color: color.muted, fontSize: 14, fontWeight: "600" },
   line: { flexWrap: "nowrap", gap: 4 },
-  small: { minHeight: 36, paddingHorizontal: 10 },
+  small: { minWidth: 40, minHeight: 36, alignItems: "center", paddingHorizontal: 9 },
   smallText: { fontSize: 13 },
+  clear: { width: 28, height: 36, alignItems: "center", justifyContent: "center" },
+  faint: { opacity: 0.35 },
 });

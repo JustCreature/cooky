@@ -5,7 +5,7 @@ import { api, type Schemas, unwrap } from "../../api/client";
 import { useData } from "../../api/useData";
 import { color } from "../../theme";
 import { Button, Field, Note } from "../../ui/controls";
-import { Toggles } from "../../ui/Pills";
+import { ClearToggles, Toggles } from "../../ui/Pills";
 import { Scroller, usePanes } from "../../ui/Scroller";
 import { showError, showToast } from "../../ui/toast";
 import { choosePhoto, toBase64 } from "./photo";
@@ -67,13 +67,14 @@ export function FridgeScreen() {
         </View>
         <View style={styles.filters}>
           <Toggles small label="Filter by quantity" options={stocks.map(asOption)} chosen={stock} onChange={setStock} />
+          <ClearToggles name="Show every quantity" disabled={stock.length === 0} onPress={() => setStock([])} />
           {used.length > 1 && (
             <>
-              <View style={styles.divider} />
               {/* In a narrow window, they slide sideways. */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.types}>
                 <Toggles small label="Filter by type" options={used.map(asOption)} chosen={types} onChange={setPicked} />
               </ScrollView>
+              <ClearToggles name="Show every type" disabled={types.length === 0} onPress={() => setPicked([])} />
             </>
           )}
         </View>
@@ -111,8 +112,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   title: { flexGrow: 1, color: color.text, fontSize: 28, fontWeight: "700" },
   search: { flexGrow: 1, flexBasis: 160, maxWidth: 240 },
-  filters: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
-  divider: { width: 1, height: 24, backgroundColor: color.border },
+  filters: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 10 },
   types: { flexShrink: 1, flexGrow: 0 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
 });

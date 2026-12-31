@@ -2695,6 +2695,9 @@ components:
           description: Name of an uploaded picture
           pattern: ^[0-9a-f]{32}\.jpg$
           type: string
+        in_packages:
+          description: People count in packages how much is at home. The quantity is still in default_unit
+          type: boolean
         kcal_100g:
           format: double
           maximum: 950
@@ -2825,6 +2828,9 @@ components:
           description: Name of an uploaded picture
           pattern: ^[0-9a-f]{32}\.jpg$
           type: string
+        in_packages:
+          description: People count in packages how much is at home. The quantity is still in default_unit
+          type: boolean
         kcal_100g:
           format: double
           maximum: 950
@@ -3047,6 +3053,9 @@ components:
           description: Name of an uploaded picture
           pattern: ^[0-9a-f]{32}\.jpg$
           type: string
+        in_packages:
+          description: People count in packages how much is at home. The quantity is still in default_unit
+          type: boolean
         kcal_100g:
           format: double
           maximum: 950
@@ -4065,6 +4074,9 @@ components:
           description: Name of an uploaded picture
           pattern: ^[0-9a-f]{32}\.jpg$
           type: string
+        in_packages:
+          description: People count in packages how much is at home. The quantity is still in default_unit
+          type: boolean
         kcal_100g:
           format: double
           maximum: 950

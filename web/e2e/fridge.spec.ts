@@ -37,7 +37,9 @@ test("adds a product, filters it and runs out of it", async ({ page }) => {
   await eggs.getByRole("button", { name: "Put Free-range eggs on the shopping list" }).click();
   await page.getByRole("checkbox", { name: "Free-range eggs" }).click();
   await expect(eggs).toBeHidden(); // no longer "Out"
-  await quantity.getByRole("checkbox", { name: "Out" }).click(); // without a choice, everything is there
+  await page.getByRole("button", { name: "Show every quantity" }).click();
+  await expect(quantity.getByRole("checkbox", { name: "Out" })).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Show every quantity" })).toBeDisabled(); // nothing left to clear
   await expect(eggs.getByRole("radio", { name: "Have" })).toBeChecked();
 
   await page.getByRole("button", { name: "Clear bought items" }).click();
@@ -141,12 +143,27 @@ test("what is at home can be packages, and the rest is calculated", async ({ pag
   const [saved] = await (await request.get("/api/fridge/products")).json();
   expect(saved).toMatchObject({ default_unit: "g", quantity: 1500, package_quantity: 750, pieces_per_package: 150, grams_per_piece: 5 });
   await page.getByRole("button", { name: "Edit Fries" }).click();
+  await expect(packages).toBeChecked();
+  await form.getByRole("radio", { name: "g", exact: true }).click();
   await home.fill("550");
   await packages.click();
   await expect(home).toHaveValue("0.73");
   await expect(form.getByText("= 550 g · 110 pcs")).toBeVisible(); // rounding changes nothing that is there
+  await home.click();
+  await expect.poll(() => home.evaluate((field: HTMLInputElement) => field.selectionEnd! - field.selectionStart!)).toBe("0.73".length);
+  await page.keyboard.type("2"); // instead of the old number, and not behind it
+  await expect(home).toHaveValue("2");
   await form.getByRole("button", { name: "Save product" }).click();
-  await expect(page.getByRole("group", { name: "Fries" })).toContainText("550 g");
+  await expect(page.getByRole("group", { name: "Fries" })).toContainText("2 packages · 1.5 kg");
+  await page.reload(); // everybody counts it in packages from now on
+  await page.getByRole("button", { name: "Edit Fries" }).click();
+  await expect(packages).toBeChecked();
+  await expect(home).toHaveValue("2");
+  await form.getByRole("radio", { name: "Pieces" }).click();
+  await expect(home).toHaveValue("300");
+  await form.getByRole("button", { name: "Save product" }).click();
+  await page.getByRole("button", { name: "Edit Fries" }).click();
+  await expect(form.getByRole("radio", { name: "Pieces" })).toBeChecked();
 });
 
 test("packages of an unknown size never become grams", async ({ page }) => {
@@ -435,4 +452,19 @@ test("looks at all photos of a product, and chooses the main one", async ({ page
   await expect(form).toBeHidden();
   const photos = (await (await request.get(`/api/fridge/products/${id}/photos`)).json()) as { is_main: boolean }[];
   expect(photos.map(({ is_main }) => is_main)).toEqual([false, true, false]);
+});
+
+test("the page comes back when the keyboard of an iPad has moved it", async ({ page }) => {
+  await page.goto("/#fridge");
+  const search = page.getByRole("textbox", { name: /search/i });
+  await search.click();
+  // What Safari does for a keyboard, and does not take back.
+  await page.evaluate(() => {
+    document.documentElement.style.height = "150%";
+    document.body.style.overflow = "visible";
+    window.scrollTo(0, 90);
+  });
+  expect(await page.evaluate(() => window.scrollY)).toBe(90); // nobody moves it while somebody is typing
+  await search.blur();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
