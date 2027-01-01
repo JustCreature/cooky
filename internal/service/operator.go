@@ -100,7 +100,7 @@ type Operator struct {
 
 	mu        sync.Mutex
 	unclaimed map[int64]pending  // of each chat
-	running   map[string]*flight // the messages that are being answered, by chat and words
+	running   map[string]*flight // the messages that are being answered, by chat, person and words
 	fresh     map[int64][]string // what was done for the message that is being answered
 	deeds     map[int64][]deed   // and for those before it
 }
@@ -135,6 +135,7 @@ type Request struct {
 	Person string // one of domain.People, if known
 	Text   string
 	Exact  string // what the microphone has heard, when the text is from a model
+	Partly bool   // the app is doing something else that was heard as well
 	Spoken bool   // the reply is read aloud
 	Manual string // what else the person can do in this chat
 
@@ -158,13 +159,13 @@ func (s *Operator) Remember(ctx context.Context, chatID int64, message, reply st
 	} else {
 		delete(s.unclaimed, chatID)
 	}
+	now := s.now()
 	if did := s.fresh[chatID]; len(did) > 0 {
-		all := append(s.deeds[chatID], deed{reply, did, s.now()})
+		all := append(s.deeds[chatID], deed{reply, did, now})
 		s.deeds[chatID] = all[max(0, len(all)-mostDeeds):]
 	}
 	delete(s.fresh, chatID)
 	s.mu.Unlock()
-	now := s.now()
 	if err := s.chats.Add(ctx, chatID,
 		domain.SaidMessage{ChatMessage: domain.ChatMessage{Role: domain.ChatUser, Text: message}, At: now},
 		domain.SaidMessage{ChatMessage: domain.ChatMessage{Role: domain.ChatAssistant, Text: reply}, At: now},
@@ -229,7 +230,7 @@ type flight struct {
 
 // Reply does what a message asks for and answers it. People who have to wait say it again, and then it still happens once.
 func (s *Operator) Reply(ctx context.Context, r Request) (Answer, error) {
-	key := fmt.Sprint(r.ChatID, " ", plainWords(r.Text))
+	key := fmt.Sprint(r.ChatID, " ", r.Person, " ", plainWords(r.Text)) // in a group, both can have had two eggs
 	s.mu.Lock()
 	first, again := s.running[key]
 	if again && len(r.Files) == 0 && r.Text != "" {
@@ -836,6 +837,15 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 	s.mu.Lock()
 	deeds := slices.Clone(s.deeds[r.ChatID])
 	s.mu.Unlock()
+	did := map[int][]string{}
+	for i, m := range slices.Backward(history) { // the newest first: "Noted." is the reply to many messages
+		for at, d := range slices.Backward(deeds) {
+			if m.Role == domain.ChatAssistant && m.Text == d.reply && m.At.Sub(d.at).Abs() < time.Second {
+				did[i], deeds = d.did, deeds[:at]
+				break
+			}
+		}
+	}
 	var b strings.Builder
 	if len(history) > 0 {
 		b.WriteString("The conversation until now:\n")
@@ -844,10 +854,8 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 		from := "person"
 		if m.Role == domain.ChatAssistant {
 			from = "you"
-			later := history[i+1:]
-			same := func(d deed) bool { return d.reply == m.Text }
-			if at := slices.IndexFunc(deeds, same); at >= 0 && !slices.ContainsFunc(later, func(l domain.SaidMessage) bool { return l.Role == m.Role && l.Text == m.Text }) {
-				b.WriteString("  did: " + strings.Join(deeds[at].did, "\n  did: ") + "\n")
+			if len(did[i]) > 0 {
+				b.WriteString("  did: " + strings.Join(did[i], "\n  did: ") + "\n")
 			}
 		}
 		fmt.Fprintf(&b, "%s %s: %s\n", m.At.In(s.zone).Format(minutes), from, shorten(m.Text, longMessage))
@@ -865,6 +873,9 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 	}
 	if r.Exact != "" && plainWords(r.Exact) != plainWords(r.Text) {
 		fmt.Fprintf(&b, "\nThe message is what the voice understood. The microphone has heard: %s\nWhen the two contradict each other, go by the amounts and people that were heard, and by the names of food that make sense here.\n", r.Exact)
+		if r.Partly {
+			b.WriteString("The app is doing the rest of that already, so do only what the message says.\n")
+		}
 	}
 	return fmt.Sprintf("%s\nAnswer this message in %s:\n%s", b.String(), language, r.Text), err
 }
