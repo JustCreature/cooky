@@ -36,6 +36,8 @@ type scribe struct {
 	private bool
 	calls   int   // of the kitchen
 	problem error // that has broken the connection
+	spoken  bool  // somebody has said something since the last turn of the model
+	called  bool  // and the model has called the kitchen because of it
 }
 
 // note writes down a moment. It is private when people never get to know of it.
@@ -44,6 +46,7 @@ func (s *scribe) note(m gemini.Moment, private bool) {
 	defer s.mu.Unlock()
 	s.add(journal.Heard, m.Heard, private)
 	s.add(journal.Said, m.Said, private)
+	s.spoken = s.spoken || !private && m.Heard+m.Said != ""
 	if m.Calls != nil || m.Finished || m.Interrupted {
 		s.flush()
 	}
@@ -53,11 +56,23 @@ func (s *scribe) note(m gemini.Moment, private bool) {
 			journal.Write(s.ctx, journal.Call, "call", call.Name, "text", text, "private", true)
 		} else if call.Name != goodbye {
 			s.calls++
+			s.called = true
 		}
 	}
 	if m.Interrupted && !private {
 		journal.Write(s.ctx, journal.Interrupted)
 	}
+	if (m.Finished || m.Interrupted) && !private {
+		s.turn()
+	}
+}
+
+// turn ends a turn of the model. Without a call, feedback can be about the conversation: the model has given an answer of its own, or none at all.
+func (s *scribe) turn() {
+	if s.spoken && !s.called {
+		journal.Remember(s.ctx)
+	}
+	s.spoken, s.called = false, false
 }
 
 func (s *scribe) add(kind, text string, private bool) {
@@ -89,5 +104,6 @@ func (s *scribe) end(reason string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flush()
+	s.turn()
 	journal.Write(s.ctx, journal.Ended, "reason", reason, "calls", s.calls, "ms", time.Since(s.began).Milliseconds(), "error", cmp.Or(s.problem, err))
 }

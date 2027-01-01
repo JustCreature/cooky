@@ -163,8 +163,13 @@ func (d *doorman) Next() (gemini.Moment, error) {
 	return m, nil
 }
 
-// keep writes down for the journal what nobody else gets to know: private talk, and what the model would have said to it.
+// keep writes down for the journal what nobody else gets to know: private talk, and what the model would have said to it. Words with the name of the
+// assistant were meant for it, also when the model has not reacted to them.
 func (d *doorman) keep(heard string, m gemini.Moment) {
+	if d.meant != private && calls(heard, d.name) {
+		d.notes.note(gemini.Moment{Heard: heard, Finished: true}, false)
+		heard = ""
+	}
 	m.Heard = heard
 	d.notes.note(m, true)
 }

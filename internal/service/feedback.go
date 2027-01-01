@@ -47,7 +47,8 @@ func (s *Feedback) Store(ctx context.Context, f domain.Feedback) error {
 	f.At = s.now()
 	err := s.changed(s.repo.Add(ctx, f))
 	if err == nil {
-		journal.Write(ctx, journal.Feedback, "text", f.Text, "source", f.Source, "page", f.Page, "about_request", journal.Last(ctx))
+		about := journal.Last(ctx)
+		journal.Write(ctx, journal.Feedback, "text", f.Text, "source", f.Source, "page", f.Page, "about_request", about.Request, "about_conversation", about.Conversation)
 	}
 	return err
 }
