@@ -53,7 +53,7 @@ func (s *Actions) Cook(ctx context.Context, in domain.Cook) (domain.Outcome, err
 	if meal == nil {
 		return did(text + " " + k.l.say("Who has eaten how much of it, and at which meal?")), nil
 	}
-	eaten, err := s.served(ctx, k, session.RecipeTitle, *meal, in.Person1, in.Person2)
+	eaten, err := s.served(ctx, k, session.RecipeID, *meal, in.Person1, in.Person2)
 	return did(text+" "+eaten.Text, eaten.Receipts...), err
 }
 
@@ -153,16 +153,23 @@ func (k kitchen) share(meal, date, title, person1, person2 string) (*domain.Meal
 	return &domain.MealLog{Date: cmp.Or(date, k.today), Meal: meal, Percent: int(math.Round(min(100, first)))}, nil
 }
 
-// served makes the diary say what each of them had. The dish gives all of it to somebody, but some of it can be left.
-func (s *Actions) served(ctx context.Context, k kitchen, title string, meal domain.MealLog, person1, person2 string) (domain.Outcome, error) {
+// served makes the diary say what each of them had of the dish that was just finished. That gives all of it to somebody, but some of it can be left.
+func (s *Actions) served(ctx context.Context, k kitchen, recipe int64, meal domain.MealLog, person1, person2 string) (domain.Outcome, error) {
 	day, err := s.Macros.Day(ctx, meal.Date)
 	if err != nil {
 		return domain.Outcome{}, err
 	}
 	all, _ := readEaters(person1, person2)
 	b := &bite{Actions: s, k: k, all: all}
+	day = slices.DeleteFunc(day, func(e domain.MacroEntry) bool {
+		return e.Meal != meal.Meal || e.DishID == nil || e.RecipeID == nil || *e.RecipeID != recipe
+	})
+	if len(day) == 0 {
+		return b.outcome(nil)
+	}
+	dish := *slices.MaxFunc(day, func(x, y domain.MacroEntry) int { return cmp.Compare(x.ID, y.ID) }).DishID // they can cook the same twice
 	for _, e := range day {
-		if e.Name != title || e.Meal != meal.Meal || e.DishID == nil {
+		if *e.DishID != dish {
 			continue
 		}
 		if had := b.had(e.Person); had != nil && math.Abs(100*e.Portion-had.Percent) > 0.01 {
@@ -182,6 +189,13 @@ func (s *Actions) served(ctx context.Context, k kitchen, title string, meal doma
 			continue
 		}
 		b.told = append(b.told, told{lineLogged, e.Line(), ""})
+	}
+	if len(b.receipts) == 0 { // everything is right already, but the calories can be without something
+		receipt, err := s.Macros.Receipt(ctx, dish)
+		if err != nil {
+			return domain.Outcome{}, err
+		}
+		b.receipts = append(b.receipts, receipt)
 	}
 	return b.outcome(nil)
 }
@@ -244,7 +258,7 @@ func (s *Actions) Improvise(ctx context.Context, in domain.Improvise) (domain.Ou
 	}
 	outcome := did(k.l.say("%s is paused, and you can always go on with it.", i.Title))
 	if meal != nil {
-		if outcome, err = s.served(ctx, k, after.Title, *meal, in.Person1, in.Person2); err != nil {
+		if outcome, err = s.served(ctx, k, after.ID, *meal, in.Person1, in.Person2); err != nil {
 			return domain.Outcome{}, err
 		}
 	}
