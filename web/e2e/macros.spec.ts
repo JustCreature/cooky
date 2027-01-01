@@ -67,6 +67,21 @@ const patties = {
   kcal_100g: 200, protein_100g: 16, fat_100g: 10, carbs_100g: 11,
 };
 
+test("another product begins with an empty amount and its own unit", async ({ page, request }) => {
+  const milk = { ...patties, name: "Milk", default_unit: "ml", quantity: 1000, package_quantity: 1000, pieces_per_package: undefined };
+  for (const data of [patties, milk]) await request.post("/api/fridge/products", { data });
+  await page.goto("/#macros");
+  await page.getByRole("button", { name: "Add food to Lunch" }).click();
+  const [amount, packages] = [page.getByLabel("Amount"), page.getByRole("radio", { name: "Packages" })];
+  await page.getByRole("radio", { name: "Patties" }).click();
+  await packages.click();
+  await amount.fill("2");
+  await page.getByRole("radio", { name: "Milk" }).click();
+  await expect(amount).toHaveValue("");
+  await expect(packages).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "ml" })).toBeChecked();
+});
+
 test("logs pieces of something that is weighed, and corrects them", async ({ page, request }) => {
   await request.post("/api/fridge/products", { data: patties });
   await page.goto("/#macros");

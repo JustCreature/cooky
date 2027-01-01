@@ -294,6 +294,7 @@ func (s *Fridge) checked(ctx context.Context, d domain.ProductDraft, before *dom
 	if before == nil {
 		d.SettlePackage(nil)
 	} else {
+		d.StopCounting(before.ProductDraft)
 		d.SettlePackage(&before.ProductDraft)
 	}
 	if d.Name == "" {

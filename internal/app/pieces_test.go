@@ -136,6 +136,10 @@ func TestTheSizeOfAPackageAgrees(t *testing.T) {
 		{"size and weight were typed", 500, 8, 100, "500 g, 5 pcs, 100 g each"},
 		{"pieces and weight were typed", 500, 4, 90, "360 g, 4 pcs, 90 g each"},
 		{"nobody knows the size", 0, 4, 90, "360 g, 4 pcs, 90 g each"},
+		{"the pieces were emptied", 360, 0, 90, "360 g, ? pcs, ? g each"},
+		{"they are counted again", 360, 4, 0, "360 g, 4 pcs, 90 g each"},
+		{"the weight was emptied", 360, 4, 0, "360 g, ? pcs, ? g each"},
+		{"only one weighs 90 g", 360, 0, 90, "360 g, 4 pcs, 90 g each"},
 		{"nothing is counted", 360, 0, 0, "360 g, ? pcs, ? g each"},
 	} {
 		body := counted("Patties", step.size, step.pieces, step.weight)
@@ -165,13 +169,16 @@ func TestANewPackageKeepsWhatIsKnownAboutThePieces(t *testing.T) {
 	if got := scanned(400, 0, 0); got != "400 g, 4 pcs, 100 g each" {
 		t.Errorf("without the pieces = %s", got)
 	}
+	if got := sizes(k.addProduct(t, counted("Patties", 400, 0, 0)).ProductDraft); got != "400 g, 4 pcs, 100 g each" { // typed, but not emptied
+		t.Errorf("added by hand without the pieces = %s", got)
+	}
 	if got := scanned(800, 0, 0); got != "800 g, 8 pcs, 100 g each" {
 		t.Errorf("a larger package = %s", got)
 	}
 	if got := scanned(500, 4, 0); got != "500 g, 4 pcs, 125 g each" {
 		t.Errorf("other patties = %s", got)
 	}
-	k.expectLevels(t, "four packages", "Patties have, 2.1 kg")
+	k.expectLevels(t, "five packages", "Patties have, 2.5 kg")
 }
 
 func TestPiecesFromANewPackage(t *testing.T) {

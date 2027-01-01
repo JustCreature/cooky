@@ -38,6 +38,18 @@ func (d *ProductDraft) SettlePackage(before *ProductDraft) {
 	}
 }
 
+// StopCounting forgets the pieces when somebody has emptied their number, or the weight of one: with the size of the package, one of them would only
+// bring the other one back.
+func (d *ProductDraft) StopCounting(before ProductDraft) {
+	if d.DefaultUnit == inPieces || !equal(d.Package, before.Package) {
+		return
+	}
+	pieces, weight := !equal(d.Pieces, before.Pieces), !equal(d.GramsPerPiece, before.GramsPerPiece)
+	if pieces && !weight && d.Pieces == nil || weight && !pieces && d.GramsPerPiece == nil {
+		d.Pieces, d.GramsPerPiece = nil, nil
+	}
+}
+
 // LearnPackage takes over what is newly known about the package. What was known about one of the same size stays, because a person may have
 // corrected it, unless a person has typed the new values as well.
 func (d *ProductDraft) LearnPackage(from ProductDraft, typed bool) {
