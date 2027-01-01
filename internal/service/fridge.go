@@ -103,14 +103,11 @@ func rated(d domain.ProductDraft, o domain.Origin) domain.Origin {
 // restock updates a product of which so many packages were bought, or that was entered again, and learns the name on the package.
 func (s *Fridge) restock(ctx context.Context, product domain.Product, d domain.ProductDraft, o domain.Origin, packages float64) (domain.Product, error) {
 	better, origin := refreshed(product, d, o, packages)
-	err := s.UpdateProduct(ctx, product.ID, better, origin, "")
+	err := s.UpdateProduct(ctx, product.ID, better, origin, d.Name)
 	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrConflict) { // the stock is right in any case
 		stock := domain.ProductDraft{StockStatus: d.StockStatus, Quantity: d.Quantity, Package: d.Package, Pieces: d.Pieces, DefaultUnit: d.DefaultUnit, GramsPerPiece: d.GramsPerPiece}
 		better, origin = refreshed(product, stock, domain.Origin{Source: domain.SourceShopping}, packages)
-		err = s.UpdateProduct(ctx, product.ID, better, origin, "")
-	}
-	if err == nil && !sameName(product.Name, d.Name) {
-		err = s.products.LearnName(ctx, product.ID, d.Name)
+		err = s.UpdateProduct(ctx, product.ID, better, origin, d.Name)
 	}
 	if err != nil {
 		return product, err
@@ -286,15 +283,15 @@ func (s *Fridge) UpdateProduct(ctx context.Context, id int64, d domain.ProductDr
 	if err := s.changed(s.products.Update(ctx, id, d, origin)); err != nil {
 		return err
 	}
-	s.completeDishes(ctx, id, d.Quantity != nil && (before.Quantity == nil || *d.Quantity != *before.Quantity))
 	s.hub.Publish(TopicCooking)                             // the dish on the stove may contain it
-	for _, name := range []string{otherName, before.Name} { // people may still use the old one
+	for _, name := range []string{otherName, before.Name} { // people may still use the old one, and the dishes of today have it
 		if nameKey(name) != "" && !sameName(name, d.Name) {
 			if err := s.products.LearnName(ctx, id, name); err != nil {
 				return err
 			}
 		}
 	}
+	s.completeDishes(ctx, id, d.Quantity != nil && (before.Quantity == nil || *d.Quantity != *before.Quantity))
 	if before.Image != d.Image {
 		s.uploads.Remove(ctx, before.Image)
 	}

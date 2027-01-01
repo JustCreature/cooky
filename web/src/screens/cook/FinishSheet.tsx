@@ -23,11 +23,14 @@ interface FinishSheetProps {
   estimate: number;
   /** The recipe stays as it is, but people can keep what they cooked as another one. */
   locked: boolean;
+  /** The recipe has something in it that nobody can weigh, or that is not in the fridge. */
+  incomplete: boolean;
   onClose: () => void;
 }
 
 /** Ends the session, logs the meal for both people, and then asks what ran out. */
-export function FinishSheet({ session, estimate, locked, onClose }: FinishSheetProps) {
+export function FinishSheet({ onClose, ...props }: FinishSheetProps) {
+  const { session } = props;
   const { data: products } = useData("fridge", () => unwrap(api.GET("/api/fridge/products")));
   const [usedIds, setUsedIds] = useState<number[]>(); // kept from the moment of finishing, because then the session is gone
   const onFinished = () => {
@@ -36,11 +39,11 @@ export function FinishSheet({ session, estimate, locked, onClose }: FinishSheetP
     if (products?.some(({ id }) => ids.includes(id))) setUsedIds(ids);
     else onClose();
   };
-  if (!usedIds) return <LogMeal session={session} estimate={estimate} locked={locked} onClose={onClose} onFinished={onFinished} />;
+  if (!usedIds) return <LogMeal {...props} onClose={onClose} onFinished={onFinished} />;
   return <RanOut products={products?.filter(({ id }) => usedIds.includes(id)) ?? []} onClose={onClose} />;
 }
 
-function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
+function LogMeal({ session, estimate, locked, incomplete, onClose, onFinished }: FinishSheetProps & { onFinished: () => void }) {
   const [chosen, setChosen] = useState<Meal>();
   const [percent, setPercent] = useState(50); // of the first person
   const [saveAs, setSaveAs] = useState("");
@@ -52,6 +55,7 @@ function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheet
   const meal = chosen ?? usual;
   const total = totalKcal(session);
   const origin = blend(session.used);
+  const eatable = session.used.length > 0 || incomplete;
 
   const finish = (log: boolean) => () => {
     setBusy(true);
@@ -66,10 +70,10 @@ function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheet
   return (
     <Sheet title={`Finish ${session.recipe_title}`} onClose={onClose}>
       <Text style={styles.text}>{`Took ${formatSeconds(took)}${estimate > 0 ? `, estimated ${formatSeconds(estimate)}` : ""}`}</Text>
-      {total > 0 ? (
+      {eatable ? (
         <>
-          <Text style={styles.text}>{`The dish has ${Math.round(total)} kcal. Who ate how much?`}</Text>
-          {origin && <Text style={styles.muted}>{describeOrigin(origin)}</Text>}
+          <Text style={styles.text}>{total > 0 ? `The dish has ${Math.round(total)} kcal. Who ate how much?` : nobodyKnows}</Text>
+          {origin && total > 0 && <Text style={styles.muted}>{describeOrigin(origin)}</Text>}
           <Shares total={total} percent={percent} onChange={setPercent} />
           <Pills label="Meal" options={meals} value={meal} onChange={setChosen} />
           {date !== today && <Text style={styles.text}>{`Goes into the diary of ${formatDate(date, { weekday: "long", month: "short", day: "numeric" })}`}</Text>}
@@ -85,11 +89,13 @@ function LogMeal({ session, estimate, locked, onClose, onFinished }: FinishSheet
       )}
       <View style={styles.actions}>
         <Button label="Only finish" name="Finish without logging" disabled={busy} onPress={finish(false)} />
-        {total > 0 && <Button label="Finish & log meal" kind="primary" disabled={busy} onPress={finish(true)} />}
+        {eatable && <Button label="Finish & log meal" kind="primary" disabled={busy} onPress={finish(true)} />}
       </View>
     </Sheet>
   );
 }
+
+export const nobodyKnows = "Nobody knows the calories yet. Log the meal anyway, and they come as soon as the fridge knows what is missing. Who ate how much?";
 
 interface SharesProps {
   total: number;
@@ -102,7 +108,7 @@ interface SharesProps {
 export function Shares({ total, percent, onChange }: SharesProps) {
   const { data: people } = useData("macros", () => unwrap(api.GET("/api/household")));
   const [first, second] = [people?.[0]?.display_name ?? "Person 1", people?.[1]?.display_name ?? "Person 2"];
-  const share = (part: number) => `${part}% (${Math.round((total * part) / 100)} kcal)`;
+  const share = (part: number) => `${part}%${total > 0 ? ` (${Math.round((total * part) / 100)} kcal)` : ""}`;
   return (
     <>
       {/* Web only: a native build needs a slider component here. */}

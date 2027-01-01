@@ -257,8 +257,11 @@ func (s *Cooking) Finish(ctx context.Context, completed bool, meal *domain.MealL
 			return served, nil
 		}
 		served.On, served.Since = meal.Date, min(served.Since, meal.Date)
-		served.Eaten, err = split(*session, *meal)
-		return served, err
+		if len(session.Used) == 0 && len(served.Unknown) == 0 {
+			return served, errNothingUsed
+		}
+		served.Eaten = split(*session, *meal)
+		return served, nil
 	})
 	if err != nil {
 		return err
@@ -308,12 +311,9 @@ func (s *Cooking) asCooked(ctx context.Context, title string) (func(domain.Sessi
 	}, err
 }
 
-// split divides the dish between both people.
-func split(session domain.Session, meal domain.MealLog) ([]domain.MacroEntry, error) {
-	if total, _ := session.Total(); total.Kcal == 0 {
-		return nil, errNothingUsed
-	}
-	return served(session.RecipeTitle, session.Parts(), meal), nil
+// split divides the dish between both people. Its calories can be unknown until now: the diary says what is missing, and people can complete it there.
+func split(session domain.Session, meal domain.MealLog) []domain.MacroEntry {
+	return served(session.RecipeTitle, session.Parts(), meal)
 }
 
 var errNothingUsed = fmt.Errorf("%w: add the products you used before logging the meal", domain.ErrInvalid)

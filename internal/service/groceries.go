@@ -361,7 +361,9 @@ func (s *Groceries) store(ctx context.Context, g grocery, counted map[int64]floa
 		product, err = s.add(ctx, g)
 	}
 	if name := g.packed.seen.Draft.Name; err == nil && g.packed.barcode != "" && !sameName(name, product.Name) { // next time, there may be only the front
-		err = s.fridge.products.LearnName(ctx, product.ID, name)
+		if err = s.fridge.products.LearnName(ctx, product.ID, name); err == nil {
+			s.fridge.completeDishes(ctx, product.ID, true)
+		}
 	}
 	if err != nil {
 		return err
