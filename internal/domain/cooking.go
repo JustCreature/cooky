@@ -43,7 +43,7 @@ type Session struct {
 	Status      string    `json:"status" enum:"active,completed,abandoned"`
 	StartedAt   time.Time `json:"started_at"`
 	Timers      []Timer   `json:"timers" nullable:"false" doc:"One per recipe step, in order"`
-	Used        []Used    `json:"used" nullable:"false" doc:"Fridge products that went into the dish"`
+	Used        []Used    `json:"used" nullable:"false" doc:"What went into the dish: products of the fridge, and estimated food that is not in there"`
 }
 
 // Total is what the whole dish contains, and how reliable that is.
@@ -81,16 +81,21 @@ func (s *Session) Follow(before, after Recipe, products []Product) {
 		timers = append(timers, t)
 	}
 	s.Timers = timers
-	was, is := before.grams(products), after.grams(products)
-	for _, p := range products {
-		if was[p.ID] == is[p.ID] {
+	was, is := before.Uses(products), after.Uses(products)
+	for n, food := range append(slices.Clone(is), was...) {
+		if n >= len(is) && slices.ContainsFunc(is, food.Same) {
+			continue // the recipe still needs it
+		}
+		needs := gramsOf(is, food)
+		grams := needs - gramsOf(was, food)
+		if grams == 0 {
 			continue
 		}
 		// Somebody may have corrected the amount already, so only the difference counts.
-		at, grams := -1, is[p.ID]-was[p.ID]
+		at := -1
 		var used []Used
 		for _, u := range s.Used {
-			if u.IsOf(p.ID) {
+			if u.Same(food) {
 				if grams += u.Grams; at >= 0 {
 					continue // older sessions have one entry for every ingredient, also when two of them are the same product
 				}
@@ -100,16 +105,16 @@ func (s *Session) Follow(before, after Recipe, products []Product) {
 		}
 		if at < 0 {
 			if grams > 0 {
-				s.Used = append(s.Used, p.Used(is[p.ID]))
+				s.Used = append(s.Used, food.Of(needs))
 			}
 			continue
 		}
 		s.Used = used
 		if grams < crumb {
-			grams = is[p.ID]
+			grams = needs
 		}
 		id := s.Used[at].ID
-		s.Used[at] = p.Used(grams)
+		s.Used[at] = food.Of(grams)
 		if s.Used[at].ID = id; grams < crumb {
 			s.Used = slices.Delete(s.Used, at, at+1)
 		}
@@ -122,7 +127,7 @@ func (r Recipe) grams(products []Product) map[int64]float64 {
 	for _, i := range r.Ingredients {
 		for _, p := range products {
 			if i.IsOf(p.ID) {
-				grams, _ := p.Grams(i.Amount, i.Unit)
+				grams, _ := i.weigh(p)
 				all[p.ID] += grams
 			}
 		}
@@ -167,7 +172,14 @@ func (r Recipe) AsCooked(s Session, products []Product) RecipeDraft {
 		}
 	}
 	for _, i := range r.Ingredients {
-		if i.ProductID != nil && needs[*i.ProductID] > 0 {
+		if i.ProductID == nil && i.Estimate != nil {
+			if planned, ok := i.used(nil); ok {
+				i.Amount = Tenths(i.Amount * gramsOf(s.Used, planned) / gramsOf(r.Uses(products), planned))
+				if i.Amount == 0 {
+					continue
+				}
+			}
+		} else if i.ProductID != nil && needs[*i.ProductID] > 0 {
 			i.Amount = Tenths(i.Amount * used[*i.ProductID] / needs[*i.ProductID])
 			if i.Amount == 0 {
 				continue
@@ -201,6 +213,7 @@ type Used struct {
 	Grams     float64 `json:"grams"`
 	Macros
 	Origin
+	IsEstimated bool `json:"is_estimated,omitempty" doc:"The fridge does not have it, so its calories are estimated"`
 }
 
 // IsOf reports whether this is a product of the fridge.

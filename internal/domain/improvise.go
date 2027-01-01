@@ -92,7 +92,7 @@ func (r Recipe) Contents(products []Product) []PartAmount {
 		if at < 0 {
 			continue
 		}
-		grams, ok := products[at].Grams(i.Amount, i.Unit)
+		grams, ok := i.weigh(products[at])
 		if !ok || grams <= 0 {
 			continue
 		}

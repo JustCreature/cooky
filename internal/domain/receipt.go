@@ -123,11 +123,13 @@ func (p DishPart) text() string {
 func (r *Recipe) Calculate(products []Product) {
 	total := Nutrition{Missing: []Missing{}}
 	var blend Blend
-	for _, i := range r.Ingredients {
+	for at := range r.Ingredients {
+		i := &r.Ingredients[at]
 		if i.Amount <= 0 { // "to taste"
 			continue
 		}
 		part := i.part(products)
+		i.IsEstimated = part.IsEstimated
 		if missing := part.lacks(); missing != nil {
 			missing.Name = i.Name // as people read it in the recipe
 			total.Missing = append(total.Missing, *missing)

@@ -17,7 +17,7 @@ type RecipeSummary struct {
 	Servings      int    `json:"servings"`
 	EstTotalSec   int    `json:"est_total_sec"`
 	LastActualSec *int   `json:"last_actual_sec,omitempty" doc:"How long it took last time"`
-	HasNutrition  bool   `json:"has_nutrition" doc:"The fridge knows the calories of at least one ingredient"`
+	HasNutrition  bool   `json:"has_nutrition" doc:"The calories of at least one ingredient are known or estimated"`
 	FromFridge    bool   `json:"from_fridge" doc:"Every ingredient is at home"`
 }
 
@@ -28,7 +28,7 @@ type Recipe struct {
 	SourceType  string       `json:"source_type,omitempty"`
 	Steps       []Step       `json:"steps" nullable:"false"`
 	Ingredients []Ingredient `json:"ingredients" nullable:"false"`
-	Nutrition   Nutrition    `json:"nutrition" doc:"Of the whole dish, calculated from the fridge products"`
+	Nutrition   Nutrition    `json:"nutrition" doc:"Of the whole dish, calculated from the products of the fridge, and estimated for what is not in there"`
 	CanUndo     bool         `json:"can_undo" doc:"Somebody has changed it, and that can be taken back"`
 	CanRedo     bool         `json:"can_redo" doc:"What was taken back last can be brought again, because nobody has changed it since"`
 }
@@ -50,6 +50,9 @@ type Ingredient struct {
 	Amount        float64 `json:"amount" minimum:"0"`
 	Unit          string  `json:"unit" enum:"g,ml,pcs,tbsp,tsp,pack"`
 	StoreCategory string  `json:"store_category" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+	IsEstimated   bool    `json:"is_estimated,omitempty" readOnly:"true" doc:"The fridge does not have it, so its calories are estimated"`
+
+	Estimate *Estimate `json:"-"` // nil when nobody has looked yet
 }
 
 // Quantity is the amount as text, such as "200 g". It is empty for "to taste".

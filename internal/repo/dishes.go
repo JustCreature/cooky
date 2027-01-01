@@ -30,9 +30,9 @@ func insertDish(ctx context.Context, tx *sql.Tx, recipeID int64, on string, logg
 }
 
 func insertPart(ctx context.Context, tx *sql.Tx, dishID int64, p domain.DishPart) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO dish_parts (dish_id, product_id, name, amount, missing, grams, taken_grams, `+macroColumns+`, source, confidence)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		all(dishID, p.ProductID, p.Name, p.Amount, p.Missing, p.InDish, p.Taken, macroValues(p.Whole), p.Source, p.Confidence)...); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO dish_parts (dish_id, product_id, name, amount, missing, grams, taken_grams, `+macroColumns+`, source, confidence, is_estimated)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		all(dishID, p.ProductID, p.Name, p.Amount, p.Missing, p.InDish, p.Taken, macroValues(p.Whole), p.Source, p.Confidence, p.IsEstimated)...); err != nil {
 		return fmt.Errorf("store part of a dish: %w", err)
 	}
 	return nil
@@ -42,8 +42,8 @@ func insertPart(ctx context.Context, tx *sql.Tx, dishID int64, p domain.DishPart
 func dishParts(ctx context.Context, q querier, dishID, logID int64) ([]domain.DishPart, error) {
 	return collect(ctx, q, func(rows *sql.Rows) (domain.DishPart, error) {
 		var p domain.DishPart
-		return p, rows.Scan(all(&p.ID, &p.ProductID, &p.Name, &p.Amount, &p.Missing, &p.InDish, &p.Taken, macroFields(&p.Whole), &p.Source, &p.Confidence, &p.Own, &p.Grams)...)
-	}, `SELECT p.id, p.product_id, p.name, p.amount, p.missing, p.grams, p.taken_grams, `+macroColumns+`, p.source, p.confidence,
+		return p, rows.Scan(all(&p.ID, &p.ProductID, &p.Name, &p.Amount, &p.Missing, &p.InDish, &p.Taken, macroFields(&p.Whole), &p.Source, &p.Confidence, &p.IsEstimated, &p.Own, &p.Grams)...)
+	}, `SELECT p.id, p.product_id, p.name, p.amount, p.missing, p.grams, p.taken_grams, `+macroColumns+`, p.source, p.confidence, p.is_estimated,
 		e.grams IS NOT NULL, coalesce(e.grams, 0)
 		FROM dish_parts p LEFT JOIN eaten_parts e ON e.part_id = p.id AND e.log_id = ? WHERE p.dish_id = ? ORDER BY p.id`, logID, dishID)
 }
@@ -148,8 +148,11 @@ func serveDish(ctx context.Context, tx *sql.Tx, recipeID int64, s Served, parts 
 	}
 	var contents []domain.PartAmount
 	for _, p := range parts {
-		if p.ProductID != nil {
+		switch {
+		case p.ProductID != nil:
 			contents = append(contents, domain.PartAmount{ProductID: *p.ProductID, Grams: p.InDish})
+		case p.IsEstimated:
+			s.Unknown = append(s.Unknown, p)
 		}
 	}
 	for _, p := range logged { // somebody can have said by now what the bun weighs
@@ -161,7 +164,7 @@ func serveDish(ctx context.Context, tx *sql.Tx, recipeID int64, s Served, parts 
 	if err := correctDish(ctx, tx, dish, domain.Differences(logged, contents)); err != nil {
 		return 0, err
 	}
-	if err := setUnknown(ctx, tx, dish, s.Unknown); err != nil {
+	if err := setApart(ctx, tx, dish, s.Unknown); err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE dishes SET is_logged = 0, cooked_on = min(cooked_on, ?) WHERE id = ?", s.On, dish); err != nil {
@@ -175,23 +178,23 @@ func serveDish(ctx context.Context, tx *sql.Tx, recipeID int64, s Served, parts 
 	return dish, nil
 }
 
-// setUnknown makes these the only parts of a dish that nobody can weigh, or that are not linked to the fridge.
-func setUnknown(ctx context.Context, tx *sql.Tx, dish int64, unknown []domain.DishPart) error {
+// setApart makes these the only parts of a dish that the fridge does not give.
+func setApart(ctx context.Context, tx *sql.Tx, dish int64, apart []domain.DishPart) error {
 	parts, err := dishParts(ctx, tx, dish, 0)
 	if err != nil {
 		return err
 	}
 	for _, p := range parts {
-		if (p.Missing == domain.MissingWeight || p.Missing == domain.MissingProduct) && !slices.ContainsFunc(unknown, p.AsWritten) {
+		if p.IsApart() && !slices.ContainsFunc(apart, p.AsWritten) {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM dish_parts WHERE id = ?", p.ID); err != nil {
 				return fmt.Errorf("remove part of a dish: %w", err)
 			}
 		}
 	}
-	for _, p := range unknown {
+	for _, p := range apart {
 		if slices.ContainsFunc(parts, func(q domain.DishPart) bool {
-			gone := q.ProductID == nil && q.Missing == "" // the dish still knows its calories, only the fridge does not
-			return q.Missing != "" && p.AsWritten(q) || gone && p.Same(q)
+			gone := q.ProductID == nil && q.Missing == "" && !q.IsEstimated // the dish still knows its calories, only the fridge does not
+			return (q.Missing != "" || q.IsEstimated) && p.AsWritten(q) || gone && p.Same(q)
 		}) {
 			continue
 		}
@@ -283,7 +286,7 @@ func serveAgain(ctx context.Context, tx *sql.Tx, dish int64) error {
 // somebody has counted since then what it has.
 func correctPart(ctx context.Context, tx *sql.Tx, p domain.DishPart, grams float64, fridge bool) error {
 	before := p.InDish
-	if p.Missing == domain.MissingProduct {
+	if p.Missing == domain.MissingProduct || p.IsEstimated && p.ProductID != nil {
 		p.InDish = 0 // the fridge did not know what to give
 	}
 	switch {
@@ -302,7 +305,7 @@ func correctPart(ctx context.Context, tx *sql.Tx, p domain.DishPart, grams float
 			return fmt.Errorf("correct own amounts: %w", err)
 		}
 	}
-	if p.Missing != "" && p.ProductID != nil {
+	if (p.Missing != "" || p.IsEstimated) && p.ProductID != nil {
 		product, err := oneProduct(ctx, tx, "id = ?", *p.ProductID)
 		if err != nil {
 			return err
@@ -313,9 +316,9 @@ func correctPart(ctx context.Context, tx *sql.Tx, p domain.DishPart, grams float
 }
 
 func savePart(ctx context.Context, tx *sql.Tx, p domain.DishPart) error {
-	return mustAffect(tx.ExecContext(ctx, `UPDATE dish_parts SET product_id = ?, name = ?, amount = ?, missing = ?, grams = ?, taken_grams = ?,
+	return mustAffect(tx.ExecContext(ctx, `UPDATE dish_parts SET product_id = ?, name = ?, amount = ?, missing = ?, is_estimated = ?, grams = ?, taken_grams = ?,
 		kcal = ?, protein = ?, fat = ?, carbs = ?, fiber = ?, fiber_estimated = ?, fiber_unknown_kcal = ?, source = ?, confidence = ? WHERE id = ?`,
-		all(p.ProductID, p.Name, p.Amount, p.Missing, p.InDish, p.Taken, macroValues(p.Whole), p.Source, p.Confidence, p.ID)...))
+		all(p.ProductID, p.Name, p.Amount, p.Missing, p.IsEstimated, p.InDish, p.Taken, macroValues(p.Whole), p.Source, p.Confidence, p.ID)...))
 }
 
 // addPart puts something into a dish that was forgotten, and takes it out of the fridge.
@@ -344,7 +347,7 @@ func (r *Products) CompleteDishes(ctx context.Context, id int64, since time.Time
 		return false, err
 	}
 	dishes, err := collect(ctx, tx, func(rows *sql.Rows) (dish int64, err error) { return dish, rows.Scan(&dish) },
-		"SELECT DISTINCT d.id FROM dishes d JOIN dish_parts p ON p.dish_id = d.id WHERE d.cooked_on >= ? AND p.missing <> '' AND coalesce(p.product_id, ?) = ?",
+		"SELECT DISTINCT d.id FROM dishes d JOIN dish_parts p ON p.dish_id = d.id WHERE d.cooked_on >= ? AND (p.missing <> '' OR p.is_estimated) AND coalesce(p.product_id, ?) = ?",
 		since.Format(time.DateOnly), id, id)
 	if err != nil {
 		return false, err

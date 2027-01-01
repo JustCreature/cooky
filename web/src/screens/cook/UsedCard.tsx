@@ -7,6 +7,7 @@ import type { Session } from "../../cooking/timers";
 import { color } from "../../theme";
 import { Chooser } from "../../ui/Chooser";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
+import { Estimated } from "../../ui/Estimated";
 import { readAmount } from "../../ui/numbers";
 import { blend, describeOrigin } from "../../ui/origin";
 import { Sheet } from "../../ui/Sheet";
@@ -61,7 +62,10 @@ function Line({ used, product }: { used: Used; product?: Product }) {
   };
   return (
     <>
-      <Text style={styles.name}>{used.name}</Text>
+      <View style={styles.row}>
+        <Text style={styles.name}>{used.name}</Text>
+        {used.is_estimated && <Estimated name={used.name} />}
+      </View>
       <View style={styles.row}>
         <View style={styles.fill}>
           {used.source !== "shopping" && <Text style={styles.detail}>{`${Math.round(used.kcal)} kcal`}</Text>}

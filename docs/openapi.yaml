@@ -855,6 +855,9 @@ components:
           description: Grams in the whole dish. 0 when nobody knows the weight
           format: double
           type: number
+        is_estimated:
+          description: The fridge does not have it, so its calories are estimated
+          type: boolean
         kcal:
           format: double
           maximum: 20000
@@ -1736,6 +1739,10 @@ components:
           format: int64
           readOnly: true
           type: integer
+        is_estimated:
+          description: The fridge does not have it, so its calories are estimated
+          readOnly: true
+          type: boolean
         name:
           maxLength: 120
           minLength: 1
@@ -3201,7 +3208,7 @@ components:
           description: Every ingredient is at home
           type: boolean
         has_nutrition:
-          description: The fridge knows the calories of at least one ingredient
+          description: The calories of at least one ingredient are known or estimated
           type: boolean
         id:
           format: int64
@@ -3230,7 +3237,7 @@ components:
           type: integer
         nutrition:
           $ref: "#/components/schemas/Nutrition"
-          description: Of the whole dish, calculated from the fridge products
+          description: Of the whole dish, calculated from the products of the fridge, and estimated for what is not in there
         servings:
           format: int64
           type: integer
@@ -3368,7 +3375,7 @@ components:
           description: Every ingredient is at home
           type: boolean
         has_nutrition:
-          description: The fridge knows the calories of at least one ingredient
+          description: The calories of at least one ingredient are known or estimated
           type: boolean
         id:
           format: int64
@@ -3549,7 +3556,7 @@ components:
             $ref: "#/components/schemas/Timer"
           type: array
         used:
-          description: Fridge products that went into the dish
+          description: "What went into the dish: products of the fridge, and estimated food that is not in there"
           items:
             $ref: "#/components/schemas/Used"
           type: array
@@ -4285,6 +4292,9 @@ components:
         id:
           format: int64
           type: integer
+        is_estimated:
+          description: The fridge does not have it, so its calories are estimated
+          type: boolean
         kcal:
           format: double
           maximum: 20000

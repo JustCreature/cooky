@@ -25,6 +25,8 @@ type DishPart struct {
 	InDish    float64 `json:"in_dish" doc:"Grams in the whole dish. 0 when nobody knows the weight"`
 	Macros
 	Origin
+	IsEstimated bool `json:"is_estimated,omitempty" doc:"The fridge does not have it, so its calories are estimated"`
+
 	Taken float64 `json:"-"` // how many grams of the whole dish the fridge had
 	Whole Macros  `json:"-"` // of the whole dish
 	Own   bool    `json:"-"` // this person ate more or less of it than their portion has
@@ -69,7 +71,7 @@ func (a PartAmount) In(parts []DishPart) (int, error) {
 
 // PartOf returns an amount that went into a dish as one of its parts.
 func PartOf(u Used) DishPart {
-	part := DishPart{ProductID: u.ProductID, Name: u.Name, InDish: u.Grams, Whole: u.Macros, Origin: u.Origin}
+	part := DishPart{ProductID: u.ProductID, Name: u.Name, InDish: u.Grams, Whole: u.Macros, Origin: u.Origin, IsEstimated: u.IsEstimated}
 	if u.Source == SourceShopping {
 		part.Missing = MissingNutrition
 	}
@@ -99,30 +101,53 @@ func (r Recipe) Parts(products []Product) []DishPart {
 	return append(known, unknown...)
 }
 
-// Unknown are the parts that nobody can weigh, or that are not linked to the fridge.
+// Unknown are the parts that nobody can weigh, or that nobody knows.
 func (r Recipe) Unknown(products []Product) []DishPart {
 	return slices.DeleteFunc(r.Parts(products), func(p DishPart) bool { return p.Missing != MissingWeight && p.Missing != MissingProduct })
 }
 
+// Apart are the parts that the fridge does not give: the unknown ones, and what is estimated.
+func (r Recipe) Apart(products []Product) []DishPart {
+	return slices.DeleteFunc(r.Parts(products), func(p DishPart) bool { return !p.IsApart() })
+}
+
+// IsApart reports whether the fridge gives nothing of this part. A product that is gone from the fridge is something else: it was there.
+func (p DishPart) IsApart() bool {
+	return p.Missing == MissingWeight || p.Missing == MissingProduct || p.IsEstimated
+}
+
 func (i Ingredient) part(products []Product) DishPart {
+	if used, ok := i.used(products); ok {
+		part := PartOf(used)
+		part.Amount = i.Quantity()
+		return part
+	}
 	at := slices.IndexFunc(products, func(p Product) bool { return i.IsOf(p.ID) })
 	if at < 0 {
 		grams, _ := ProductDraft{}.Grams(i.Amount, i.Unit)
 		return DishPart{Name: i.Name, Amount: i.Quantity(), InDish: grams, Missing: MissingProduct, Origin: Origin{Source: SourceShopping}}
 	}
 	p := products[at]
-	grams, ok := p.Grams(i.Amount, i.Unit)
-	if !ok {
-		return DishPart{ProductID: &p.ID, Name: p.Name, Amount: i.Quantity(), Missing: MissingWeight, Origin: Origin{Source: SourceShopping}}
-	}
-	part := PartOf(p.Used(grams))
-	part.Amount = i.Quantity()
-	return part
+	return DishPart{ProductID: &p.ID, Name: p.Name, Amount: i.Quantity(), Missing: MissingWeight, Origin: Origin{Source: SourceShopping}}
 }
 
-// About reports whether something is missing about this part that a product of the fridge can say.
+// Suppose completes a part that nobody knows with what such food usually has. It returns false when that does not help.
+func (p *DishPart) Suppose(e Estimate) bool {
+	if p.Missing != MissingProduct && p.Missing != MissingNutrition || p.ProductID != nil {
+		return false
+	}
+	grams, ok := p.Weight(e.Food())
+	if !ok || grams <= 0 {
+		return false
+	}
+	known := PartOf(e.Used(grams))
+	p.InDish, p.Whole, p.Origin, p.IsEstimated, p.Missing = grams, known.Whole, known.Origin, true, ""
+	return true
+}
+
+// About reports whether something is missing or only estimated about this part that a product of the fridge can say.
 func (p DishPart) About(product Product) bool {
-	if p.Missing == "" {
+	if p.Missing == "" && !p.IsEstimated {
 		return false
 	}
 	if p.ProductID != nil {
@@ -147,7 +172,7 @@ func (p DishPart) Weight(product Product) (float64, bool) {
 // Learn completes a part with what the fridge knows about its product.
 func (p *DishPart) Learn(product Product) {
 	known := PartOf(product.Used(p.InDish))
-	p.ProductID, p.Name, p.Whole, p.Origin, p.Missing = known.ProductID, known.Name, known.Whole, known.Origin, known.Missing
+	p.ProductID, p.Name, p.Whole, p.Origin, p.Missing, p.IsEstimated = known.ProductID, known.Name, known.Whole, known.Origin, known.Missing, false
 	if p.InDish <= 0 {
 		p.Missing = MissingWeight
 	}

@@ -127,6 +127,9 @@ func (r *Recipes) edit(ctx context.Context, id int64, work effects, change func(
 	if err != nil {
 		return err
 	}
+	if err := suppose(ctx, tx, after.Ingredients); err != nil {
+		return err
+	}
 	if before.IsDraft && before.Title != after.Title {
 		if err := rename(ctx, tx, id, after.Title); err != nil {
 			return err
