@@ -405,6 +405,24 @@ func (k kitchen) everything() string {
 	return strings.ReplaceAll(strings.Join(k.remote.gemini.all, "\n"), `\`, "")
 }
 
+// "No, 100 g" is about what came last, also when the app has said the same about something before.
+func TestTheSameReplyTwice(t *testing.T) {
+	k := atHome(t)
+	const again = "Already in the diary for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."
+	k.asks(t,
+		[3]string{"Alex had 100 g of skyr", does(t, "", "", `eat {"food":"skyr","meal":"lunch","person1":"100 g"}`), "Logged for lunch: Skyr Natur (Milbona), 100 g for Alex, 144 kcal."},
+		[3]string{"It was 100 g", does(t, "", "", `eat {"food":"skyr","meal":"lunch","person1":"100 g","date":"2026-12-25"}`), again},
+		[3]string{"Really, 100 g of it", does(t, "", "", `eat {"food":"Skyr Natur (Milbona)","meal":"lunch","person1":"100 g"}`), again},
+		[3]string{"Is that all?", does(t, "Yes.", ""), "Yes."},
+	)
+	asked := k.everything()
+	asked = asked[strings.LastIndex(asked, "The conversation until now:"):]
+	first, second := strings.Index(asked, `"date":"2026-12-25"`), strings.Index(asked, `"food":"Skyr Natur (Milbona)"`)
+	if first < 0 || second < first || strings.Count(asked, "  did: ") != 3 {
+		t.Errorf("every reply needs what was done for it:\n%s", asked)
+	}
+}
+
 func TestTheAssistantActs(t *testing.T) {
 	k := atHome(t)
 	k.asks(t,

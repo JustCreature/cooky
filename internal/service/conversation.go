@@ -379,7 +379,7 @@ func (d *done) again(w voiceWish, at time.Time) bool {
 	if w.Kind == voiceNext || w.Kind == voiceRepeat {
 		return false
 	}
-	w.Exact = d.wish.Exact
+	w.Exact, w.Partly = d.wish.Exact, d.wish.Partly
 	if w == d.wish && time.Since(d.at) < sameCall {
 		return true
 	}
@@ -403,8 +403,10 @@ func alike(a, b string) bool {
 
 // hearing collects what the microphone has heard since the last call.
 type hearing struct {
-	mu   sync.Mutex
-	text string
+	mu    sync.Mutex
+	text  string
+	words string    // that the last call has got
+	at    time.Time // when that call came
 }
 
 func (h *hearing) add(text string) {
@@ -415,22 +417,37 @@ func (h *hearing) add(text string) {
 
 const lateWords = 400 * time.Millisecond // the words of a sentence can come after the call that it has led to, or never
 
-// take returns what was heard, and forgets it.
-func (h *hearing) take(ctx context.Context, wait time.Duration) string {
+// take returns what was heard before a call that came at this time. One sentence can lead to several calls, which come together or right after each
+// other, as with "ten minutes for the pasta, and Kim had 100 g of Gouda". All of them get its words, which are shared then.
+func (h *hearing) take(ctx context.Context, at time.Time, wait time.Duration) (words string, shared bool) {
 	for until := time.Now().Add(wait); ; {
-		h.mu.Lock()
-		text := strings.TrimSpace(h.text)
-		h.text = ""
-		h.mu.Unlock()
-		if text != "" || time.Now().After(until) {
-			return text
+		if words, shared = h.look(at, time.Now().After(until)); words != "" || time.Now().After(until) {
+			return words, shared
 		}
 		select {
 		case <-ctx.Done():
-			return ""
+			return "", false
 		case <-time.After(lateWords / 10):
 		}
 	}
+}
+
+func (h *hearing) look(at time.Time, late bool) (words string, shared bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	text, since := h.text, at.Sub(h.at)
+	h.text = ""
+	switch {
+	case h.words != "" && since == 0:
+		h.words += text
+		return strings.TrimSpace(h.words), true
+	case strings.TrimSpace(text) != "":
+		h.words, h.at = text, at
+		return strings.TrimSpace(text), false
+	case late && since < newSentence:
+		return strings.TrimSpace(h.words), h.words != ""
+	}
+	return "", false
 }
 
 // answer does what the model has called for, also when somebody hangs up meanwhile: half a meal in the diary helps nobody. What goes wrong
@@ -457,7 +474,7 @@ func (s *Voice) answer(ctx context.Context, talk line, calls []gemini.Call, at t
 		if wish.Kind == voiceApp {
 			wait = lateWords
 		}
-		wish.Exact = heard.take(ctx, wait)
+		wish.Exact, wish.Partly = heard.take(ctx, at, wait)
 		if before.again(wish, at) {
 			slog.InfoContext(ctx, "the voice asked for the same thing twice", "kind", wish.Kind)
 			journal.Write(ctx, journal.Repeated, "input", call.Input)

@@ -94,6 +94,7 @@ type voiceWish struct {
 	Seconds int    `json:"seconds"`
 	All     bool   `json:"-"` // timers
 	Exact   string `json:"-"` // what the microphone has heard, when Heard are the words of a model
+	Partly  bool   `json:"-"` // another wish has come from the same words
 }
 
 func (w voiceWish) length() time.Duration {
@@ -191,7 +192,7 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		reply.Text, reply.Language = strings.TrimSpace(wish.Text), settings.Language
 	case voiceApp:
 		var answer Answer
-		answer, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Exact: wish.Exact, Spoken: true})
+		answer, err = s.operator.Reply(ctx, Request{ChatID: kitchenChat, Text: wish.Heard, Exact: wish.Exact, Partly: wish.Partly, Spoken: true})
 		reply.Text, reply.Language = answer.Text, settings.Language
 		if strings.HasSuffix(strings.TrimSpace(answer.Text), "?") {
 			s.mu.Lock()

@@ -407,6 +407,38 @@ func TestTheSameCallTwiceIsDoneOnce(t *testing.T) {
 	k.expectTimers(t, "at the end", "Eggs 480")
 }
 
+// "Ten minutes for the pasta, and Kim had 100 g of Gouda" is a timer and a meal, and the timer once took the words away from the meal.
+func TestTwoWishesInOneSentence(t *testing.T) {
+	const sentence = "Ten minutes for the pasta and Kim had 100 grams of sky, er."
+	timer := `{"id":"1","name":"kitchen","args":{"kind":"timer","text":"ten minutes for the pasta","timer":"Pasta","minutes":10}}`
+	meal := `{"id":"2","name":"kitchen","args":{"kind":"app","text":"Kim had 100 g of skyr"}}`
+	for name, calls := range map[string][]string{"in one message": {timer + "," + meal}, "one after the other": {timer, meal}} {
+		t.Run(name, func(t *testing.T) {
+			k := atHome(t)
+			k.operate(does(t, "", "", `eat {"food":"skyr","meal":"lunch","person2":"100 g"}`))
+			k.remote.live = talker(t, func(gemini *geminiLine) {
+				gemini.send(heard(sentence))
+				for _, c := range calls {
+					gemini.send(`{"toolCall":{"functionCalls":[` + c + `]}}`)
+				}
+				for range 2 {
+					gemini.hear("toolResponse")
+				}
+				gemini.send(said("Done."), finished, goodbye)
+			})
+			conn, _ := k.converse(t, false, k.URL)
+			happenings(t, conn)
+			k.expectTimers(t, "pasta", "Pasta 600")
+			if got := k.diary(t); got != "person2 lunch Skyr Natur (Milbona) 100 g 144" {
+				t.Errorf("diary = %s", got)
+			}
+			if seen := k.everything(); !strings.Contains(seen, "The microphone has heard: "+sentence) || !strings.Contains(seen, "do only what the message says") {
+				t.Error("the assistant does not know what was really said, or that it is not all for it")
+			}
+		})
+	}
+}
+
 // People say it again when nothing seems to happen, and then a second portion was in the diary. The model also shortens what they say.
 func TestWhatPeopleRepeatWhileTheyWaitIsDoneOnce(t *testing.T) {
 	k := atHome(t)
