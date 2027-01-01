@@ -505,6 +505,56 @@ func TestTheModelIsRemindedOfWhatItHasPromised(t *testing.T) {
 	}
 }
 
+// The same with a microphone that is always on. The doorman did not know about the promise, and held back the words that came late, or what the model did then.
+func TestAPromiseIsKeptAlthoughPeopleTalk(t *testing.T) {
+	more := `{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"adjust","text":"two more minutes for the eggs","timer":"Eggs","minutes":2}}]}}`
+	for name, c := range map[string]struct {
+		says []string
+		want string
+	}{
+		"the words come first": {[]string{heard("Two more minutes for the eggs."), said("One moment."), finished}, "ready\nheard Two more minutes for the eggs.\nsaid One moment.\nsound 3\nfinished"},
+		"the words come later": {[]string{said("One moment."), finished, heard("Two more minutes "), heard("for the eggs.")}, "ready\nsaid One moment.\nsound 3\nfinished\nheard Two more minutes\nheard for the eggs."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := start(t)
+			for heard, who := range map[string]string{"Two more minutes": "an order", "One moment": "an order", "your day": "private talk"} {
+				k.remote.gemini.pick(heard, who)
+			}
+			k.startTimer(t, "Eggs", 300)
+			k.remote.live = talker(t, func(gemini *geminiLine) {
+				gemini.send(c.says...)
+				if reminder := gemini.hear("realtimeInput"); !strings.Contains(reminder, "you have not called kitchen") || !strings.Contains(reminder, "Two more minutes for the eggs.") {
+					t.Errorf("reminder = %s", reminder)
+				}
+				gemini.send(heard("How was your day?"), more)
+				if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Eggs: 7 minutes left.") {
+					t.Errorf("answer = %s", answer)
+				}
+				gemini.send(finished, goodbye)
+			})
+			conn, _ := k.converse(t, true, k.URL)
+			if got := happenings(t, conn); !strings.HasPrefix(got, c.want) || strings.Contains(got, "your day") {
+				t.Errorf("events =\n%s\nwant\n%s", got, c.want)
+			}
+			k.expectTimers(t, "at the end", "Eggs 420")
+		})
+	}
+}
+
+// Whatever people say right after an answer whose words never came can still be private.
+func TestTalkAfterAnAnswerWithoutItsWords(t *testing.T) {
+	k := start(t)
+	k.remote.gemini.pick("Eight minutes", "an order")
+	k.remote.gemini.pick("your mother", "private talk")
+	k.remote.live = talker(t, func(gemini *geminiLine) {
+		gemini.send(said("Eight minutes."), finished, heard("Did you call "), heard("your mother?"), said("I do not make calls."), finished, goodbye)
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	if got := happenings(t, conn); strings.Contains(got, "call") {
+		t.Errorf("the screen shows private talk:\n%s", got)
+	}
+}
+
 // "All five timers are ready" was said five times.
 func TestWhatIsWantedTogetherIsAnsweredOnce(t *testing.T) {
 	k := start(t)

@@ -61,7 +61,7 @@ func first[T any](ctx context.Context, c *Client, purpose string, ask func(ctx c
 	answers := make(chan answer, 2*len(turns)) // nobody reads the late ones
 	asked, running := map[string]int{}, []string{}
 	since := map[string]time.Time{} // when a model was asked
-	patience, next := c.task.Patience, true
+	late, next := false, true
 	for {
 		at := slices.IndexFunc(turns, func(t turn) bool { return !t.ready.After(time.Now()) })
 		if at >= 0 && (next || len(running) == 0) {
@@ -83,7 +83,10 @@ func first[T any](ctx context.Context, c *Client, purpose string, ask func(ctx c
 				answers <- answer{model, value, err}
 			}()
 		}
-		wait := patience
+		wait := c.task.Patience
+		if len(running) > 0 && late && !lite(running[len(running)-1]) {
+			wait /= 2 // somebody has waited for a while already
+		}
 		if len(running) == 0 {
 			if len(turns) == 0 {
 				return none, fmt.Errorf("%w: Gemini is overloaded, please try again in a minute", domain.ErrUnavailable)
@@ -97,7 +100,7 @@ func first[T any](ctx context.Context, c *Client, purpose string, ask func(ctx c
 			if len(running) > 0 {
 				newest := running[len(running)-1]
 				c.shared.tooSlow(newest, time.Since(since[newest]))
-				patience, next = c.task.Patience/2, true // somebody has waited for a while already
+				late, next = true, true
 			}
 		case a := <-answers:
 			if ctx.Err() != nil {
@@ -128,6 +131,10 @@ func first[T any](ctx context.Context, c *Client, purpose string, ask func(ctx c
 	}
 }
 
+// lite reports whether a model has hundreds of free requests a day. After such a one, nobody asks the next model early: with half of the patience, 3.5
+// Flash-Lite had 2.5 s for what takes it 3.4 s, and two or three models with 20 requests a day were asked in vain.
+func lite(model string) bool { return strings.HasSuffix(model, "-lite") }
+
 // turns returns the models in their order. Slow ones come last, and those without quota not at all, unless they have some soon.
 func (c *Client) turns() []turn {
 	now := time.Now()
@@ -154,7 +161,7 @@ func (g *Gemini) tooSlow(model string, waited time.Duration) {
 	now, r := time.Now(), g.slow[model]
 	if now.After(r.until) { // otherwise another question has noticed it at the same time
 		takes, longest := shortRest, longestRest
-		if strings.HasSuffix(model, "-lite") {
+		if lite(model) {
 			takes, longest = shortLite, longestLite
 		}
 		if now.Sub(r.until) < longest {

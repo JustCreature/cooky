@@ -145,6 +145,16 @@ func TestAfterTheFirstModelTheOthersGetHalfTheTime(t *testing.T) {
 	})
 }
 
+// The others have only a few requests a day, and are overloaded more often.
+func TestALiteModelAlwaysGetsAllOfTheTime(t *testing.T) {
+	with(t, map[string]http.HandlerFunc{"stuck": takes(time.Hour, nil), "new-lite": takes(7*time.Second, says("new-lite")), "rare": says("rare")}, func(t *testing.T, fake *google, g *gemini.Gemini) {
+		expect(t, g.For(task("stuck", "new-lite", "rare")), "new-lite")
+		if got := fake.models(); got != "stuck new-lite" {
+			t.Errorf("asked %s", got)
+		}
+	})
+}
+
 func TestASlowModelCanStillWin(t *testing.T) {
 	slow := map[string]http.HandlerFunc{"best": takes(10*time.Second, says("best")), "good": takes(time.Minute, says("good")), "small": takes(time.Minute, says("small"))}
 	with(t, slow, func(t *testing.T, fake *google, g *gemini.Gemini) {
