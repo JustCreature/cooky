@@ -14,6 +14,7 @@ import (
 
 const (
 	newSentence = 2500 * time.Millisecond // after a longer pause, somebody says something else
+	nextWords   = time.Second             // the words of one sentence come in pieces, and right after each other
 	surelyMeant = 0.5                     // up to here, nothing happens, unless they say the name. Private talk had at most 0.16, questions that make sense at least 0.52
 	surelyAsked = 0.8                     // the same when only the answer is known: good ones had at least 0.90, and "I do not make calls" 0.66
 	resultTime  = 8 * time.Second         // after a result, the model talks about it
@@ -59,6 +60,8 @@ type doorman struct {
 	meant   verdict
 	held    gemini.Moment // what the model says before we know the words that it reacts to
 	over    bool          // the model has finished, so the next words are something new
+	blind   time.Time     // when he has let something pass without the words that it reacts to. They can still come
+	follows bool          // some of them have come
 	heldAt  time.Time     // when the last part of that came
 	owed    atomic.Pointer[debt]
 	context string // the last things that were meant for the kitchen
@@ -84,6 +87,12 @@ func (d *doorman) Remind(result string) error {
 	return d.line.Remind(result)
 }
 
+// Urge asks for what the model has promised. It may do that, whatever was said meanwhile.
+func (d *doorman) Urge(words string) error {
+	d.owed.Store(&debt{"You have promised to do this, so do it now: " + words, d.now().Add(resultTime)})
+	return d.line.Urge(words)
+}
+
 func (d *doorman) Next() (gemini.Moment, error) {
 	m, err := d.line.Next()
 	if err != nil {
@@ -103,7 +112,14 @@ func (d *doorman) Next() (gemini.Moment, error) {
 			d.keep("", d.held)
 			d.held = gemini.Moment{} // the words that belong to it have never come
 		}
+		more := d.follows && d.now().Sub(d.heardAt) < nextWords
 		d.heard, d.heardAt, m.Heard = d.heard+m.Heard, d.now(), ""
+		// The words of something that he has let pass already. The app needs them, when the model has only promised to do it.
+		if d.meant == undecided && d.held.Said == "" && m.Said == "" && m.Calls == nil && d.now().Sub(d.blind) < newSentence && (more || d.whoIsMeant(d.heard) == forKitchen) {
+			m.Heard, d.heard, d.follows = d.heard, "", true
+			d.remember("They: ", m.Heard)
+			return m, nil
+		}
 	}
 	if d.meant == private && d.over && (m.Said != "" || m.Sound != nil || m.Calls != nil) {
 		d.keep(d.heard, gemini.Moment{})
@@ -135,11 +151,13 @@ func (d *doorman) Next() (gemini.Moment, error) {
 		case late && wishOf(d.held.Calls) != "":
 			d.keep(d.heard, gemini.Moment{})
 			d.meant, d.heard = d.whoIsMeant(wishOf(d.held.Calls)), ""
+			d.passedBlindly()
 		case late && !d.held.Finished:
 			return nothing, nil
 		case late: // no words will come any more
 			d.keep(d.heard, gemini.Moment{})
 			d.meant, d.heard = d.whoIsAnswered(d.held.Said), ""
+			d.passedBlindly()
 		default:
 			d.meant = d.whoIsMeant(d.heard)
 		}
@@ -162,6 +180,12 @@ func (d *doorman) Next() (gemini.Moment, error) {
 	d.remember("They: ", m.Heard)
 	d.remember("Assistant: ", m.Said)
 	return m, nil
+}
+
+func (d *doorman) passedBlindly() {
+	if d.meant == forKitchen {
+		d.blind, d.follows = d.now(), false
+	}
 }
 
 // keep writes down for the journal what nobody else gets to know: private talk, and what the model would have said to it. Words with the name of the
