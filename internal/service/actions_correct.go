@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +30,11 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		return k.not("I cannot find %s in the diary of that day.", in.Food)
 	}
 	in.Part = cmp.Or(in.Part, part)
-	b := &bite{Actions: s, k: k, all: all}
+	day, err := s.Macros.Day(ctx, entries[0].Date)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	b := &bite{Actions: s, k: k, all: all, day: day}
 	switch {
 	case in.Part != "" && in.PartAmount != "": // for everybody who ate of it
 	case len(all) > 0:
@@ -70,8 +75,8 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	case in.ToPerson+in.ToMeal+in.ToDate == "" && in.Kcal == nil && len(all) == 0:
 		return domain.Outcome{}, fmt.Errorf("%w: say what was different", domain.ErrInvalid)
 	}
-	for _, e := range entries {
-		question, wrong := b.correct(ctx, e, in)
+	for _, i := range lessFirst(len(entries), func(i int) float64 { return b.growth(entries[i]) }) {
+		question, wrong := b.correct(ctx, entries[i], in)
 		if question != nil {
 			return *question, nil
 		}
@@ -213,7 +218,7 @@ func (b *bite) resize(e domain.MacroEntry, had domain.Had, change *domain.EntryC
 		change.Percent = &had.Percent
 		return nil, nil
 	case p != nil && e.Eaten > 0:
-		amount, unit, question := b.k.amountOf(*p, had, "")
+		amount, unit, question := b.k.amountOf(b.atFirst(*p, e.Meal), had, "")
 		change.Quantity, change.Unit = &amount, unit
 		return question, nil
 	}
@@ -232,6 +237,23 @@ func (b *bite) resize(e domain.MacroEntry, had domain.Had, change *domain.EntryC
 	}
 	change.Times = &times
 	return nil, nil
+}
+
+// growth is how many grams of a product more somebody had than the diary says.
+func (b *bite) growth(e domain.MacroEntry) float64 {
+	had, p := b.had(e.Person), b.k.productOf(e.ProductID)
+	if had == nil || p == nil {
+		return 0
+	}
+	if had.Nothing() {
+		return -e.Eaten
+	}
+	var change domain.EntryChange
+	if question, err := b.resize(e, *had, &change); question != nil || err != nil || change.Quantity == nil {
+		return 0
+	}
+	grams, _ := p.Grams(*change.Quantity, change.Unit)
+	return grams - e.Eaten
 }
 
 // part corrects one ingredient of a dish: what was in all of it, or only what one person had of that.
@@ -319,20 +341,21 @@ func (k kitchen) draft(p domain.DishPart) domain.ProductDraft {
 // other replaces food that was something else: the same amount of it, unless somebody has said another one.
 func (b *bite) other(ctx context.Context, entries []domain.MacroEntry, in domain.CorrectMeal) (domain.Outcome, error) {
 	eat := domain.Eat{Food: in.ToFood, Meal: cmp.Or(in.ToMeal, entries[0].Meal), Date: cmp.Or(in.ToDate, entries[0].Date)}
-	for _, e := range entries {
-		amount := cmp.Or(e.Amount, "all")
-		if e.Eaten > 0 {
-			amount = fmt.Sprintf("%g g", e.Eaten)
+	said := map[string]string{domain.People[0]: in.Person1, domain.People[1]: in.Person2}
+	for person, amount := range map[string]*string{domain.People[0]: &eat.Person1, domain.People[1]: &eat.Person2} {
+		mine := slices.DeleteFunc(slices.Clone(entries), func(e domain.MacroEntry) bool { return cmp.Or(in.ToPerson, e.Person) != person })
+		if len(mine) == 0 {
+			continue
 		}
-		if e.Person == domain.People[0] {
-			amount = cmp.Or(strings.TrimSpace(in.Person1), amount)
-		} else {
-			amount = cmp.Or(strings.TrimSpace(in.Person2), amount)
+		for _, who := range []string{person, mine[0].Person} {
+			if *amount == "" && b.had(who) != nil {
+				*amount = said[who]
+			}
 		}
-		if cmp.Or(in.ToPerson, e.Person) == domain.People[0] {
-			eat.Person1 = amount
-		} else {
-			eat.Person2 = amount
+		if *amount == "" {
+			if *amount = b.k.together(mine, in.ToFood); *amount == "" {
+				return b.k.not("How much of %s did %s have?", in.ToFood, b.k.people([]string{person}))
+			}
 		}
 	}
 	outcome, err := b.Eat(ctx, eat)
@@ -348,4 +371,34 @@ func (b *bite) other(ctx context.Context, entries []domain.MacroEntry, in domain
 	}
 	removed, err := b.outcome(nil)
 	return did(removed.Text+" "+outcome.Text, append(outcome.Receipts, removed.Receipts...)...), err
+}
+
+// together says how much some entries are, for other food: as people have said it, such as "2 pcs", or in grams when the other food cannot be counted like that.
+// It is empty when nobody can add them up.
+func (k kitchen) together(entries []domain.MacroEntry, instead string) string {
+	sum, grams, unit, alike, weighed := 0.0, 0.0, "", true, true
+	for i, e := range entries {
+		text, _, _ := strings.Cut(cmp.Or(e.Amount, "100%"), " (") // "2 pcs (120 g)"
+		measure := strings.TrimLeft(text, "0123456789.")
+		amount, err := strconv.ParseFloat(strings.TrimSuffix(text, measure), 64)
+		if err != nil && len(entries) == 1 {
+			return text
+		}
+		alike = alike && err == nil && (i == 0 || measure == unit)
+		sum, grams, unit, weighed = sum+amount, grams+e.Eaten, measure, weighed && e.Eaten > 0
+	}
+	if found := k.find(instead); weighed && len(found) == 1 {
+		if p := found[0].product; p == nil { // nobody knows what part of a dish two buns are
+			alike = false
+		} else if _, known := p.Grams(sum, strings.TrimSpace(unit)); !known {
+			alike = false
+		}
+	}
+	switch {
+	case alike:
+		return number(sum) + unit
+	case weighed:
+		return number(grams) + " g"
+	}
+	return ""
 }

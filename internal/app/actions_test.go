@@ -106,6 +106,23 @@ func TestEating(t *testing.T) {
 	k.expectLevels(t, "no skyr", "Eier Größe M have, 8 pcs; Falafel have, 460 g; Marmorkuchen have, 500 g; Pommes frites have, 400 g; Skyr Natur (Milbona) have, 500 g; Zitronenkuchen have, 500 g")
 }
 
+// 40% each, and then "no, Alex had 60%": the second time, that was 60% of the 100 g that were left.
+func TestAPercentageStaysAboutTheSameWhole(t *testing.T) {
+	k := atHome(t)
+	const skyr, fries = "Skyr Natur (Milbona)", "Pommes frites"
+	k.steps(t, []step{
+		{"eat", ate2("skyr", "lunch", "40%", "40%"), "Logged for lunch: " + skyr + ", 200 g each for Alex and Kim, 288 kcal each."},
+		{"eat", ate2("skyr", "lunch", "60%", "40%"), "Changed for lunch: " + skyr + ", 300 g for Alex, 432 kcal, instead of 200 g. Already in the diary for lunch: " + skyr + ", 200 g for Kim, 288 kcal."},
+		{"correct_meal", ate2("skyr", "", "50%", "20%"), "Changed for lunch: " + skyr + ", 250 g for Alex, 360 kcal, instead of 300 g, and 100 g for Kim, 144 kcal, instead of 200 g."},
+		{"eat", ate2("french fries", "dinner", "50%", ""), "Logged for dinner: " + fries + ", 250 g for Alex, 360 kcal."},
+		{"eat", ate2("french fries", "dinner", "", "50%"), "Logged for dinner: " + fries + ", 250 g for Kim, 360 kcal."}, // and not half of the rest
+		{"eat", ate2("french fries", "dinner", "70%", "30%"), "Changed for dinner: " + fries + ", 350 g for Alex, 504 kcal, instead of 250 g, and 150 g for Kim, 216 kcal, instead of 250 g."},
+		{"correct_meal", ate2("french fries", "", "80%", "20%"), "Changed for dinner: " + fries + ", 400 g for Alex, 576 kcal, instead of 350 g, and 100 g for Kim, 144 kcal, instead of 150 g."},
+		{"eat", ate2("skyr", "snack", "100%", ""), "Logged as a snack: " + skyr + ", 150 g for Alex, 216 kcal."}, // at another meal, there was only the rest
+	})
+	k.expectLevels(t, "as if they had said it at once", "Eier Größe M have, 10 pcs; Falafel have, 500 g; Marmorkuchen have, 500 g; Pommes frites out; Skyr Natur (Milbona) out; Zitronenkuchen have, 500 g")
+}
+
 // What they often eat decides what a word means.
 func TestHabitsDecideWhichFoodIsMeant(t *testing.T) {
 	k := atHome(t)
@@ -135,6 +152,8 @@ func TestEatingWhatTheFridgeDoesNotKnow(t *testing.T) {
 		{"eat", eat("döner", "50%", "50%", values("1 pcs", 700)), "Logged for dinner: Döner, 50% each for Alex and Kim, 350 kcal each."},
 		{"eat", eat("Döner", "half", "50 %", values("1 pcs", 750)), "Already in the diary for dinner: Döner, 50% each for Alex and Kim, 350 kcal each."}, // another estimate is no news
 		{"eat", eat("Döner", "70%", "30%", values("1 pcs", 700)), "Changed for dinner: Döner, 70% for Alex, 490 kcal, instead of 50%, and 30% for Kim, 210 kcal, instead of 50%."},
+		{"eat", eat("Döner", "90%", "", values("1 pcs", 20000)), "422"}, // and nothing is gone
+		{"eat", eat("Döner", "70%", "", values("1 pcs", 700)), "Already in the diary for dinner: Döner, 70% for Alex, 490 kcal."},
 		{"eat", eat("Beer", "500 ml", "1 l", values("500 ml", 215)), "Logged for dinner: Beer, 500 ml for Alex, 215 kcal, and 1000 ml for Kim, 430 kcal."},
 		{"eat", eat("Croissant", "2", "", values("1 pcs", 230)), "Logged for dinner: Croissant, 2 for Alex, 460 kcal."},
 		{"eat", eat("Soup", "1 pcs", "", values("100 g", 60)), "? How many grams of Soup was that?"},
@@ -214,6 +233,31 @@ func TestCorrectingTheDiary(t *testing.T) {
 	kcal["kcal"], kcal["person2"] = 100, "50 g"
 	k.steps(t, []step{{"correct_meal", kcal, "Changed for lunch: Zitronenkuchen, 50 g for Kim, 100 kcal."}})
 	k.expectLevels(t, "the fridge follows", "Eier Größe M have, 10 pcs; Falafel have, 450 g; Marmorkuchen have, 500 g; Pommes frites have, 500 g; Skyr Natur (Milbona) have, 500 g; Zitronenkuchen have, 400 g")
+}
+
+// "It was oat milk": 200 ml stay 200 ml, and two buns stay two, also when they are smaller. Of two portions, only the last one was there afterwards.
+func TestItWasOtherFood(t *testing.T) {
+	k := atHome(t)
+	for _, name := range []string{"Milk", "Oat drink"} {
+		k.addProduct(t, measured(name, "ml", 1000, 1000))
+	}
+	for name, weight := range map[string]float64{"Brioche": 75, "Wholemeal buns": 50} {
+		body := measured(name, "pcs", 6, 6)
+		body["grams_per_piece"] = weight
+		k.addProduct(t, body)
+	}
+	second := ate2("brioche", "lunch", "", "1 pcs")
+	second["again"] = true
+	k.steps(t, []step{
+		{"eat", ate2("milk", "breakfast", "200 ml", ""), "Logged for breakfast: Milk, 200 ml for Alex, 288 kcal."},
+		{"correct_meal", ate2("milk", "", "", "", "to_food", "oat drink"), "Removed from breakfast: Milk, 200 ml for Alex. Logged for breakfast: Oat drink, 200 ml for Alex, 288 kcal."},
+		{"eat", ate2("brioche", "lunch", "2 pcs", "1 pcs"), "Logged for lunch: Brioche, 2 pcs (150 g) for Alex, 216 kcal, and 1 pcs (75 g) for Kim, 108 kcal."},
+		{"eat", second, "Logged for lunch: Brioche, 1 pcs (75 g) for Kim, 108 kcal."},
+		{"correct_meal", ate2("brioche", "", "", "", "to_food", "wholemeal buns"), "Removed from lunch: Brioche, 2 pcs (150 g) for Alex, and 1 pcs (75 g) for Kim, and 1 pcs (75 g) for Kim. Logged for lunch: Wholemeal buns, 2 pcs (100 g) each for Alex and Kim, 144 kcal each."},
+		{"correct_meal", ate2("wholemeal buns", "", "", "3 pcs", "to_food", "skyr"), "? How many grams does one piece of Skyr Natur (Milbona) weigh?"},
+		{"correct_meal", ate2("wholemeal buns", "", "", "", "to_food", "skyr"), "Removed from lunch: Wholemeal buns, 2 pcs (100 g) each for Alex and Kim. Logged for lunch: Skyr Natur (Milbona), 100 g each for Alex and Kim, 144 kcal each."},
+	})
+	k.expectLevels(t, "the fridge follows", "Brioche have, 6 pcs; Eier Größe M have, 10 pcs; Falafel have, 500 g; Marmorkuchen have, 500 g; Milk have, 1 l; Oat drink have, 800 ml; Pommes frites have, 500 g; Skyr Natur (Milbona) have, 300 g; Wholemeal buns have, 6 pcs; Zitronenkuchen have, 500 g")
 }
 
 func TestChangingTheFridgeAndTheShoppingList(t *testing.T) {
