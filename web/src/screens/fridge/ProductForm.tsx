@@ -13,7 +13,7 @@ import { useBusy } from "../../ui/useBusy";
 import { fillIn, type PackageField, packageOf } from "./package";
 import { choosePhoto, toBase64 } from "./photo";
 import { PhotoViewer } from "./PhotoViewer";
-import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
+import { categories, type Draft, emojiOf, pictureUrl, type Product, stocks } from "./products";
 import { changeUnit, exampleOf, formatQuantity, readQuantity, type Unit, weighedIn } from "./quantity";
 
 const units = [
@@ -73,6 +73,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const [imageBefore] = useState(saved?.image);
   const newImage = draft.image !== imageBefore; // otherwise it is the one that the fridge shows now, also when somebody chooses another one meanwhile
   const image = newImage ? draft.image : saved?.image;
+  const hasPhotos = saved !== undefined && saved.photo_count > 0; // also without a picture, when all of them show other products as well
   const [photos, setPhotos] = useState(start.photos ?? []); // to save with it, behind its picture
   const [looking, setLooking] = useState(false);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
@@ -176,9 +177,9 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   return (
     <Sheet title={id ? "Edit product" : "New product"} onClose={onClose}>
       <View style={styles.identity}>
-        {image && (
+        {(image || hasPhotos) && (
           <Pressable role="button" aria-label="All photos" disabled={newImage || !saved} onPress={() => setLooking(true)}>
-            <Image aria-label="Product picture" source={{ uri: pictureUrl(image) }} style={styles.picture} />
+            {image ? <Image aria-label="Product picture" source={{ uri: pictureUrl(image) }} style={styles.picture} /> : <Text style={[styles.picture, styles.emoji]}>{emojiOf(draft.category)}</Text>}
           </Pressable>
         )}
         <Field aria-label="Product name" placeholder="Name" value={draft.name} onChangeText={(name) => set({ name })} autoFocus={draft.name === ""} />
@@ -269,6 +270,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   identity: { flexDirection: "row", alignItems: "center", gap: 8 },
   picture: { width: 56, height: 56, borderRadius: 8 },
+  emoji: { fontSize: 26, textAlign: "center", lineHeight: 44 },
   fill: { flex: 1 },
   amount: { flexGrow: 1, flexBasis: 220, gap: 4 },
   label: { color: color.muted, fontSize: 14 },
