@@ -174,7 +174,7 @@ func (t *Talk) Remind(result string) error {
 func (t *Talk) Urge(words string) error {
 	t.writing.Lock()
 	defer t.writing.Unlock()
-	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Text: "(From the app, not from a person:) You have said that you do something, but you have not called kitchen, so nothing has happened. Call it now for what they have said: " + words})
+	return t.session.SendRealtimeInput(genai.LiveRealtimeInput{Text: "(From the app, not from a person:) You have said that you do something, but you have not called kitchen, so nothing has happened. Call it now for what they have said, also a moment before. When there is nothing to do, tell them that it is not done: " + words})
 }
 
 // Next waits for the next moment.

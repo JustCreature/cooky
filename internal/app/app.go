@@ -120,7 +120,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 
 	actions := service.NewActions(service.ActionServices{
 		Macros: macros, Fridge: fridge, Recipes: recipes, Notes: improviser, Cooking: cooking, Timers: timers, Clock: clock, Home: home, Ambient: ambient, Feedback: feedback,
-		Scanner: scanner, Matcher: matcher, Assistant: assistant, Settings: settings, Zone: cfg.Zone, Now: now,
+		Scanner: scanner, Estimates: estimator, Matcher: matcher, Assistant: assistant, Settings: settings, Zone: cfg.Zone, Now: now,
 	})
 	local := &handler.Local{} // the assistant calls the endpoints, and one of the endpoints is the assistant
 	operator := service.NewOperator(talking, looking, hurried, local, scanner, macros, repo.NewChats(db), settings, actions, cfg.Zone, now)
@@ -140,7 +140,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
 			service.NewGroceries(scanner, fridge, matcher, looking), operator, mediaRecipes, feedback, macros, now)
-		talk = chat.Run
+		talk, actions.Write = chat.Run, chat.Tell
 		jobs = append(jobs, talk)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify

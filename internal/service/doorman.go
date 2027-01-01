@@ -252,7 +252,7 @@ func (d *doorman) judged(question string, limit float64) verdict {
 	picks, err := d.judge.Choose(d.ctx, situation, map[string]gemini.Choice{"meant": {
 		Question: question,
 		Options: map[string]string{
-			"assistant": "The assistant: a question or an order that it can fulfil, or a report about what they ate, bought, need or ran out of, which it writes down",
+			"assistant": "The assistant: a question or an order that it can fulfil, or a report about what they ate, bought, need or ran out of, or what its app does wrong or cannot do yet, which it writes down",
 			"other":     "The other person, somebody on the phone, or nobody: private talk, a request that needs hands, a radio",
 		},
 	}})

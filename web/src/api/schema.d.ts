@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product */
+        /** Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product, and the values of food that only recipes have */
         post: operations["action-change_product"];
         delete?: never;
         options?: never;
@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was */
+        /** Something in the diary is wrong: how much somebody had, how many calories it has, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself */
         post: operations["action-correct_meal"];
         delete?: never;
         options?: never;
@@ -134,6 +134,23 @@ export interface paths {
         put?: never;
         /** Get what is not written below. You answer after that */
         post: operations["action-look_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write to the other person in Telegram, when somebody wants them to know something now */
+        post: operations["action-message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1940,13 +1957,15 @@ export interface components {
             minutes?: number;
             /** @description Of the timer, such as Eggs, when they have said one */
             name?: string;
+            /** @description With rename */
+            new_name?: string;
             /** Format: int64 */
             seconds?: number;
             /**
-             * @description prepare: it waits until somebody starts it. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left
+             * @description start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name
              * @enum {string}
              */
-            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "left" | "add" | "warn";
+            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "remove" | "left" | "add" | "warn" | "rename";
         };
         Cook: {
             /**
@@ -2023,6 +2042,11 @@ export interface components {
              */
             kcal?: number;
             /**
+             * @description When only the calories are too high or too low: by how much. The amounts stay, so person1 and person2 are =
+             * @example -30%
+             */
+            kcal_by?: string;
+            /**
              * @description Where it is now
              * @enum {string}
              */
@@ -2056,7 +2080,7 @@ export interface components {
              */
             to_meal?: "breakfast" | "lunch" | "dinner" | "snack";
             /**
-             * @description Who has really eaten it
+             * @description Only when it was somebody else: who has really eaten it
              * @enum {string}
              */
             to_person?: "person1" | "person2";
@@ -2259,7 +2283,7 @@ export interface components {
             /** @description Only for food with a photo of its package */
             package?: components["schemas"]["EatenPackage"];
             /**
-             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
+             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, 2 slices, 1 plate, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
              * @example 100 g
              */
             person1?: string;
@@ -2274,11 +2298,11 @@ export interface components {
              */
             piece?: string;
             /**
-             * @description With % of a product: how much of it they have shared, when that was not the whole package
+             * @description With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% when they say that they had half of what is there. Leave it out when they had all of it
              * @example 330 g
              */
             shared?: string;
-            /** @description Needed for food that is not in the list, as you estimate it. Leave it out for all other food, unless a nutrition table is on a photo */
+            /** @description Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo */
             values?: components["schemas"]["FoodValues"];
         };
         EatInputBody: {
@@ -2327,7 +2351,7 @@ export interface components {
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /**
-             * @description What the packaging says about its size
+             * @description What the packaging says about its size, and empty when no photo shows that
              * @example 4 pcs, 400 g
              */
             holds?: string;
@@ -2476,7 +2500,7 @@ export interface components {
             /** Format: double */
             kcal: number;
             /**
-             * @description The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g
+             * @description The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g. Raw when they have said a raw weight
              * @example 1 pcs
              */
             of: string;
@@ -3552,6 +3576,8 @@ export interface components {
             amount: string;
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @description Only when it takes the place of another ingredient of the recipe: the name of that one. Without an amount, there is as much of it as there was of the other */
+            instead_of?: string;
             /** @description As in the fridge, when it is there */
             name: string;
         };
@@ -3610,6 +3636,7 @@ export interface components {
             stops: components["schemas"]["Stop"][];
         };
         SaveRecipe: {
+            /** @description When they have said what is in it. For an idea, such as something with mushrooms, use invent instead */
             ingredients?: components["schemas"]["RecipeItem"][] | null;
             /** @description Instead of ingredients and steps: what they feel like, in their words, when the app should think of a recipe itself. That takes a minute */
             invent?: string;
@@ -3649,6 +3676,20 @@ export interface components {
             product_id?: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        SendMessage: {
+            /**
+             * @description Who sends it, when that is known
+             * @enum {string}
+             */
+            from?: "person1" | "person2";
+            /** @description In their words */
+            text: string;
+            /**
+             * @description Who gets it
+             * @enum {string}
+             */
+            to: "person1" | "person2";
         };
         Session: {
             /** Format: int64 */
@@ -4536,6 +4577,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LookUp"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessage"];
             };
         };
         responses: {

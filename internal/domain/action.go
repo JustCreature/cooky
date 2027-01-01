@@ -25,19 +25,19 @@ type Eat struct {
 	Food      string        `json:"food" minLength:"1" maxLength:"120" doc:"One product or recipe, with its name from the list. When several fit, only the word that they have used, and the app asks. When none fits, a short name such as Döner"`
 	Meal      string        `json:"meal" enum:"breakfast,lunch,dinner,snack" doc:"When they have not said it, the one that fits the time and what was said before"`
 	Date      string        `json:"date,omitempty" format:"date" doc:"Only when it was not today"`
-	Person1   string        `json:"person1,omitempty" maxLength:"60" example:"100 g" doc:"What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"`
+	Person1   string        `json:"person1,omitempty" maxLength:"60" example:"100 g" doc:"What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, 2 slices, 1 plate, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"`
 	Person2   string        `json:"person2,omitempty" maxLength:"60" example:"50%" doc:"The same for person2"`
-	Shared    string        `json:"shared,omitempty" maxLength:"60" example:"330 g" doc:"With % of a product: how much of it they have shared, when that was not the whole package"`
+	Shared    string        `json:"shared,omitempty" maxLength:"60" example:"330 g" doc:"With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% when they say that they had half of what is there. Leave it out when they had all of it"`
 	Again     bool          `json:"again,omitempty" doc:"true: a second portion, on top of what the diary has, such as another 100 g or one more. false: they report the same meal once more or correct it, and the amount in the diary changes to this one"`
 	Elsewhere bool          `json:"elsewhere,omitempty" doc:"It is not from this kitchen, but from a restaurant or a snack bar"`
 	Piece     string        `json:"piece,omitempty" maxLength:"60" example:"20 g" doc:"What one piece weighs, when they have said that"`
-	Values    *FoodValues   `json:"values,omitempty" doc:"Needed for food that is not in the list, as you estimate it. Leave it out for all other food, unless a nutrition table is on a photo"`
+	Values    *FoodValues   `json:"values,omitempty" doc:"Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo"`
 	Package   *EatenPackage `json:"package,omitempty" doc:"Only for food with a photo of its package"`
 }
 
 // FoodValues are the values of food that the fridge does not know.
 type FoodValues struct {
-	Of string `json:"of" maxLength:"60" example:"1 pcs" doc:"The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g"`
+	Of string `json:"of" maxLength:"60" example:"1 pcs" doc:"The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g. Raw when they have said a raw weight"`
 	GivenMacros
 	Source     string `json:"source,omitempty" enum:"estimate,label,manual" default:"estimate" doc:"label: from a nutrition table. manual: the person has said them"`
 	Confidence *int   `json:"confidence,omitempty" minimum:"0" maximum:"100" doc:"How sure you are"`
@@ -72,7 +72,7 @@ func (v *FoodValues) Per100() (FoodValues, bool) {
 // EatenPackage is the package that some food came from.
 type EatenPackage struct {
 	Barcode  string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Only from files"`
-	Holds    string   `json:"holds,omitempty" maxLength:"60" example:"4 pcs, 400 g" doc:"What the packaging says about its size"`
+	Holds    string   `json:"holds,omitempty" maxLength:"60" example:"4 pcs, 400 g" doc:"What the packaging says about its size, and empty when no photo shows that"`
 	Category string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
 	Photo    string   `json:"photo,omitempty" maxLength:"60" doc:"The number of the photo that shows its front best"`
 	Photos   []string `json:"photos,omitempty" maxItems:"30" doc:"Names of all other uploaded photos that show it"`
@@ -87,10 +87,11 @@ type CorrectMeal struct {
 	Person2    string   `json:"person2,omitempty" maxLength:"60" doc:"The same for person2"`
 	Part       string   `json:"part,omitempty" maxLength:"120" doc:"Only when one ingredient of a dish was different, such as the fries: its name. Otherwise an empty text, also when somebody had more or less of the dish"`
 	PartAmount string   `json:"part_amount,omitempty" maxLength:"60" example:"200 g" doc:"With part: how much of it was in the whole dish, for both. 0 when there was none in it"`
-	ToPerson   string   `json:"to_person,omitempty" enum:"person1,person2" doc:"Who has really eaten it"`
+	ToPerson   string   `json:"to_person,omitempty" enum:"person1,person2" doc:"Only when it was somebody else: who has really eaten it"`
 	ToMeal     string   `json:"to_meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"The right meal"`
 	ToDate     string   `json:"to_date,omitempty" format:"date" doc:"The right day"`
 	ToFood     string   `json:"to_food,omitempty" maxLength:"120" doc:"What it really was, as in eat"`
+	KcalBy     string   `json:"kcal_by,omitempty" maxLength:"60" example:"-30%" doc:"When only the calories are too high or too low: by how much. The amounts stay, so person1 and person2 are ="`
 	Kcal       *float64 `json:"kcal,omitempty" minimum:"0" maximum:"20000" doc:"What this portion had, when the person knows that better"`
 	Protein    *float64 `json:"protein,omitempty" minimum:"0" maximum:"2000"`
 	Fat        *float64 `json:"fat,omitempty" minimum:"0" maximum:"2000"`
@@ -136,7 +137,7 @@ type Wanted struct {
 // SaveRecipe writes down a new recipe.
 type SaveRecipe struct {
 	Title       string       `json:"title" minLength:"1" maxLength:"200"`
-	Ingredients []RecipeItem `json:"ingredients,omitempty" maxItems:"100"`
+	Ingredients []RecipeItem `json:"ingredients,omitempty" maxItems:"100" doc:"When they have said what is in it. For an idea, such as something with mushrooms, use invent instead"`
 	Steps       []RecipeStep `json:"steps,omitempty" maxItems:"50" doc:"What they have said, or how it is usually cooked, in a few steps"`
 	Servings    int          `json:"servings,omitempty" minimum:"1" maximum:"50" doc:"2 when they have not said it"`
 	Minutes     int          `json:"minutes,omitempty" minimum:"0" maximum:"6000" doc:"How long all of it takes"`
@@ -146,9 +147,10 @@ type SaveRecipe struct {
 
 // RecipeItem is an ingredient in the words of a person.
 type RecipeItem struct {
-	Name     string `json:"name" minLength:"1" maxLength:"120" doc:"As in the fridge, when it is there"`
-	Amount   string `json:"amount" maxLength:"60" example:"300 g" doc:"In g, ml, pcs, tbsp, tsp or pack, and empty when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"`
-	Category string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+	Name      string `json:"name" minLength:"1" maxLength:"120" doc:"As in the fridge, when it is there"`
+	Amount    string `json:"amount" maxLength:"60" example:"300 g" doc:"In g, ml, pcs, tbsp, tsp or pack, and empty when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"`
+	Category  string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+	InsteadOf string `json:"instead_of,omitempty" maxLength:"120" doc:"Only when it takes the place of another ingredient of the recipe: the name of that one. Without an amount, there is as much of it as there was of the other"`
 }
 
 // RecipeStep is a step of a recipe that is new or changes.
@@ -216,11 +218,12 @@ type LookUp struct {
 
 // ControlTimers does something with timers.
 type ControlTimers struct {
-	What    string `json:"what" enum:"start,prepare,stopwatch,pause,continue,stop,left,add,warn" doc:"prepare: it waits until somebody starts it. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left"`
+	What    string `json:"what" enum:"start,prepare,stopwatch,pause,continue,stop,remove,left,add,warn,rename" doc:"start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name"`
 	Name    string `json:"name,omitempty" maxLength:"60" doc:"Of the timer, such as Eggs, when they have said one"`
 	Minutes int    `json:"minutes,omitempty" minimum:"-1440" maximum:"1440" doc:"With pause, continue, stop and left only to say which timer: the one with 3 minutes"`
 	Seconds int    `json:"seconds,omitempty" minimum:"-3600" maximum:"3600"`
 	All     bool   `json:"all,omitempty" doc:"All timers"`
+	NewName string `json:"new_name,omitempty" maxLength:"60" doc:"With rename"`
 }
 
 // ChangeTask changes the kitchen tasks.
@@ -228,6 +231,13 @@ type ChangeTask struct {
 	Title  string `json:"title" minLength:"1" maxLength:"200" doc:"Short, such as Water the basil"`
 	Done   bool   `json:"done,omitempty" doc:"It is done"`
 	Remove bool   `json:"remove,omitempty" doc:"Nobody has to do it any more"`
+}
+
+// SendMessage is for the other person, who is not in the kitchen.
+type SendMessage struct {
+	To   string `json:"to" enum:"person1,person2" doc:"Who gets it"`
+	From string `json:"from,omitempty" enum:"person1,person2" doc:"Who sends it, when that is known"`
+	Text string `json:"text" minLength:"1" maxLength:"1000" doc:"In their words"`
 }
 
 // GiveFeedback is about the app itself.

@@ -226,6 +226,9 @@ func (p plan) answer(told bool) string {
 	if told && len(p.Actions) > 0 { // some models say once more what they have done, before they know whether it was
 		return p.Rest
 	}
+	if rest := strings.TrimSpace(p.Rest); len(p.Actions) == 0 && !strings.Contains(p.Reply, rest) { // "Here is what Alex has eaten", and the list was only there
+		return strings.TrimSpace(p.Reply + " " + rest)
+	}
 	return p.Reply
 }
 
@@ -396,6 +399,7 @@ type work struct {
 	opened   string          // the area that the assistant works in
 	packages int             // that somebody ate from, in this plan
 	changed  bool
+	returned []called          // products that a correction of the diary has put back into the fridge
 	bought   bool              // they have told what they bought
 	counted  map[int64]float64 // how much of it is in the fridge already, by product. Photos of it must not add it again
 }
@@ -436,7 +440,16 @@ func (w *work) do(ctx context.Context, p plan) (string, bool) {
 			w.remember("not done yet: %s", key)
 			continue
 		}
+		if name == "change_product" && action["add"] != nil && len(closest(fmt.Sprint(action["product"]), w.returned)) > 0 {
+			slog.InfoContext(ctx, "the meal has brought this back already", "product", action["product"])
+			continue // "remove the lunch, and put it back into the fridge" was there twice
+		}
 		outcome, refusal := w.own(ctx, name, action)
+		if name == "correct_meal" {
+			for _, product := range returned(outcome.Receipts) {
+				w.returned = append(w.returned, called{name: product})
+			}
+		}
 		switch {
 		case refusal != "":
 			wrong, results = wrong+1, append(results, key+"\nThe app refused it, and nothing has changed: "+refusal)
@@ -587,8 +600,10 @@ func (w *work) call(ctx context.Context, calls []operatorCall, results *[]string
 }
 
 // answeredBy reports whether a reply is all that the person wanted. Without a text, nobody has said yet what the files are
-// for, and after a question of the assistant, the next message is about them as well.
-func (r Request) answeredBy(reply string) bool { return r.Text != "" && !strings.Contains(reply, "?") }
+// for, and after a question of the assistant, the next message is about them as well. "Hello!" is no answer about the photo before it.
+func (r Request) answeredBy(reply string) bool {
+	return r.Text != "" && r.Open == 0 && !strings.Contains(reply, "?")
+}
 
 // withEarlier returns the newest files of the chat, the ones of the message last.
 func (r Request) withEarlier(ctx context.Context) ([]domain.ChatFile, error) {
@@ -814,11 +829,35 @@ var decisions = map[string][]string{
 	"eat": {"again", "person1", "person2"}, "correct_meal": {"part", "person1", "person2"}, "cook": {"food", "amount"}, "save_recipe": {"ingredients", "steps"},
 }
 
+// seenPackage is the package of an action for the model, which only knows the numbers of the photos. In a free text it wrote thoughts about them, and the size as well.
+func seenPackage(schema any) any {
+	pack, ok := schema.(map[string]any)
+	if !ok {
+		return schema
+	}
+	pack = maps.Clone(pack)
+	fields := maps.Clone(pack["properties"].(map[string]any))
+	numbers := make([]string, mostPhotos)
+	for i := range numbers {
+		numbers[i] = strconv.Itoa(i + 1)
+	}
+	fields["photo"] = choice(numbers...)
+	delete(fields, "photos") // the app finds them
+	pack["properties"], pack["required"] = fields, []string{"holds", "photo"}
+	pack["propertyOrdering"] = []string{"holds", "photo", "barcode", "category"}
+	return pack
+}
+
+const mostPhotos = 10 // in one question
+
 // actionSchema adds the name of an action to its fields. It has to come first, because everything after it depends on it.
 func actionSchema(name string, fields map[string]any, files bool) map[string]any {
 	properties, order := map[string]any{"do": choice(name)}, []string{}
 	for field, schema := range fields["properties"].(map[string]any) {
 		if field != "package" || files || name != "eat" { // without a photo, nobody has seen one
+			if field == "package" && name == "eat" {
+				schema = seenPackage(schema)
+			}
 			properties[field], order = schema, append(order, field)
 		}
 	}
@@ -960,6 +999,9 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 	}
 	if r.Open > 0 {
 		fmt.Fprintf(&b, "\nNobody has said yet what the last %d photos or videos before this message are for. It can be about them.\n", r.Open)
+		if len(files) > 0 {
+			b.WriteString("They are attached again.\n")
+		}
 	}
 	language, err := s.settings.language(ctx) // again at the end: the messages before this one can be in others
 	if r.Text == "" {

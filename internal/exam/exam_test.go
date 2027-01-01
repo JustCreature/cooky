@@ -202,6 +202,12 @@ func TestTheChatHasPhotos(t *testing.T) {
 		exam, out, err := hold(t, f, Options{Cases: name})
 		if err != nil || len(exam.outcomes(passed)) != 1 {
 			t.Errorf("%s (%v):\n%s\n%s", name, err, out, encode(exam.Results))
+			continue
+		}
+		if turns := exam.Results[0].Talk; len(turns) == 2 { // the photo comes again, because nobody had explained it
+			if asked := turns[1].Questions[0].Asked; !strings.HasPrefix(asked, "(image/jpeg, ") || !strings.HasSuffix(asked, "half and half") {
+				t.Errorf("the results do not have the question, but %.300s", asked)
+			}
 		}
 	}
 }

@@ -26,11 +26,14 @@ type ActionServices struct {
 	Ambient   *Ambient
 	Feedback  *Feedback
 	Scanner   *Scanner
+	Estimates *Estimator
 	Matcher   *Matcher
 	Assistant *Assistant
 	Settings  *Settings
 	Zone      *time.Location
 	Now       func() time.Time
+
+	Write func(ctx context.Context, person, text string) error // in Telegram. Nil without a bot, which comes after the actions
 }
 
 // Actions does what the assistant wants: a few complete things, such as logging a meal for both people. A model only says what somebody wants, in the words
@@ -135,7 +138,11 @@ func spelled(said string, p *domain.Product) string {
 }
 
 // closest returns the places of what somebody can mean with a name. The first way to compare them that finds anything counts, so "Milk" is not the "Oat milk".
-func closest(said string, all []called) []int {
+func closest(said string, all []called) []int { return compared(said, all, false) }
+
+// compared is closest, or only what has the same name. What people talk about is usually there, but what they buy can be new: "bread" became the
+// wraps, because these are a "protein bread".
+func compared(said string, all []called, strict bool) []int {
 	words := tokens(said)
 	if len(words) == 0 {
 		return nil
@@ -143,7 +150,7 @@ func closest(said string, all []called) []int {
 	every := func(words []string, fits func(string) bool) bool {
 		return len(words) > 0 && !slices.ContainsFunc(words, func(word string) bool { return !fits(word) })
 	}
-	for _, fits := range []func(called) bool{
+	for way, fits := range []func(called) bool{
 		func(c called) bool { return sameName(c.name, said) },
 		func(c called) bool { return domain.Fulfils(c.name, said) },
 		func(c called) bool {
@@ -169,6 +176,9 @@ func closest(said string, all []called) []int {
 			return every(tokens(c.name), func(word string) bool { return slices.Contains(words, word) })
 		},
 	} {
+		if strict && way >= 6 { // from here on, a part of the name is enough
+			return nil
+		}
 		var found []int
 		for i, c := range all {
 			if fits(c) {
@@ -252,6 +262,35 @@ func (s *Actions) recognise(ctx context.Context, k kitchen, said string) *domain
 	return matches[0].product
 }
 
+// sameProducts are the products that are called like that, and not only something similar.
+func (k kitchen) sameProducts(said string) (same []domain.Product) {
+	all := make([]called, len(k.products))
+	for i, p := range k.products {
+		all[i] = productCalled(p)
+	}
+	for _, at := range compared(said, all, true) {
+		same = append(same, k.products[at])
+	}
+	return same
+}
+
+// bought returns the product that somebody has bought again, or nil when it is new.
+func (s *Actions) bought(ctx context.Context, k kitchen, said string) *domain.Product {
+	if found := k.sameProducts(said); len(found) == 1 {
+		return &found[0]
+	}
+	quick, cancel := context.WithTimeout(ctx, matchTime)
+	defer cancel()
+	matches, err := s.Matcher.match(quick, []purchase{{name: said}}, k.products, nil)
+	if err != nil { // then something similar is better than the same milk twice
+		slog.WarnContext(ctx, "a purchase was not compared with the fridge", "err", err)
+		if similar := k.findProducts(said); len(similar) == 1 {
+			return &similar[0]
+		}
+	}
+	return matches[0].product
+}
+
 // theProduct returns the product that somebody means. The outcome is set when the app has to ask, and both are nil when there is no such product.
 func (s *Actions) theProduct(ctx context.Context, k kitchen, said string) (*domain.Product, *domain.Outcome) {
 	found := k.findProducts(said)
@@ -295,6 +334,8 @@ func (k kitchen) amountOf(p domain.Product, had domain.Had, shared string) (amou
 		whole := domain.Had{Unit: d.DefaultUnit}
 		if together, ok := domain.ParseHad(shared); ok && together.Percent == 0 && together.Amount > 0 {
 			whole = together
+		} else if ok && together.Percent > 0 && p.Left() > 0 { // "half of what we have"
+			whole.Amount = p.Left() * together.Percent / 100
 		} else if d.Package != nil {
 			if whole.Amount = *d.Package; p.Left() > 0 { // nobody can eat more than there is
 				whole.Amount = min(whole.Amount, p.Left())

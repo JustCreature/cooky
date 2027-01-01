@@ -563,7 +563,7 @@ func TestWhatIsWantedTogetherIsAnsweredOnce(t *testing.T) {
 	}
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("Set timers for three, four and five minutes."), `{"toolCall":{"functionCalls":[`+timer(3)+`,`+timer(4)+`]}}`, `{"toolCall":{"functionCalls":[`+timer(5)+`]}}`)
-		for i, want := range [][]string{{"SILENT", "Timer, 3 minutes"}, {"SILENT", "Timer 2, 4 minutes"}, {"WHEN_IDLE", "Timer, 3 minutes", "Timer 2, 4 minutes", "Timer 3, 5 minutes"}} {
+		for i, want := range [][]string{{"SILENT", "Timer 1, 3 minutes"}, {"SILENT", "Timer 2, 4 minutes"}, {"WHEN_IDLE", "Timer 1, 3 minutes", "Timer 2, 4 minutes", "Timer 3, 5 minutes"}} {
 			answer := gemini.hear("toolResponse")
 			for _, part := range want {
 				if !strings.Contains(answer, part) {
@@ -575,5 +575,5 @@ func TestWhatIsWantedTogetherIsAnsweredOnce(t *testing.T) {
 	})
 	conn, _ := k.converse(t, false, k.URL)
 	happenings(t, conn)
-	k.expectTimers(t, "at the end", "Timer 180, Timer 2 240, Timer 3 300")
+	k.expectTimers(t, "at the end", "Timer 1 180, Timer 2 240, Timer 3 300")
 }

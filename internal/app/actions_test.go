@@ -94,7 +94,7 @@ func TestEating(t *testing.T) {
 		{"eat", ate2("falafel", "lunch", "2 pcs", ""), "? How many grams does one piece of Falafel weigh?"},
 		{"eat", ate2("falafel", "lunch", "2 pcs", "", "piece", "20 g"), "Logged for lunch: Falafel, 2 pcs (40 g) for Alex, 58 kcal."},
 		{"eat", ate2("skyr", "breakfast", "100 g", "100 g", "date", "2026-12-26"), "! That day has not come yet, so nothing is in the diary."},
-		{"eat", ate2("Döner", "lunch", "", "1 pcs"), "422"}, // the model has to say what it has
+		{"eat", ate2("Döner", "lunch", "", "1 pcs"), "503"}, // nobody can estimate it now
 		{"eat", ate2("skyr", "snack", "9 pack", ""), "422"}, // nobody eats 9 kg
 	})
 	second := ate2("skyr", "breakfast", "150 g", "0") // Kim had none of that
@@ -103,7 +103,7 @@ func TestEating(t *testing.T) {
 	k.expectLevels(t, "eaten once", "Eier Größe M have, 8 pcs; Falafel have, 460 g; Marmorkuchen have, 500 g; Pommes frites have, 400 g; Skyr Natur (Milbona) low, 150 g; Zitronenkuchen have, 500 g")
 	k.steps(t, []step{
 		{"eat", ate2("skyr", "breakfast", "200 g", ""), "Changed for breakfast: Skyr Natur (Milbona), 200 g for Alex, 288 kcal, instead of 100 g + 150 g."},
-		{"eat", ate2("skyr", "breakfast", "0", "nothing"), "Removed from breakfast: Skyr Natur (Milbona), 200 g for Alex, and 100 g for Kim."},
+		{"eat", ate2("skyr", "breakfast", "0", "nothing"), "Removed from breakfast: Skyr Natur (Milbona), 200 g for Alex, and 100 g for Kim. It is back in the fridge."},
 	})
 	k.expectLevels(t, "no skyr", "Eier Größe M have, 8 pcs; Falafel have, 460 g; Marmorkuchen have, 500 g; Pommes frites have, 400 g; Skyr Natur (Milbona) have, 500 g; Zitronenkuchen have, 500 g")
 }
@@ -209,7 +209,7 @@ func TestEatingARecipe(t *testing.T) {
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "cheddar", "part_amount", "0"), "There is no cheddar in Egg and Chips."},
 		{"correct_meal", ate2("Egg and Chips", "", "", "", "part", "Eier", "part_amount", "0 g"), "Changed for dinner: Egg and Chips without Eier Größe M, 60% for Alex, 86 kcal, and 40% for Kim, 58 kcal." + without},
 		{"correct_meal", ate2("Egg and Chips", "", "0", "40 g", "part", "lemon cake", "part_amount", "100 g"), "Changed for dinner: Egg and Chips without Zitronenkuchen, 60% for Alex, 0 kcal." + without}, // 40 g is a normal portion for Kim
-		{"eat", ate2("Egg and Chips", "dinner", "0", "0"), "Removed from dinner: Egg and Chips, 60% for Alex, and 40% for Kim."},
+		{"eat", ate2("Egg and Chips", "dinner", "0", "0"), "Removed from dinner: Egg and Chips, 60% for Alex, and 40% for Kim. It is back in the fridge."},
 		{"eat", ate2("Egg and Chips", "dinner", "50%", "50%"), "Logged for dinner: Egg and Chips, 50% each for Alex and Kim, 302 kcal each." + without}, // as the recipe says
 	})
 	if saved := k.saved(t, recipe.ID); len(saved.Ingredients) != 3 || saved.Ingredients[0].Amount != 300 {
@@ -234,14 +234,14 @@ func TestCorrectingTheDiary(t *testing.T) {
 		{"correct_meal", ate2("Skyr", "lunch", "0", "60 g"), "Changed as a snack: Skyr Natur (Milbona), 60 g for Kim, 86 kcal, instead of 50 g."}, // it was Kim, and not at lunch
 		{"correct_meal", ate2("Skyr", "", "50 g", "", "to_person", "person1"), "Changed as a snack: Skyr Natur (Milbona), 50 g for Alex, 72 kcal, instead of 60 g."},
 		{"correct_meal", ate2("skyr", "", "", ""), "422"},
-		{"correct_meal", ate2("skyr", "", "", "", "to_food", "lemon cake"), "Removed from the snacks: Skyr Natur (Milbona), 50 g for Alex. Logged as a snack: Zitronenkuchen, 50 g for Alex, 72 kcal."},
+		{"correct_meal", ate2("skyr", "", "", "", "to_food", "lemon cake"), "Removed from the snacks: Skyr Natur (Milbona), 50 g for Alex. It is back in the fridge. Logged as a snack: Zitronenkuchen, 50 g for Alex, 72 kcal."},
 		{"eat", ate2("lemon cake", "lunch", "50 g", "50 g"), "Logged for lunch: Zitronenkuchen, 50 g each for Alex and Kim, 72 kcal each."},
 		{"correct_meal", ate2("lemon cake", "lunch", "20 g", "0"), "Changed for lunch: Zitronenkuchen, 20 g for Alex, 29 kcal, instead of 50 g. Kim is still in the diary with 50 g. Shall I remove that as well?"},
-		{"correct_meal", ate2("lemon cake", "lunch", "", "0"), "Removed from lunch: Zitronenkuchen, 50 g for Kim."}, // "yes"
+		{"correct_meal", ate2("lemon cake", "lunch", "", "0"), "Removed from lunch: Zitronenkuchen, 50 g for Kim. It is back in the fridge."}, // "yes"
 		{"eat", ate2("lemon cake", "lunch", "", "50 g"), "Logged for lunch: Zitronenkuchen, 50 g for Kim, 72 kcal."},
 		{"correct_meal", ate2("lemon cake", "lunch", "50 g", "="), "Changed for lunch: Zitronenkuchen, 50 g for Alex, 72 kcal, instead of 20 g."},
 		{"correct_meal", ate2("cake", "", "0", ""), "? Which one do you mean: snack or lunch?"},
-		{"correct_meal", ate2("cake", "snack", "0", ""), "Removed from the snacks: Zitronenkuchen, 50 g for Alex."},
+		{"correct_meal", ate2("cake", "snack", "0", ""), "Removed from the snacks: Zitronenkuchen, 50 g for Alex. It is back in the fridge."},
 	})
 	kcal := ate2("cake", "lunch", "", "")
 	kcal["kcal"], kcal["person2"] = 100, "50 g"
@@ -264,12 +264,12 @@ func TestItWasOtherFood(t *testing.T) {
 	second["again"] = true
 	k.steps(t, []step{
 		{"eat", ate2("milk", "breakfast", "200 ml", ""), "Logged for breakfast: Milk, 200 ml for Alex, 288 kcal."},
-		{"correct_meal", ate2("milk", "", "", "", "to_food", "oat drink"), "Removed from breakfast: Milk, 200 ml for Alex. Logged for breakfast: Oat drink, 200 ml for Alex, 288 kcal."},
+		{"correct_meal", ate2("milk", "", "", "", "to_food", "oat drink"), "Removed from breakfast: Milk, 200 ml for Alex. It is back in the fridge. Logged for breakfast: Oat drink, 200 ml for Alex, 288 kcal."},
 		{"eat", ate2("brioche", "lunch", "2 pcs", "1 pcs"), "Logged for lunch: Brioche, 2 pcs (150 g) for Alex, 216 kcal, and 1 pcs (75 g) for Kim, 108 kcal."},
 		{"eat", second, "Logged for lunch: Brioche, 1 pcs (75 g) for Kim, 108 kcal."},
-		{"correct_meal", ate2("brioche", "", "", "", "to_food", "wholemeal buns"), "Removed from lunch: Brioche, 2 pcs (150 g) for Alex, and 1 pcs (75 g) for Kim, and 1 pcs (75 g) for Kim. Logged for lunch: Wholemeal buns, 2 pcs (100 g) each for Alex and Kim, 144 kcal each."},
+		{"correct_meal", ate2("brioche", "", "", "", "to_food", "wholemeal buns"), "Removed from lunch: Brioche, 2 pcs (150 g) for Alex, and 1 pcs (75 g) for Kim, and 1 pcs (75 g) for Kim. It is back in the fridge. Logged for lunch: Wholemeal buns, 2 pcs (100 g) each for Alex and Kim, 144 kcal each."},
 		{"correct_meal", ate2("wholemeal buns", "", "", "3 pcs", "to_food", "skyr"), "? How many grams does one piece of Skyr Natur (Milbona) weigh?"},
-		{"correct_meal", ate2("wholemeal buns", "", "", "", "to_food", "skyr"), "Removed from lunch: Wholemeal buns, 2 pcs (100 g) each for Alex and Kim. Logged for lunch: Skyr Natur (Milbona), 100 g each for Alex and Kim, 144 kcal each."},
+		{"correct_meal", ate2("wholemeal buns", "", "", "", "to_food", "skyr"), "Removed from lunch: Wholemeal buns, 2 pcs (100 g) each for Alex and Kim. It is back in the fridge. Logged for lunch: Skyr Natur (Milbona), 100 g each for Alex and Kim, 144 kcal each."},
 	})
 	k.expectLevels(t, "the fridge follows", "Brioche have, 6 pcs; Eier Größe M have, 10 pcs; Falafel have, 500 g; Marmorkuchen have, 500 g; Milk have, 1 l; Oat drink have, 800 ml; Pommes frites have, 500 g; Skyr Natur (Milbona) have, 300 g; Wholemeal buns have, 6 pcs; Zitronenkuchen have, 500 g")
 }

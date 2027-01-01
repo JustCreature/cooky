@@ -43,7 +43,22 @@ func (k kitchen) tell(all []told, but string, receipts []domain.Receipt) string 
 			sentences = append(sentences, k.l.say(what, k.when(what, first), strings.TrimSpace(first.Name+" "+but)+", "+k.eaten(group)))
 		}
 	}
+	if names := returned(receipts); len(names) > 0 && slices.ContainsFunc(all, func(t told) bool { return t.what == lineRemoved }) {
+		sentences = append(sentences, k.l.say("It is back in the fridge."))
+	}
 	return strings.Join(append(sentences, k.missing(receipts)...), " ")
+}
+
+// returned are the products that the fridge has got back.
+func returned(receipts []domain.Receipt) (names []string) {
+	for _, r := range receipts {
+		for _, move := range r.Fridge {
+			if move.Returned != "" && !slices.Contains(names, move.Name) {
+				names = append(names, move.Name)
+			}
+		}
+	}
+	return names
 }
 
 // when says to which meal something belongs.

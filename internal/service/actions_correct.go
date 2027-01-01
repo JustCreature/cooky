@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,10 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 	if wholeOf(in.Part, in.Food) {
 		in.Part = ""
 	}
+	by, ok := percentMore(in.KcalBy)
+	if !ok {
+		return domain.Outcome{}, fmt.Errorf("%w: kcal_by must be like -30%% or +20%%, and not %q", domain.ErrInvalid, in.KcalBy)
+	}
 	entries, part, question, err := s.logged(ctx, k, in, all)
 	if question != nil || err != nil {
 		return *cmp.Or(question, &domain.Outcome{}), err
@@ -36,10 +41,13 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		in.Part = ""
 	}
 	in.Part = cmp.Or(in.Part, part)
-	if len(all) > 1 || in.ToPerson+in.ToMeal+in.ToDate+in.ToFood != "" || in.Kcal != nil { // "Kim had none" is true already when the diary has nothing for Kim
+	if len(all) > 1 || in.ToPerson+in.ToMeal+in.ToDate+in.ToFood+in.KcalBy != "" || in.Kcal != nil { // "Kim had none" is true already when the diary has nothing for Kim
 		all = slices.DeleteFunc(all, func(e eater) bool {
 			return e.had.Nothing() && !slices.ContainsFunc(entries, func(o domain.MacroEntry) bool { return o.Person == e.person })
 		})
+	}
+	if in.ToPerson != "" && in.Person1 == rightAmount && in.Person2 == rightAmount && slices.ContainsFunc(entries, func(e domain.MacroEntry) bool { return e.Person != entries[0].Person }) {
+		return domain.Outcome{}, fmt.Errorf("%w: = says that the diary is right about both, and to_person would give everything to one of them. When only the calories are wrong, send kcal_by or kcal instead. When one of them had none, send 0 for that person", domain.ErrInvalid)
 	}
 	day, err := s.Macros.Day(ctx, entries[0].Date)
 	if err != nil {
@@ -98,10 +106,13 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 		return b.part(ctx, entries, in)
 	case in.ToFood != "":
 		return b.other(ctx, entries, in)
-	case in.ToPerson+in.ToMeal+in.ToDate == "" && in.Kcal == nil && len(all) == 0:
+	case in.ToPerson+in.ToMeal+in.ToDate+in.KcalBy == "" && in.Kcal == nil && len(all) == 0:
 		return domain.Outcome{}, fmt.Errorf("%w: say what was different", domain.ErrInvalid)
 	}
 	for _, i := range lessFirst(len(entries), func(i int) float64 { return b.growth(entries[i]) }) {
+		if in.KcalBy != "" {
+			in.Kcal = new(math.Round(entries[i].Kcal * by))
+		}
 		question, wrong := b.correct(ctx, entries[i], in)
 		if question != nil {
 			return *question, nil
@@ -274,11 +285,26 @@ func (b *bite) correct(ctx context.Context, e domain.MacroEntry, in domain.Corre
 	if in.Kcal != nil { // these are the values of what they have really had, so the amount does not change them again
 		change = domain.EntryChange{Person: in.ToPerson, Meal: in.ToMeal, Date: in.ToDate, Macros: typedOver(e, in)}
 	}
+	if had == nil && in.Kcal == nil && cmp.Or(in.ToPerson, e.Person) == e.Person && cmp.Or(in.ToMeal, e.Meal) == e.Meal && cmp.Or(in.ToDate, e.Date) == e.Date {
+		b.told = append(b.told, told{lineKnown, e.Line(), ""}) // "changed" would be a lie
+		return nil, nil
+	}
 	receipt, err := b.Macros.Correct(ctx, e.ID, change)
 	if err == nil {
 		b.note(told{lineChanged, receipt.Entries[0], was}, receipt)
 	}
 	return nil, err
+}
+
+// percentMore reads "-30%" as 0.7. An empty text changes nothing.
+func percentMore(text string) (times float64, ok bool) {
+	text = strings.ReplaceAll(strings.TrimSpace(text), " ", "")
+	if text == "" {
+		return 1, true
+	}
+	percent, err := strconv.ParseFloat(strings.Replace(strings.TrimSuffix(text, "%"), ",", ".", 1), 64)
+	times = 1 + percent/100
+	return times, err == nil && strings.HasSuffix(text, "%") && times > 0 && times <= 10
 }
 
 // typedOver are the values that a person knows better. Nutrients that they do not mention change with the calories.

@@ -52,10 +52,9 @@ func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration, wa
 	if lasts < 0 || lasts > domain.LongestTimer {
 		return t, fmt.Errorf("%w: a timer runs for a second to %d hours", domain.ErrInvalid, int(domain.LongestTimer.Hours()))
 	}
-	usual := "Stopwatch"
 	if lasts > 0 {
 		ends := now.Add(lasts)
-		t.EndsAt, usual = &ends, "Timer"
+		t.EndsAt = &ends
 	}
 	var err error
 	if waits {
@@ -78,7 +77,7 @@ func (s *Timers) Start(ctx context.Context, name string, lasts time.Duration, wa
 	if len(others) >= mostTimers {
 		return t, fmt.Errorf("%w: there are %d timers already, so remove one first", domain.ErrConflict, mostTimers)
 	}
-	t.Name = freeName(cmp.Or(shortName(name), usual), others)
+	t.Name = freeName(cmp.Or(shortName(name), "Timer 1"), others)
 	t, err = s.repo.Create(ctx, t)
 	t.Seconds = t.Counted(now)
 	if err == nil && t.EndsAt != nil {
@@ -180,12 +179,13 @@ func capital(name string) string {
 	return string(letters)
 }
 
-// freeName adds a number to a name that another timer has: "Eggs 2".
+// freeName adds a number to a name that another timer has: "Eggs 2". Without a name, they are "Timer 1", "Timer 2" and so on.
 func freeName(name string, others []domain.KitchenTimer) string {
 	taken := func(name string) bool {
 		return slices.ContainsFunc(others, func(t domain.KitchenTimer) bool { return strings.EqualFold(t.Name, name) })
 	}
 	free := name
+	name = strings.TrimSuffix(name, " 1")
 	for n := 2; taken(free); n++ {
 		free = fmt.Sprintf("%s %d", name, n)
 	}

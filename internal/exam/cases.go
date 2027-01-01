@@ -430,6 +430,81 @@ var cases = []Case{
 		Want: Want{Feedback: []string{"small"}},
 	},
 
+	// --- What went wrong on the last evening of the year ---
+	{
+		Name: "a dish from elsewhere, and nobody says what it has",
+		Talk: []Turn{say("Kim had a plate of goulash soup for lunch.")},
+		Want: Want{Diary: []Ate{{kim, lunch, "goulash|gulasch", between(180, 650)}}},
+	},
+	{
+		Name: "slices of something that is not in the fridge",
+		Talk: []Turn{say("Kim had two slices of pizza for lunch, and Alex one.")},
+		Want: Want{Diary: []Ate{{kim, lunch, "pizza", between(350, 900)}, {alex, lunch, "pizza", between(175, 450)}}},
+	},
+	{
+		Name: "a part of something heavy that is not in the fridge",
+		Talk: []Turn{say("We had a whole roast chicken from the market for dinner. Alex ate 60 percent of it and Kim 40.")},
+		Want: Want{Diary: []Ate{{alex, dinner, "chicken|hähnchen", between(600, 1700)}, {kim, dinner, "chicken|hähnchen", between(400, 1150)}}},
+	},
+	{
+		Name: "half of what is left of two things, for two people",
+		Talk: []Turn{
+			say("There are two cakes in the fridge. Add half of what we have of each cake as a snack, and split it evenly between Alex and Kim."),
+			ifAsked("Half of both cakes, the lemon cake and the marble cake, and half of that for each of them."),
+		},
+		Want: Want{
+			Diary: []Ate{
+				{alex, snack, "zitrone|lemon", of(lemon, 87.5)},
+				{kim, snack, "zitrone|lemon", of(lemon, 87.5)},
+				{alex, snack, "marmor|marble", of(marble, 75)},
+				{kim, snack, "marmor|marble", of(marble, 75)},
+			},
+			Fridge: []Stock{{What: lemon, Left: 175}, {What: marble, Left: 150}},
+		},
+	},
+	{
+		Name: "a meal that nobody had goes back into the fridge once",
+		Before: func(k *Kitchen) {
+			k.eat(today, alex, lunch, "Falafel Bällchen", 100)
+			k.eat(today, kim, lunch, "Falafel Bällchen", 50)
+		},
+		Talk: []Turn{say("Remove the falafel from the lunch of both of us today, and bring it back to the fridge.")},
+		Want: Want{Diary: []Ate{}, Fridge: []Stock{{What: "Falafel Bällchen", Left: 250}}},
+	},
+	{
+		Name:   "the calories of a meal are too high",
+		Before: func(k *Kitchen) { k.eat(today, alex, lunch, gouda, 100); k.eat(today, kim, lunch, gouda, 50) },
+		Talk:   []Turn{say("The calories of the gouda for lunch seem too high. Reduce them by 30 percent for both of us.")},
+		Want:   Want{Diary: []Ate{{alex, lunch, "gouda", about(245)}, {kim, lunch, "gouda", about(122.5)}}, Free: []string{inFridge}},
+	},
+	{
+		Name: "something from the fridge takes the place of an ingredient",
+		Talk: []Turn{say("In the lentil curry, we take the carrots from the fridge instead of the spinach.")},
+		Want: Want{Recipes: []Dish{{Was: curry, Title: curry, With: map[string]string{"carrot|karotte": "200 g", "spinach|spinat": gone}}}},
+	},
+	{
+		Name: "bought something new that is similar to what is there",
+		Talk: []Turn{say("I have bought a baguette and some goat cheese.")},
+		Want: Want{New: []string{"baguette", "goat|ziege"}},
+	},
+	{
+		Name: "three stopwatches that have to ring, without names",
+		Talk: []Turn{say("Create three stopwatches for 20, 25 and 30 minutes.")},
+		Want: Want{Timers: []Clock{{"", 20}, {"", 25}, {"", 30}}},
+	},
+	{
+		Name:   "remove all stopwatches",
+		Before: func(k *Kitchen) { k.stopwatch("Dough"); k.stopwatch("Sausages") },
+		Talk:   []Turn{say("Remove all the stopwatches.")},
+		Want:   Want{Timers: []Clock{}},
+	},
+	{
+		Name:   "rename a countdown",
+		Before: func(k *Kitchen) { k.timer("Timer 1", 20); k.timer("Timer 2", 30) },
+		Talk:   []Turn{say("Call the timer with 20 minutes potatoes.")},
+		Want:   Want{Timers: []Clock{{"potato|kartoffel", 20}, {"timer 2", 30}}},
+	},
+
 	// --- The chat. A model that only sorted the messages once made a recipe of what somebody had eaten ---
 	{
 		Name: "chat: food of yesterday in percent, with more in one message",
@@ -467,5 +542,10 @@ var cases = []Case{
 		Name: "chat: photos of what was bought",
 		Talk: []Turn{write("I bought two packs of these", "biscuits")},
 		Want: Want{Free: []string{inFridge}, Says: []string{"biscuit", "400 g", "470 kcal"}},
+	},
+	{
+		Name: "chat: a message for the other person",
+		Talk: []Turn{write("Send Kim a message that dinner is ready")},
+		Want: Want{Messages: []string{"dinner is ready"}},
 	},
 }

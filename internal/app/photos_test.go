@@ -168,7 +168,7 @@ func TestRecipesFromPhotosAndVideos(t *testing.T) {
 func TestAnAnsweredQuestionAboutAPhotoIsNotOpen(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
-	k.operate(plan(t, "That is a quince.", 0), plan(t, "Tomatoes! Shall I put them into the fridge?", 0), plan(t, "Hello!", 0))
+	k.operate(plan(t, "That is a quince.", 0), plan(t, "Tomatoes! Shall I put them into the fridge?", 0), plan(t, "Hello!", 0), plan(t, "Logged the tomatoes.", 0, ate("person1", "Tomatoes", 90, "")), plan(t, "Bye!", 0))
 	k.photograph(t, "What is that?", "", "")
 	k.waitForMessage(t, "to 101: That is a quince.")
 	k.remote.telegram.receive(partnerA, "/fridge")
@@ -179,8 +179,18 @@ func TestAnAnsweredQuestionAboutAPhotoIsNotOpen(t *testing.T) {
 	k.waitForMessage(t, "to 101: Tomatoes! Shall I put them into the fridge?")
 	k.remote.telegram.receive(partnerA, "hi")
 	k.waitForMessage(t, "to 101: Hello!")
-	if !strings.Contains(k.seen(), "what the last 1 photos or videos before this message are for") {
-		t.Error("only the photo that the assistant has asked about should be open")
+	if asked := k.seen(); !strings.Contains(asked, "what the last 1 photos or videos before this message are for") || strings.Count(asked, jpegData) != 1 {
+		t.Error("only the photo that the assistant has asked about should be open, and attached again")
+	}
+	k.remote.telegram.receive(partnerA, "We ate them")
+	k.waitForMessage(t, "to 101: Logged the tomatoes.")
+	if strings.Count(k.seen(), jpegData) != 1 {
+		t.Error("the assistant had to guess what was on the photo")
+	}
+	k.remote.telegram.receive(partnerA, "bye")
+	k.waitForMessage(t, "to 101: Bye!")
+	if strings.Contains(k.seen(), jpegData) {
+		t.Error("a photo that is in the diary was attached again")
 	}
 }
 

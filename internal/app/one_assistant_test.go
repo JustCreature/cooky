@@ -41,6 +41,9 @@ func TestVoiceMessagesInTheChat(t *testing.T) {
 	if !strings.Contains(k.seen(), "person: [a voice message] I had a hundred grams of skyr for lunch") {
 		t.Error("the conversation does not have the words")
 	}
+	if got := k.timeline(t); !strings.Contains(got, "“[a voice message]”\n18:42:00    ") || !strings.Contains(got, "heard “I had a hundred grams of skyr for lunch”") {
+		t.Errorf("the journal does not have the words:\n%s", got)
+	}
 	k.remote.gemini.set("", down(503))
 	k.remote.telegram.send(partnerB, map[string]any{"voice": map[string]any{"file_id": "voice", "mime_type": "audio/ogg"}})
 	k.waitForMessage(t, "Please say it again, or write it")

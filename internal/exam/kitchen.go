@@ -388,6 +388,8 @@ func (k *Kitchen) timer(name string, minutes int) {
 	k.send("POST", "/api/timers", with{"name": name, "seconds": minutes * 60})
 }
 
+func (k *Kitchen) stopwatch(name string) { k.send("POST", "/api/timers", with{"name": name}) }
+
 // say tells the assistant something, as if somebody had said it in the kitchen, and returns what it answers.
 func (k *Kitchen) say(sentence string) (string, error) {
 	k.now = k.now.Add(moment)

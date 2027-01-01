@@ -53,11 +53,13 @@ type Want struct {
 	Diary    []Ate            // of today. All other days stay as they are
 	Past     map[string][]Ate // what is new on other days
 	Fridge   []Stock          // only the products that change. All others stay as they are
+	New      []string         // products that were not in the fridge before
 	Recipes  []Dish           // only the recipes that change. All others stay as they are
 	List     []string
 	Timers   []Clock
 	Tasks    []string
 	Feedback []string
+	Messages []string // to the other person, in Telegram
 	Free     []string // areas that may change or not
 
 	// About the last answer. Only what matters, never how it is worded.
@@ -87,6 +89,8 @@ type Dish struct {
 	Kcal    Range             // of a new recipe: then its ingredients are the right products of the fridge
 	Planned bool
 }
+
+const gone = "gone" // as the amount of an ingredient that a recipe has lost
 
 // Clock is a timer that runs, with the minutes that are left.
 type Clock struct {
@@ -152,7 +156,7 @@ func (w Want) judge(before, now State, reply string) []string {
 	report := func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) }
 	free := func(area string) bool { return slices.Contains(w.Free, area) }
 	for area, judge := range map[string]func(State, State, func(string, ...any)){
-		inDiary: w.diary, inFridge: w.fridge, inRecipes: w.recipes, inList: w.list, inTimers: w.timers, inTasks: w.tasks, inFeedback: w.feedback,
+		inDiary: w.diary, inFridge: w.fridge, inRecipes: w.recipes, inList: w.list, inTimers: w.timers, inTasks: w.tasks, inFeedback: w.feedback, inMessages: w.messages,
 	} {
 		if !free(area) {
 			judge(before, now, report)
@@ -235,7 +239,7 @@ func (w Want) fridge(before, now State, report func(string, ...any)) {
 	for _, p := range before.Fridge {
 		was[p.ID] = p
 	}
-	expected := map[int64]Stock{}
+	expected, missing := map[int64]Stock{}, slices.Clone(w.New)
 	for _, s := range w.Fridge {
 		at := slices.IndexFunc(now.Fridge, func(p domain.Product) bool { return p.Name == s.What })
 		if at < 0 {
@@ -248,6 +252,10 @@ func (w Want) fridge(before, now State, report func(string, ...any)) {
 		old, known := was[p.ID]
 		delete(was, p.ID)
 		s, wanted := expected[p.ID]
+		if at := slices.IndexFunc(missing, func(name string) bool { return matches(p.Name, name) }); !known && at >= 0 {
+			missing = slices.Delete(missing, at, at+1)
+			continue
+		}
 		if !known {
 			report("the fridge should not have a new product: %s", p.Name)
 			continue
@@ -256,6 +264,9 @@ func (w Want) fridge(before, now State, report func(string, ...any)) {
 			s.Left = -1
 		}
 		judgeProduct(old, p, s, report)
+	}
+	for _, name := range missing {
+		report("the fridge has no new %s", name)
 	}
 	for _, p := range was {
 		if !slices.ContainsFunc(w.Fridge, func(s Stock) bool { return s.What == p.Name }) {
@@ -364,7 +375,11 @@ func judgeRecipe(old, recipe domain.Recipe, want Dish, report func(string, ...an
 		left = slices.Delete(left, at, at+1)
 	}
 	for name, amount := range want.With {
-		take(name, amount)
+		if amount != gone {
+			take(name, amount)
+		} else if slices.ContainsFunc(recipe.Ingredients, func(i domain.Ingredient) bool { return matches(i.Name, name) }) {
+			report("%s still has %s", recipe.Title, name)
+		}
 	}
 	for _, i := range old.Ingredients {
 		if !slices.ContainsFunc(slices.Collect(maps.Keys(want.With)), func(name string) bool { return matches(i.Name, name) }) {
@@ -427,6 +442,10 @@ func (w Want) feedback(before, now State, report func(string, ...any)) {
 		texts = append(texts, f.Text)
 	}
 	judgeNames(inFeedback, w.Feedback, texts, report)
+}
+
+func (w Want) messages(_, now State, report func(string, ...any)) {
+	judgeNames(inMessages, w.Messages, now.Messages, report)
 }
 
 // judgeNames compares names that have no order.

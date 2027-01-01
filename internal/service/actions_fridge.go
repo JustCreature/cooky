@@ -20,7 +20,9 @@ func (s *Actions) ChangeStock(ctx context.Context, in domain.ChangeStock) (domai
 	switch {
 	case question != nil:
 		return *question, nil
-	case p == nil && (in.Delete || in.Name != "" || in.Left+in.Add == ""):
+	case p == nil && in.Left+in.Add == "" && !in.Delete:
+		return s.changeEstimate(ctx, k, in)
+	case p == nil && (in.Delete || in.Name != ""):
 		return k.not("I cannot find %s in the fridge.", in.Product)
 	case p == nil:
 		return s.newProduct(ctx, k, in)
@@ -64,6 +66,46 @@ func (s *Actions) ChangeStock(ctx context.Context, in domain.ChangeStock) (domai
 		return domain.Outcome{}, err
 	}
 	return did(k.changes(changed, in)), nil
+}
+
+// changeEstimate is about food that is only in recipes. Its calories are estimated, unless a person knows them better.
+func (s *Actions) changeEstimate(ctx context.Context, k kitchen, in domain.ChangeStock) (domain.Outcome, error) {
+	all, err := s.Estimates.repo.All(ctx)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	names := make([]called, len(all))
+	for i, e := range all {
+		names[i] = called{name: e.Name}
+	}
+	found := closest(in.Product, names)
+	if len(found) == 0 || in.Name != "" {
+		return k.not("I cannot find %s in the fridge.", in.Product)
+	}
+	e := all[found[0]]
+	changed := false
+	for to, value := range map[*float64]*float64{&e.Kcal: in.Kcal, &e.Protein: in.Protein, &e.Fat: in.Fat, &e.Carbs: in.Carbs, &e.Fiber: in.Fiber} {
+		if value != nil {
+			*to, changed = *value, true
+		}
+	}
+	if in.Piece != "" {
+		grams, err := pieceWeight(in.Piece)
+		if err != nil {
+			return domain.Outcome{}, err
+		}
+		e.Piece, changed = *grams, true
+	}
+	if changed && !in.Estimated {
+		e.Confidence = 100
+	}
+	if changed {
+		if err := s.Estimates.Correct(ctx, e); err != nil {
+			return domain.Outcome{}, err
+		}
+		return did(k.l.say("%s: 100 g have %s kcal, in all recipes.", e.Name, number(e.Kcal))), nil
+	}
+	return did(k.l.say("%s is not in the fridge, so its calories are estimated: 100 g have %s kcal.", e.Name, number(e.Kcal))), nil
 }
 
 // count changes how much there is. It asks when nobody can calculate that.
@@ -187,23 +229,19 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 	}
 	plan := shoppingPlan{restock: map[int64]string{}}
 	for _, bought := range in.Bought {
-		if items := k.items(list, bought.Name); len(items) > 0 {
+		if items := k.listed(list, bought.Name); len(items) > 0 {
 			plan.checked = append(plan.checked, items...)
 			continue
 		}
-		p, question := s.theProduct(ctx, k, bought.Name)
-		switch {
-		case question != nil:
-			return *question, nil
-		case p != nil:
+		if p := s.bought(ctx, k, bought.Name); p != nil {
 			plan.restock[p.ID] = bought.Amount
-		default:
+		} else {
 			plan.extra = append(plan.extra, wantedGoods{name: capital(bought.Name), quantity: bought.Amount, category: bought.Category})
 		}
 	}
-	need := func(name, amount, category string) *domain.Product {
+	need := func(name, amount, category string, found []domain.Product) *domain.Product {
 		goods, product := wantedGoods{name: capital(name), quantity: amount, category: category}, (*domain.Product)(nil)
-		if found := k.findProducts(name); len(found) == 1 {
+		if len(found) == 1 {
 			product, goods.product, goods.name = &found[0], &found[0].ID, spelled(name, &found[0])
 		}
 		if !slices.ContainsFunc(plan.add, func(other wantedGoods) bool { // "the milk is empty, get 2 l"
@@ -219,10 +257,10 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 			there = append(there, capital(wanted.Name))
 			continue
 		}
-		need(wanted.Name, wanted.Amount, wanted.Category)
+		need(wanted.Name, wanted.Amount, wanted.Category, k.sameProducts(wanted.Name))
 	}
 	for _, out := range in.Out {
-		if p := need(out, "", ""); p != nil {
+		if p := need(out, "", "", k.findProducts(out)); p != nil {
 			plan.out = append(plan.out, p.ID)
 		}
 	}
@@ -263,7 +301,7 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 
 // enough reports whether the list has as much as somebody wants of something already.
 func (k kitchen) enough(list []domain.ShoppingItem, wanted domain.Wanted) bool {
-	ids := k.items(list, wanted.Name)
+	ids := k.listed(list, wanted.Name)
 	amount, unit, known := domain.ParseAmount(wanted.Amount)
 	return slices.ContainsFunc(list, func(item domain.ShoppingItem) bool {
 		if !slices.Contains(ids, item.ID) {
@@ -280,8 +318,24 @@ func (k kitchen) items(list []domain.ShoppingItem, said string) []int64 {
 	for i, item := range list {
 		all[i] = k.called(item.Name, item.ProductID)
 	}
-	var ids []int64
-	for _, at := range closest(said, all) {
+	return idsOf(list, closest(said, all))
+}
+
+// listed is items for something new: only what is called the same counts, or has the words in its name. The wraps on the list were bought with "bread", because
+// they are a "protein bread".
+func (k kitchen) listed(list []domain.ShoppingItem, said string) []int64 {
+	described, names := make([]called, len(list)), make([]called, len(list))
+	for i, item := range list {
+		described[i], names[i] = k.called(item.Name, item.ProductID), called{name: item.Name}
+	}
+	if found := compared(said, described, true); len(found) > 0 {
+		return idsOf(list, found)
+	}
+	return idsOf(list, closest(said, names))
+}
+
+func idsOf(list []domain.ShoppingItem, places []int) (ids []int64) {
+	for _, at := range places {
 		ids = append(ids, list[at].ID)
 	}
 	return ids

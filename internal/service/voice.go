@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -50,13 +51,14 @@ const (
   the improvisation, as it is written below, when they name another one than the one that they cook now: "the salad had 50 g of cheese" is about a paused "Greek salad". Otherwise it is empty. Who has
   eaten how much is never a note but "app", and so is every answer to your last question, also when an amount is in it.
 - "app": they want to know or change something else in this kitchen: what is at home or missing, what they need, have bought or used up, a task to remember without a time, what somebody ate, what something weighs, calories and nutrients, a correction such as
-  "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, feedback for the people who build this app ("make a note that the timer was wrong"), or cooking without a recipe ("let us improvise"), finishing or pausing the dish, going on with a paused one, writing its recipe, making two dishes of it or one of two, or any answer to your last question, such as yes or no.
+  "the tofu has 150 kcal", another name for a timer ("call it potatoes"), recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, feedback for the people who build this app ("make a note that the timer was wrong"), or cooking without a recipe ("let us improvise"), finishing or pausing the dish, going on with a paused one, writing its recipe, making two dishes of it or one of two, or any answer to your last question, such as yes or no.
 `
 
 	voiceRules = `You are the voice assistant in a kitchen. Someone with messy hands says something. Decide what they want:
 ` + voiceKinds + `- "answer": only a question about cooking or the world that has nothing to do with this kitchen. Answer in "text", in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
   You cannot note, log or change anything yourself, so never say that you have. What somebody tells about their food, or corrects, is "app".
 - "nothing": noise, or talk that is not meant for you.
+More than one new timer at once, such as "timers for 10 and 20 minutes", is "app".
 "heard" is exactly what was said, in the original language.
 "minutes" and "seconds" are 0, and "text", "timer" and "dish" are empty, when they do not apply.`
 )
@@ -90,6 +92,7 @@ type voiceWish struct {
 	Minutes int    `json:"minutes"`
 	Seconds int    `json:"seconds"`
 	All     bool   `json:"-"` // timers
+	Gone    bool   `json:"-"` // a stopwatch leaves the screen as well
 	Exact   string `json:"-"` // what the microphone has heard, when Heard are the words of a model
 	Partly  bool   `json:"-"` // another wish has come from the same words
 }
@@ -170,7 +173,7 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 	asked := s.answering()
 	switch wish.Kind {
 	case voiceNote:
-		if asked || meant == nil { // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
+		if asked || meant == nil || s.isOld(*meant, wish) { // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
 			wish.Kind = voiceApp
 		}
 	case voiceAnswer: // only the assistant knows what "one of them weighs 20 grams" belongs to. "And we had no cheese for it" is about the dinner
@@ -208,6 +211,23 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)
 	}
 	return reply, err
+}
+
+const newDish = 24 * time.Hour // for so long, a part of its name is enough for a paused improvisation
+
+// isOld reports whether a note is probably not about a paused improvisation. "I want to do a salad" was noted for a salad of another day, because that was
+// the only one with such a name.
+func (s *Voice) isOld(dish domain.ImprovisationSummary, wish voiceWish) bool {
+	if dish.CookingSince != nil || s.now().Sub(dish.CreatedAt) < newDish {
+		return false
+	}
+	name, said, known := tokens(dish.Title), tokens(wish.Heard+" "+wish.Exact), 0
+	for _, word := range name {
+		if slices.Contains(said, word) {
+			known++
+		}
+	}
+	return 2*known <= len(name)
 }
 
 // answering reports whether somebody is probably answering a question of the assistant. That is true only once after each of them.
@@ -363,6 +383,8 @@ func btoi(b bool) int {
 	return 0
 }
 
+var severalTimes = regexp.MustCompile(`(?i)\d\s*(,|and|und|и)\s*\d+\s*(min|мин|hour|stunde|час|sec|sek|сек)`)
+
 func (s *Voice) understand(ctx context.Context, sentence string, recording []byte) (voiceWish, error) {
 	situation, err := s.situation(ctx)
 	if err != nil {
@@ -386,6 +408,9 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 	}
 	var wish voiceWish
 	err = s.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation+words, question, schema, &wish, sound...)
+	if slices.Contains([]string{voiceTimer, voicePrepare, voiceWatch}, wish.Kind) && severalTimes.MatchString(wish.Heard) {
+		wish.Kind = voiceApp // there is room for one here, and of "20, 25 and 30 minutes" only the first was started
+	}
 	return wish, err
 }
 

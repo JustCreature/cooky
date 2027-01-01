@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -229,7 +230,7 @@ func (s *Actions) ChangeRecipe(ctx context.Context, in domain.ChangeRecipe) (dom
 		sentences = append(sentences, k.l.say(map[bool]string{true: "%s is a favourite now.", false: "%s is no favourite any more."}[*in.Favorite], after.Title))
 	}
 	if len(sentences) == 0 {
-		return domain.Outcome{}, fmt.Errorf("%w: say what is different about %s", domain.ErrInvalid, before.Title)
+		return domain.Outcome{}, fmt.Errorf("%w: nothing has changed, because %s is like that already. When something else takes the place of an ingredient, send that one, with instead_of", domain.ErrInvalid, before.Title)
 	}
 	return did(strings.Join(sentences, " ")), nil
 }
@@ -268,16 +269,38 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		if len(found) == 1 {
 			was = r.Ingredients[found[0]]
 		}
+		if said.InsteadOf != "" {
+			replaced := closest(said.InsteadOf, all)
+			switch {
+			case len(replaced) > 1:
+				return c, nil, which(replaced), nil
+			case was.ID != 0 && (len(replaced) == 0 || sameName(was.Name, said.Name)): // the other way round
+				said.Name = said.InsteadOf
+			case len(replaced) == 1:
+				was = r.Ingredients[replaced[0]]
+			default:
+				return c, nil, nil, fmt.Errorf("%w: there is no %s in %s", domain.ErrNotFound, said.InsteadOf, r.Title)
+			}
+			other, fact, question, err := k.instead(was, said)
+			if question != nil || err != nil {
+				return c, nil, question, err
+			}
+			c.Ingredients, facts = append(c.Ingredients, other), append(facts, fact)
+			continue
+		}
 		less, more := strings.HasPrefix(said.Amount, "-"), strings.HasPrefix(said.Amount, "+")
 		if was.ID == 0 && (less || more && len(k.findProducts(said.Name)) != 1) { // "add 40 g of cheddar" is right, also when there was none
 			return c, nil, nil, fmt.Errorf("%w: there is no %s in %s, so there cannot be more or less of it", domain.ErrNotFound, said.Name, r.Title)
 		}
 		if was.ID != 0 && strings.TrimSpace(said.Amount) == "" {
-			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then", domain.ErrInvalid, was.Name, r.Title)
+			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then. When something else takes its place, send that one, with instead_of", domain.ErrInvalid, was.Name, r.Title)
 		}
 		item, question, err := k.ingredient(was, said)
 		if question != nil || err != nil {
 			return c, nil, question, err
+		}
+		if was.ID != 0 && item.Quantity() == was.Quantity() && item.Name == was.Name && item.StoreCategory == was.StoreCategory && reflect.DeepEqual(item.ProductID, was.ProductID) {
+			continue // "200 g, instead of 200 g" is no change
 		}
 		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: was.ID, ProductID: item.ProductID, Name: item.Name, Amount: &item.Amount, Unit: item.Unit, StoreCategory: item.StoreCategory})
 		fact := strings.TrimSpace(item.Quantity() + " " + item.Name)
@@ -297,7 +320,11 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		default:
 			return c, nil, which(found), nil
 		}
-		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: r.Ingredients[found[0]].ID, Remove: true})
+		id := r.Ingredients[found[0]].ID
+		if slices.ContainsFunc(c.Ingredients, func(other domain.IngredientChange) bool { return other.ID == id }) {
+			continue // "carrots instead of spinach, without spinach": there is none any more
+		}
+		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: id, Remove: true})
 		facts = append(facts, k.l.say("without %s", r.Ingredients[found[0]].Name))
 	}
 	for _, said := range in.Steps {
@@ -330,6 +357,17 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		}
 	}
 	return c, facts, nil, nil
+}
+
+// instead puts another product in the place of an ingredient. Linking it to the fridge was once only possible with a new one, and then there were two.
+func (k kitchen) instead(was domain.Ingredient, said domain.RecipeItem) (domain.IngredientChange, string, *domain.Outcome, error) {
+	said.Amount = cmp.Or(strings.TrimSpace(said.Amount), was.Quantity())
+	item, question, err := k.ingredient(domain.Ingredient{}, said)
+	if question != nil || err != nil {
+		return domain.IngredientChange{}, "", question, err
+	}
+	change := domain.IngredientChange{ID: was.ID, ProductID: item.ProductID, Name: item.Name, Amount: &item.Amount, Unit: item.Unit, StoreCategory: item.StoreCategory}
+	return change, k.l.say("%s instead of %s", strings.TrimSpace(item.Quantity()+" "+item.Name), was.Name), nil, nil
 }
 
 // plan puts a recipe on the plan or takes it off, and says what that means for the shopping list.

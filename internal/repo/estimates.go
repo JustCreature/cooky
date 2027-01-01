@@ -40,6 +40,23 @@ func (r *Estimates) WithoutNutrition(ctx context.Context, most int) ([]domain.Pr
 
 func scanText(rows *sql.Rows) (text string, err error) { return text, rows.Scan(&text) }
 
+// All returns everything that was estimated.
+func (r *Estimates) All(ctx context.Context) ([]domain.Estimate, error) {
+	return collect(ctx, r.db, scanEstimate, "SELECT "+estimateColumns+" FROM food_estimates ORDER BY name")
+}
+
+// Correct stores values that a person knows better. Recipes have them at once.
+func (r *Estimates) Correct(ctx context.Context, e domain.Estimate) error {
+	return mustAffect(r.db.ExecContext(ctx, `UPDATE food_estimates SET kcal_100g = ?, protein_100g = ?, fat_100g = ?, carbs_100g = ?, fiber_100g = ?, piece_grams = ?, package_grams = ?, confidence = ? WHERE name = ?`,
+		e.Kcal, e.Protein, e.Fat, e.Carbs, e.Fiber, e.Piece, e.Package, e.Confidence, e.Name))
+}
+
+const estimateColumns = "name, kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g, piece_grams, package_grams, confidence"
+
+func scanEstimate(rows *sql.Rows) (e domain.Estimate, err error) {
+	return e, rows.Scan(&e.Name, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Fiber, &e.Piece, &e.Package, &e.Confidence)
+}
+
 // Learn stores estimates. Dishes that were eaten without these calories get them, and so does the dish on the stove.
 func (r *Estimates) Learn(ctx context.Context, all []domain.Estimate) error {
 	tx, err := r.db.BeginTx(ctx, nil)
@@ -58,8 +75,7 @@ func (r *Estimates) Learn(ctx context.Context, all []domain.Estimate) error {
 		}
 	}
 	for _, e := range all {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO food_estimates (name, kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g, piece_grams, package_grams, confidence)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING`, e.Name, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Fiber, e.Piece, e.Package, e.Confidence); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO food_estimates (`+estimateColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING`, e.Name, e.Kcal, e.Protein, e.Fat, e.Carbs, e.Fiber, e.Piece, e.Package, e.Confidence); err != nil {
 			return fmt.Errorf("store estimate: %w", err)
 		}
 	}
@@ -122,11 +138,7 @@ func suppose(ctx context.Context, q querier, ingredients []domain.Ingredient) er
 	if err != nil {
 		return fmt.Errorf("encode names: %w", err)
 	}
-	all, err := collect(ctx, q, func(rows *sql.Rows) (domain.Estimate, error) {
-		var e domain.Estimate
-		return e, rows.Scan(&e.Name, &e.Kcal, &e.Protein, &e.Fat, &e.Carbs, &e.Fiber, &e.Piece, &e.Package, &e.Confidence)
-	}, `SELECT name, kcal_100g, protein_100g, fat_100g, carbs_100g, fiber_100g, piece_grams, package_grams, confidence
-		FROM food_estimates WHERE name IN (SELECT value FROM json_each(?))`, string(raw))
+	all, err := collect(ctx, q, scanEstimate, "SELECT "+estimateColumns+" FROM food_estimates WHERE name IN (SELECT value FROM json_each(?))", string(raw))
 	if err != nil {
 		return err
 	}

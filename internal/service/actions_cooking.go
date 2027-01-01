@@ -27,6 +27,8 @@ func (s *Actions) Cook(ctx context.Context, in domain.Cook) (domain.Outcome, err
 	case in.What == "next" || in.What == "repeat":
 		text, _, err := s.Clock.do(ctx, voiceWish{Kind: map[string]string{"next": voiceNext, "repeat": voiceRepeat}[in.What]}, k.l)
 		return domain.Outcome{Done: true, Text: text}, err
+	case session == nil && in.What == "finish" && in.Recipe+in.Food != "" && in.Person1+in.Person2 != "": // they have cooked it without the app
+		return s.Eat(ctx, domain.Eat{Food: cmp.Or(in.Recipe, in.Food), Meal: in.Meal, Date: in.Date, Person1: in.Person1, Person2: in.Person2})
 	case session == nil:
 		return domain.Outcome{}, fmt.Errorf("%w: they cook no recipe now. What they have eaten is for eat, and a dish without a recipe for improvise", domain.ErrConflict)
 	case in.What == "used":

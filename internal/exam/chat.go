@@ -30,9 +30,10 @@ const mostWaiting = 3 * time.Minute // for an answer in the chat
 
 // chat plays Telegram, so that a message goes the same way as a real one, with its photos.
 type chat struct {
-	mu    sync.Mutex
-	inbox []with
-	sent  chan string
+	mu     sync.Mutex
+	inbox  []with
+	others []string // messages to somebody else than the person who writes
+	sent   chan string
 }
 
 func newChat() *chat { return &chat{sent: make(chan string, 100)} }
@@ -49,6 +50,7 @@ func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Offset int    `json:"offset"`
 		FileID string `json:"file_id"`
+		ChatID int64  `json:"chat_id"`
 		Text   string `json:"text"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
@@ -57,7 +59,13 @@ func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "getFile":
 		result = with{"file_path": "photos/" + in.FileID}
 	case "sendMessage":
-		c.sent <- in.Text
+		if in.ChatID == chatIDs[0] {
+			c.sent <- in.Text
+			break
+		}
+		c.mu.Lock()
+		c.others = append(c.others, in.Text)
+		c.mu.Unlock()
 	case "getUpdates":
 		time.Sleep(20 * time.Millisecond) // a very short long poll
 		c.mu.Lock()
@@ -65,6 +73,12 @@ func (c *chat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.mu.Unlock()
 	}
 	_ = json.NewEncoder(w).Encode(with{"ok": true, "result": result})
+}
+
+func (c *chat) toOthers() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.others)
 }
 
 // write sends messages of Alex to the chat, and returns the answer.

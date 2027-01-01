@@ -56,22 +56,22 @@ func TestTimersWithoutARecipe(t *testing.T) {
 	k.startTimer(t, "eggs", 300) // everybody can say which one they mean
 	k.startTimer(t, "", 60)
 	k.startTimer(t, "", 0)
-	k.expectTimers(t, "started", "Eggs 120, Dough ↑0, Eggs 2 300, Timer 60, Stopwatch ↑0")
+	k.expectTimers(t, "started", "Eggs 120, Dough ↑0, Eggs 2 300, Timer 1 60, Timer 2 ↑0")
 
 	k.clock.Advance(150 * time.Second)
-	k.expectTimers(t, "after the end, they go on", "Eggs -30, Dough ↑150, Eggs 2 150, Timer -90, Stopwatch ↑150")
+	k.expectTimers(t, "after the end, they go on", "Eggs -30, Dough ↑150, Eggs 2 150, Timer 1 -90, Timer 2 ↑150")
 	k.changeTimer(t, eggs.ID, map[string]any{"add_seconds": 60})
 	k.changeTimer(t, dough.ID, map[string]any{"running": false, "name": "Bread"})
 	k.clock.Advance(20 * time.Second)
-	k.expectTimers(t, "more time counts from now", "Eggs 40, Bread ⏸↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
+	k.expectTimers(t, "more time counts from now", "Eggs 40, Bread ⏸↑150, Eggs 2 130, Timer 1 -110, Timer 2 ↑170")
 	k.changeTimer(t, eggs.ID, map[string]any{"add_seconds": -3600})
-	k.expectTimers(t, "less time ends it", "Eggs 0, Bread ⏸↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
+	k.expectTimers(t, "less time ends it", "Eggs 0, Bread ⏸↑150, Eggs 2 130, Timer 1 -110, Timer 2 ↑170")
 
 	path := fmt.Sprintf("/api/timers/%d", eggs.ID)
 	if code, _ := k.send(t, http.MethodDelete, path, nil); code != http.StatusNoContent {
 		t.Errorf("remove = %d", code)
 	}
-	k.expectTimers(t, "removed", "Bread ⏸↑150, Eggs 2 130, Timer -110, Stopwatch ↑170")
+	k.expectTimers(t, "removed", "Bread ⏸↑150, Eggs 2 130, Timer 1 -110, Timer 2 ↑170")
 	for name, c := range map[string]struct {
 		method, path string
 		body         map[string]any
@@ -136,15 +136,15 @@ func TestVoiceStartsAndStopsTimers(t *testing.T) {
 		{"Ten minutes for the eggs", "Started: Eggs, 10 minutes left.", 0},
 		{"how long is left", "Eggs: 9 minutes left.", time.Minute}, // there is only one
 		{"Two more minutes", "Eggs: 11 minutes left.", 0},
-		{"Ninety seconds", "Started: Timer, 1 minute 30 seconds left.", 0},
+		{"Ninety seconds", "Started: Timer 1, 1 minute 30 seconds left.", 0},
 		{"Time the dough", "Started: Dough. It counts until you stop it.", 0},
-		{"Two more minutes", "Which one: Eggs, Timer, Dough?", 0},
+		{"Two more minutes", "Which one: Eggs, Timer 1, Dough?", 0},
 		{"The eggs need two more minutes", "Eggs: 13 minutes left.", 0},
 		{"A minute more for the dough", "Dough counts up, so it has no end.", 0},
-		{"how long is left", "Eggs: 12 minutes left. Timer: 30 seconds left. Dough: 1 minute.", time.Minute},
-		{"stop", "Timer is done.", time.Minute}, // the one that is over
+		{"how long is left", "Eggs: 12 minutes left. Timer 1: 30 seconds left. Dough: 1 minute.", time.Minute},
+		{"stop", "Timer 1 is done.", time.Minute}, // the one that is over
 		{"How long do the eggs need?", "Eggs: 11 minutes left.", 0},
-		{"Stop the dough", "Dough: 2 minutes.", 0},
+		{"Stop the dough", "Stopped: Dough, 2 minutes.", 0},
 		{"Stop the dough", "Dough is done.", time.Minute}, // everybody has read the time
 		{"Cancel the eggs", "Stopped: Eggs, 10 minutes left.", 0},
 		{"stop", "Nothing is cooking right now.", 0},

@@ -17,15 +17,69 @@ func (s *Actions) ControlTimers(ctx context.Context, in domain.ControlTimers) (d
 	if err != nil {
 		return domain.Outcome{}, err
 	}
+	if in.What == "rename" {
+		return s.renameTimer(ctx, in, replyLanguage(settings.Language))
+	}
 	wish := voiceWish{Timer: in.Name, Minutes: in.Minutes, Seconds: in.Seconds, All: in.All}
+	wish.Gone = in.What == "remove"
 	wish.Kind = map[string]string{
-		"start": voiceTimer, "prepare": voicePrepare, "stopwatch": voiceWatch, "pause": voicePause, "continue": voiceStart, "stop": voiceStop, "left": voiceLeft, "add": voiceAdjust, "warn": voiceWarn,
+		"start": voiceTimer, "prepare": voicePrepare, "stopwatch": voiceWatch, "pause": voicePause, "continue": voiceStart, "stop": voiceStop, "remove": voiceStop, "left": voiceLeft, "add": voiceAdjust, "warn": voiceWarn,
 	}[in.What]
 	if wish.Kind == voiceTimer && wish.length() == 0 { // one that waits for somebody to start it
 		wish.Kind = voiceStart
 	}
 	reply, _, err := s.Clock.do(ctx, wish, replyLanguage(settings.Language))
 	return domain.Outcome{Done: !strings.HasSuffix(reply, "?"), Text: reply}, err
+}
+
+// renameTimer gives a timer another name.
+func (s *Actions) renameTimer(ctx context.Context, in domain.ControlTimers, l language) (domain.Outcome, error) {
+	timers, now, err := s.Timers.List(ctx)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	if strings.TrimSpace(in.NewName) == "" {
+		return domain.Outcome{}, fmt.Errorf("%w: new_name is missing", domain.ErrInvalid)
+	}
+	wish := voiceWish{Kind: voiceLeft, Timer: in.Name, Minutes: in.Minutes, Seconds: in.Seconds}
+	meant := named(timers, in.Name)
+	if len(meant) == 0 {
+		meant = lasting(timers, wish.meantLength(), now)
+	}
+	if len(meant) == 0 && in.Name == "" {
+		meant = timers
+	}
+	switch len(meant) {
+	case 0:
+		return domain.Outcome{Text: l.say("No timer is running.")}, nil
+	case 1:
+		t, err := s.Timers.Change(ctx, meant[0].ID, domain.TimerChange{Name: &in.NewName})
+		return did(l.say("%s is called %s now.", meant[0].Name, t.Name)), err
+	}
+	names := make([]string, len(meant))
+	for i, t := range meant {
+		names[i] = t.Name
+	}
+	return domain.Outcome{Text: l.say("Which one: %s?", strings.Join(names, ", "))}, nil
+}
+
+// SendMessage writes to somebody of the household in Telegram.
+func (s *Actions) SendMessage(ctx context.Context, in domain.SendMessage) (domain.Outcome, error) {
+	k, err := s.look(ctx)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	if s.Write == nil {
+		return k.not("Telegram is not connected, so I cannot write to anybody.")
+	}
+	text := "💬 " + strings.TrimSpace(in.Text)
+	if in.From != "" && in.From != in.To {
+		text = "💬 " + k.names[in.From] + ": " + strings.TrimSpace(in.Text)
+	}
+	if err := s.Write(ctx, in.To, text); err != nil {
+		return domain.Outcome{}, err
+	}
+	return did(k.l.say("Sent to %s: %s", k.names[in.To], strings.TrimSpace(in.Text))), nil
 }
 
 // ChangeTask adds something to the kitchen tasks, or says that it is done.

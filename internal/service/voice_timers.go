@@ -67,10 +67,14 @@ func (s *Timekeeper) do(ctx context.Context, wish voiceWish, l language) (reply 
 func (s *Timekeeper) startTimer(ctx context.Context, wish voiceWish, l language) (string, error) {
 	lasts := wish.length()
 	switch {
+	case wish.Kind == voiceWatch && lasts > 0: // people call it that, but "three stopwatches for 20, 25 and 30 minutes" have to ring
+		wish.Kind = voiceTimer
 	case wish.Kind == voiceWatch:
-		lasts = 0
 	case lasts == 0:
 		return l.say("How long should the timer run?"), nil
+	}
+	if nameless(wish.Timer) {
+		wish.Timer = ""
 	}
 	timer, err := s.timers.Start(ctx, wish.Timer, lasts, wish.Kind == voicePrepare, 0)
 	switch {
@@ -83,6 +87,16 @@ func (s *Timekeeper) startTimer(ctx context.Context, wish voiceWish, l language)
 	default:
 		return l.say("Started: %s, %s.", timer.Name, l.timeLeft(timer.Seconds)), nil
 	}
+}
+
+var timerWords = tokens("timer stopwatch stoppuhr countdown minute min minuten second sec sekunde hour h stunde таймер секундомер минут минута минуты")
+
+// nameless reports whether a name says nothing more than the time. "Stopwatch 20 minutes" is too long for the screen, and nobody has said it.
+func nameless(name string) bool {
+	return !slices.ContainsFunc(tokens(name), func(word string) bool {
+		_, err := strconv.Atoi(word)
+		return err != nil && !slices.Contains(timerWords, word)
+	})
 }
 
 // ownTimer does what somebody wants with the timers that do not belong to the recipe. It returns false when one of its steps is meant.
@@ -317,16 +331,21 @@ func (s *Timekeeper) changeTimer(ctx context.Context, t domain.KitchenTimer, wis
 	case wish.Kind == voiceAdjust:
 		t, err := s.timers.Change(ctx, t.ID, domain.TimerChange{AddSeconds: int(wish.length() / time.Second)})
 		return l.say("%s: %s.", t.Name, l.counted(t, now)), err
-	case !t.CountsDown() && !t.Paused(): // it stays on the screen, so that people can read the time
+	case !t.CountsDown() && !t.Paused() && !wish.removes(): // it stays on the screen, so that people can read the time
 		change.Running = new(false)
 		t, err := s.timers.Change(ctx, t.ID, change)
-		return l.say("%s: %s.", t.Name, l.counted(t, now)), err
+		return l.say("Stopped: %s, %s.", t.Name, l.counted(t, now)), err
 	case t.CountsDown() && !t.Over(now):
 		return l.say("Stopped: %s, %s.", t.Name, l.counted(t, now)), s.timers.Remove(ctx, t.ID)
 	default:
 		return l.say("%s is done.", t.Name), s.timers.Remove(ctx, t.ID)
 	}
 }
+
+var removing = regexp.MustCompile(`(?i)\b(remove|delete|clear|dismiss|get rid)|entfern|lösch|удал|убер|убра`)
+
+// removes reports whether nobody wants to see a stopwatch any more. "Remove all stopwatches" only stopped them, until somebody had said it twice.
+func (w voiceWish) removes() bool { return w.Gone || removing.MatchString(w.Heard+" "+w.Exact) }
 
 // noWarning says why nobody can hear about a timer when this much is left. It is empty when that works.
 func (l language) noWarning(name string, before time.Duration, left int) string {
