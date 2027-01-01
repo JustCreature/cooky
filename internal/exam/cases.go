@@ -437,6 +437,18 @@ var cases = []Case{
 		Want: Want{Diary: []Ate{{kim, lunch, "goulash|gulasch", between(180, 650)}}},
 	},
 	{
+		Name:   "pieces of something that they had last week, with half of its name",
+		Before: func(k *Kitchen) { k.nougat(alex); k.nougat(kim) },
+		Talk:   []Turn{say("Add four nougat sticks for Alex and four for Kim to today's snacks.")},
+		Want:   Want{Diary: []Ate{{alex, snack, "nougat", between(350, 650)}, {kim, snack, "nougat", between(350, 650)}}},
+	},
+	{
+		Name:   "when they had something, and nobody knows the day",
+		Before: func(k *Kitchen) { k.nougat(alex) },
+		Talk:   []Turn{say("We had nougat sticks on one of the days before. How many calories were that?")},
+		Want:   Want{Says: []string{"245"}},
+	},
+	{
 		Name: "slices of something that is not in the fridge",
 		Talk: []Turn{say("Kim had two slices of pizza for lunch, and Alex one.")},
 		Want: Want{Diary: []Ate{{kim, lunch, "pizza", between(350, 900)}, {alex, lunch, "pizza", between(175, 450)}}},

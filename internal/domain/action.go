@@ -31,7 +31,7 @@ type Eat struct {
 	Again     bool          `json:"again,omitempty" doc:"true: a second portion, on top of what the diary has, such as another 100 g or one more. false: they report the same meal once more or correct it, and the amount in the diary changes to this one"`
 	Elsewhere bool          `json:"elsewhere,omitempty" doc:"It is not from this kitchen, but from a restaurant or a snack bar"`
 	Piece     string        `json:"piece,omitempty" maxLength:"60" example:"20 g" doc:"What one piece weighs, when they have said that"`
-	Values    *FoodValues   `json:"values,omitempty" doc:"Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo"`
+	Values    *FoodValues   `json:"values,omitempty" doc:"Of food that is in none of the lists, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo"`
 	Package   *EatenPackage `json:"package,omitempty" doc:"Only for food with a photo of its package"`
 }
 
@@ -50,6 +50,9 @@ func (v FoodValues) Settled() FoodValues {
 	v.Source = cmp.Or(v.Source, SourceEstimate)
 	if v.Confidence == nil {
 		v.Confidence = new(usualConfidence)
+	}
+	if v.Source == SourceEstimate {
+		v.GivenMacros = v.agree()
 	}
 	return v
 }
@@ -210,8 +213,8 @@ type Improvise struct {
 
 // LookUp asks for something that is not in the short description of the kitchen.
 type LookUp struct {
-	What string `json:"what" enum:"day,days,recipe,product" doc:"day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one"`
-	Name string `json:"name,omitempty" maxLength:"200" doc:"Of the recipe or product"`
+	What string `json:"what" enum:"day,days,eaten,recipe,product" doc:"day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one"`
+	Name string `json:"name,omitempty" maxLength:"200" doc:"Of the food, recipe or product"`
 	Date string `json:"date,omitempty" format:"date"`
 	To   string `json:"to,omitempty" format:"date"`
 }

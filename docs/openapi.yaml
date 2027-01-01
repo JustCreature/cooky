@@ -1009,7 +1009,7 @@ components:
           type: string
         values:
           $ref: "#/components/schemas/FoodValues"
-          description: Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo
+          description: Of food that is in none of the lists, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo
       required:
         - food
         - meal
@@ -2028,17 +2028,18 @@ components:
           format: date
           type: string
         name:
-          description: Of the recipe or product
+          description: Of the food, recipe or product
           maxLength: 200
           type: string
         to:
           format: date
           type: string
         what:
-          description: "day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one"
+          description: "day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one"
           enum:
             - day
             - days
+            - eaten
             - recipe
             - product
           type: string

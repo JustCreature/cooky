@@ -43,6 +43,7 @@ const (
 const (
 	today     = "2026-12-16"
 	yesterday = "2026-12-15"
+	lastWeek  = "2026-12-10"
 	evening   = today + "T19:10:00+01:00"
 	moment    = 20 * time.Second
 )
@@ -364,6 +365,13 @@ func (k *Kitchen) stock(product string, left float64) {
 // eat logs something from the fridge.
 func (k *Kitchen) eat(date, who, meal, product string, amount float64) {
 	k.send("POST", "/api/macros/diary", with{"date": date, "person": who, "meal": meal, "product_id": k.product(product), "amount": amount})
+}
+
+// nougat is a chocolate bar with two sticks that somebody had last week, and nobody has written down how much it was.
+func (k *Kitchen) nougat(who string) {
+	k.send("POST", "/api/macros/diary", with{
+		"date": lastWeek, "person": who, "meal": snack, "name": "Milk Nougat Bar", "macros": with{"kcal": 245, "protein": 3.4, "fat": 15.1, "carbs": 21.5}, "source": "estimate", "confidence": 90,
+	})
 }
 
 // share logs a recipe for both people, in percent.

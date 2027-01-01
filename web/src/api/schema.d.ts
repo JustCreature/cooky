@@ -2302,7 +2302,7 @@ export interface components {
              * @example 330 g
              */
             shared?: string;
-            /** @description Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo */
+            /** @description Of food that is in none of the lists, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo */
             values?: components["schemas"]["FoodValues"];
         };
         EatInputBody: {
@@ -2886,15 +2886,15 @@ export interface components {
         LookUp: {
             /** Format: date */
             date?: string;
-            /** @description Of the recipe or product */
+            /** @description Of the food, recipe or product */
             name?: string;
             /** Format: date */
             to?: string;
             /**
-             * @description day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one
+             * @description day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one
              * @enum {string}
              */
-            what: "day" | "days" | "recipe" | "product";
+            what: "day" | "days" | "eaten" | "recipe" | "product";
         };
         MacroEntry: {
             /** @example 150 g */

@@ -26,6 +26,30 @@ func (g GivenMacros) Times(factor float64) GivenMacros {
 	return g
 }
 
+// Given are the values of an entry as somebody would send them. The fiber is missing when it is not known for all of it.
+func (m Macros) Given() GivenMacros {
+	g := GivenMacros{Kcal: m.Kcal, Protein: m.Protein, Fat: m.Fat, Carbs: m.Carbs}
+	if m.FiberUnknown == 0 {
+		g.Fiber = &m.Fiber
+	}
+	return g
+}
+
+// agree makes an estimate fit together. A model mixes amounts sometimes: the calories of two pieces, and the fat of 100 g. Then the calories are right, because
+// people see them, and the others follow in proportion.
+func (g GivenMacros) agree() GivenMacros {
+	energy := 4*g.Protein + 9*g.Fat + 4*g.Carbs
+	switch {
+	case g.Kcal == 0:
+		g.Kcal = energy
+	case energy > 1.4*g.Kcal+20:
+		kcal := g.Kcal
+		g = g.Times(kcal / energy)
+		g.Kcal = kcal
+	}
+	return g
+}
+
 func (m Macros) withFiber(fiber *float64, source string) Macros {
 	m.Fiber, m.FiberEstimated, m.FiberUnknown = 0, 0, 0
 	switch {

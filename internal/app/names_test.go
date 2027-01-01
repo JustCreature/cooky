@@ -147,18 +147,18 @@ func TestTheVoiceKnowsTheNamesOfTheKitchen(t *testing.T) {
 
 	knows := func(where, question string) {
 		t.Helper()
-		for _, part := range []string{"(lemon cake)", "They live in Germany", "Magerquark", "Spicy Miso Ramen", "2 meals, the last time 10 g"} {
+		for _, part := range []string{"(lemon cake)", "They live in Germany", "Magerquark", "Spicy Miso Ramen", "2 meals, the last time 10 g", "that they had before", "- Croissant"} {
 			if !strings.Contains(question, part) {
 				t.Errorf("%s: %q is missing", where, part)
 			}
 		}
-		if strings.Contains(question, "- Croissant") {
+		if strings.Contains(question, "- Croissant, 1 meals") {
 			t.Errorf("%s: one croissant is no habit", where)
 		}
 	}
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		knows("conversation", gemini.setup)
-		if _, words, _ := strings.Cut(gemini.setup, `"customVocabulary":[`); !strings.Contains(words, "Zitronenkuchen") || !strings.Contains(words, `"Jay"`) {
+		if _, words, _ := strings.Cut(gemini.setup, `"customVocabulary":[`); !strings.Contains(words, "Zitronenkuchen") || !strings.Contains(words, `"Jay"`) || !strings.Contains(words, "Croissant") {
 			t.Errorf("the words that it listens for = %.300s", words)
 		}
 		gemini.send(goodbye)

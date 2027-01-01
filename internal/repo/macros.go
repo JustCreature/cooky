@@ -52,6 +52,16 @@ func (r *Macros) Day(ctx context.Context, date string) ([]domain.MacroEntry, err
 	return entries(ctx, r.db, "log_date = ? ORDER BY id", date)
 }
 
+// Since returns everything that the household ate since a day.
+func (r *Macros) Since(ctx context.Context, date string) ([]domain.MacroEntry, error) {
+	return entries(ctx, r.db, "log_date >= ? ORDER BY log_date, id", date)
+}
+
+// Elsewhere returns what of that came neither from the fridge nor from a recipe.
+func (r *Macros) Elsewhere(ctx context.Context, since string) ([]domain.MacroEntry, error) {
+	return entries(ctx, r.db, "log_date >= ? AND product_id IS NULL AND dish_id IS NULL AND typed_over IS NULL ORDER BY log_date, id", since)
+}
+
 func entries(ctx context.Context, db querier, where string, arg any) ([]domain.MacroEntry, error) {
 	found, err := collect(ctx, db, func(rows *sql.Rows) (domain.MacroEntry, error) {
 		var e domain.MacroEntry
