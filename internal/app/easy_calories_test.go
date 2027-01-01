@@ -176,8 +176,10 @@ func TestAnIngredientFromTheFridgeTakesThePlaceOfAnother(t *testing.T) {
 	change := func(item map[string]any) map[string]any {
 		return map[string]any{"recipe": "Coleslaw", "ingredients": []map[string]any{item}}
 	}
+	twice := change(map[string]any{"name": "Apfelessig", "amount": "", "instead_of": "vinegar"})
+	twice["remove"] = []string{"vinegar"} // it has just gone
 	k.steps(t, []step{
-		{"change_recipe", change(map[string]any{"name": "Apfelessig", "amount": "", "instead_of": "vinegar"}), "Changed in Coleslaw: 2 tbsp Apfelessig instead of Vinegar. All of it has 781 kcal."},
+		{"change_recipe", twice, "Changed in Coleslaw: 2 tbsp Apfelessig instead of Vinegar. All of it has 781 kcal."},
 		{"change_recipe", change(map[string]any{"name": "pepper", "amount": "", "instead_of": "saffron"}), "404"},
 		{"change_recipe", change(map[string]any{"name": "cabbage", "amount": ""}), "422"},
 		{"change_recipe", change(map[string]any{"name": "Apfelessig", "amount": "2 tbsp"}), "422"}, // it was "changed", to the same

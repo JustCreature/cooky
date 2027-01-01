@@ -320,7 +320,11 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		default:
 			return c, nil, which(found), nil
 		}
-		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: r.Ingredients[found[0]].ID, Remove: true})
+		id := r.Ingredients[found[0]].ID
+		if slices.ContainsFunc(c.Ingredients, func(other domain.IngredientChange) bool { return other.ID == id }) {
+			continue // "carrots instead of spinach, without spinach": there is none any more
+		}
+		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: id, Remove: true})
 		facts = append(facts, k.l.say("without %s", r.Ingredients[found[0]].Name))
 	}
 	for _, said := range in.Steps {
