@@ -149,6 +149,55 @@ test("what is at home can be packages, and the rest is calculated", async ({ pag
   await expect(page.getByRole("group", { name: "Fries" })).toContainText("550 g");
 });
 
+test("packages of an unknown size never become grams", async ({ page }) => {
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: "New product" });
+  const [home, size] = [form.getByLabel("Quantity at home"), form.getByLabel("Package size")];
+  await size.fill("750");
+  await form.getByRole("radio", { name: "Packages" }).click();
+  await home.fill("2");
+  await size.fill("");
+  await form.getByRole("radio", { name: "g", exact: true }).click();
+  await expect(home).toHaveValue(""); // and not 2 g
+});
+
+test("an estimate in another unit keeps what is at home", async ({ page, request }) => {
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: "New product" });
+  await form.getByLabel("Product name").fill("Lemon");
+  await form.getByLabel("Package size").fill("850");
+  await form.getByLabel("Quantity at home").fill("550");
+  await form.getByRole("radio", { name: "Packages" }).click();
+  await expect(form.getByLabel("Quantity at home")).toHaveValue("0.65"); // rounded, and still 550 g
+  await form.getByRole("button", { name: "Estimate nutrition" }).click(); // lemons are counted, and one has 85 g
+  await expect(form.getByLabel("Grams per piece")).toHaveValue("85");
+  await expect(form.getByText("= 549.95 g · 6.47 pcs")).toBeVisible(); // and not 6.5
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const [saved] = await (await request.get("/api/fridge/products")).json();
+  expect(saved).toMatchObject({ default_unit: "pcs", quantity: 6.47, package_quantity: 10, grams_per_piece: 85 });
+});
+
+test("a second picture does not replace the first one", async ({ page, request }) => {
+  await page.goto("/#fridge");
+  await page.getByRole("button", { name: "Add product" }).click();
+  const form = page.getByRole("dialog", { name: "New product" });
+  await form.getByLabel("Product name").fill("Rice cakes");
+  for (const [at, name] of ["Add a picture", "Another picture"].entries()) {
+    const chooser = page.waitForEvent("filechooser");
+    await form.getByRole("button", { name }).click();
+    const uploaded = page.waitForResponse("**/api/uploads");
+    await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(await drawing(page, 11 + at), "base64") });
+    await uploaded;
+  }
+  await form.getByRole("button", { name: "Save product" }).click();
+  await expect(form).toBeHidden();
+  const [saved] = await (await request.get("/api/fridge/products")).json();
+  expect(saved.photo_count).toBe(2);
+});
+
 test("the form of a product fits on the screen of the iPad", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 690 }); // with the bars of Safari
   await page.goto("/#fridge");

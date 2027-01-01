@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { fillIn, type PackageField, type PackageForm, packageOf, sizesOf, tidy } from "./package";
+import { asPackages, fillIn, type PackageField, type PackageForm, packageOf, recount, sizesOf, tidy } from "./package";
 import type { Draft } from "./products";
 
 const draft = (part: Partial<Draft>) => ({ name: "Patties", default_unit: "g", ...part }) as Draft;
@@ -9,6 +9,20 @@ test("shows what a package holds, also of food that is counted", () => {
   expect(packageOf(draft({ package_quantity: 1500, pieces_per_package: 12, grams_per_piece: 125 }))).toEqual({ size: "1500", pieces: "12", weight: "125" });
   expect(packageOf(draft({ default_unit: "pcs", package_quantity: 10, grams_per_piece: 60 }))).toEqual({ size: "600", pieces: "10", weight: "60" });
   expect(packageOf(draft({ default_unit: "ml", package_quantity: 750 }))).toEqual({ size: "750", pieces: "", weight: "" });
+});
+
+test("what is at home stays the same when the package or the unit changes", () => {
+  const before = { default_unit: "g", package_quantity: 750, grams_per_piece: undefined } as const;
+  const there = asPackages(550, 750);
+  expect(there.text).toBe("0.73");
+  // Nobody has touched the field, so 550 g stay 550 g.
+  expect(recount("0.73", before, { ...before, package_quantity: 500 }, there)).toEqual({ text: "1.1", packages: { text: "1.1", quantity: 550, size: 500 }, inPackages: true });
+  expect(recount("0.73", before, { default_unit: "pcs", package_quantity: 15, grams_per_piece: 50 }, there)).toEqual({ text: "0.73", packages: { text: "0.73", quantity: 11, size: 15 }, inPackages: true });
+  // Somebody has typed two packages, and that is what they are.
+  expect(recount("2", before, { default_unit: "pcs", package_quantity: 15, grams_per_piece: 50 }, there)).toEqual({ text: "2", inPackages: true });
+  // Nobody knows any more how much is in one.
+  expect(recount("2", before, { default_unit: "pcs", package_quantity: undefined, grams_per_piece: 50 })).toEqual({ text: "30", inPackages: false });
+  expect(recount("2", before, { default_unit: "pcs", package_quantity: undefined, grams_per_piece: undefined })).toBeUndefined();
 });
 
 test("two of the three give the third", () => {

@@ -1,6 +1,6 @@
 import { parseAmount } from "../../ui/numbers";
 import type { Draft } from "./products";
-import { plainQuantity, readQuantity, type Sizes, type Unit, weighedIn } from "./quantity";
+import { changeUnit, plainQuantity, readQuantity, type Sizes, type Unit, weighedIn } from "./quantity";
 
 /** What the form says about a package, as text: what it weighs, how many pieces are in it, and what one of them weighs. */
 export interface PackageForm {
@@ -45,6 +45,32 @@ export function fillIn(form: PackageForm, typed: PackageField[], unit: Unit): Pa
 export function sizesOf(form: PackageForm, default_unit: Unit): Sizes {
   const size = default_unit === "pcs" ? parseAmount(form.pieces) : quietly(() => readQuantity(form.size, weighedIn(default_unit), ""));
   return { default_unit, package_quantity: size || undefined, grams_per_piece: parseAmount(form.weight) || undefined };
+}
+
+/** A number of packages as text, and the quantity that it stands for: 550 g are 0.73 packages of 750 g, but these are not 547.5 g. */
+export interface Packages {
+  text: string;
+  quantity: number;
+  size: number;
+}
+
+export const asPackages = (quantity: number, size: number): Packages => ({ text: plainQuantity(quantity / size), quantity, size });
+
+/**
+ * What the form says about the packages at home after their size or the unit has changed. What somebody has typed stays the same number of packages,
+ * and what was there before stays the same quantity. Without a size, nobody can count packages any more. Then it is the quantity alone, or undefined
+ * when that is not known either.
+ */
+export function recount(text: string, before: Sizes, after: Sizes, exactly?: Packages): { text: string; packages?: Packages; inPackages: boolean } | undefined {
+  const untouched = text === exactly?.text;
+  const { package_quantity: size } = after;
+  if (size && !untouched) return { text, inPackages: true };
+  const quantity = untouched ? exactly.quantity : before.package_quantity && (parseAmount(text) ?? 0) * before.package_quantity;
+  const converted = quantity ? changeUnit(String(quantity), before.default_unit, after.default_unit, after.grams_per_piece) : "";
+  if (converted === "") return undefined;
+  if (!size) return { text: converted, inPackages: false };
+  const packages = asPackages(Number(converted), size);
+  return { text: packages.text, packages, inPackages: true };
 }
 
 /** "1 kg" becomes 1000 when somebody leaves the field, because its unit is next to it. */
