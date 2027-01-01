@@ -226,6 +226,9 @@ func (p plan) answer(told bool) string {
 	if told && len(p.Actions) > 0 { // some models say once more what they have done, before they know whether it was
 		return p.Rest
 	}
+	if rest := strings.TrimSpace(p.Rest); len(p.Actions) == 0 && !strings.Contains(p.Reply, rest) { // "Here is what Alex has eaten", and the list was only there
+		return strings.TrimSpace(p.Reply + " " + rest)
+	}
 	return p.Reply
 }
 

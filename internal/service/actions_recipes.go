@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -229,7 +230,7 @@ func (s *Actions) ChangeRecipe(ctx context.Context, in domain.ChangeRecipe) (dom
 		sentences = append(sentences, k.l.say(map[bool]string{true: "%s is a favourite now.", false: "%s is no favourite any more."}[*in.Favorite], after.Title))
 	}
 	if len(sentences) == 0 {
-		return domain.Outcome{}, fmt.Errorf("%w: say what is different about %s", domain.ErrInvalid, before.Title)
+		return domain.Outcome{}, fmt.Errorf("%w: nothing has changed, because %s is like that already. When something else takes the place of an ingredient, say in instead what", domain.ErrInvalid, before.Title)
 	}
 	return did(strings.Join(sentences, " ")), nil
 }
@@ -281,11 +282,14 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 			return c, nil, nil, fmt.Errorf("%w: there is no %s in %s, so there cannot be more or less of it", domain.ErrNotFound, said.Name, r.Title)
 		}
 		if was.ID != 0 && strings.TrimSpace(said.Amount) == "" {
-			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then", domain.ErrInvalid, was.Name, r.Title)
+			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then. When something else takes its place, say in instead what", domain.ErrInvalid, was.Name, r.Title)
 		}
 		item, question, err := k.ingredient(was, said)
 		if question != nil || err != nil {
 			return c, nil, question, err
+		}
+		if was.ID != 0 && item.Quantity() == was.Quantity() && item.Name == was.Name && item.StoreCategory == was.StoreCategory && reflect.DeepEqual(item.ProductID, was.ProductID) {
+			continue // "200 g, instead of 200 g" is no change
 		}
 		c.Ingredients = append(c.Ingredients, domain.IngredientChange{ID: was.ID, ProductID: item.ProductID, Name: item.Name, Amount: &item.Amount, Unit: item.Unit, StoreCategory: item.StoreCategory})
 		fact := strings.TrimSpace(item.Quantity() + " " + item.Name)

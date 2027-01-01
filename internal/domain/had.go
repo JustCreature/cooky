@@ -14,6 +14,7 @@ type Had struct {
 	Percent float64 // 0 when they had an amount
 	Amount  float64
 	Unit    string // like those of a product, InPortions, or empty for a number alone
+	Word    string // what they have called a piece of it, such as "slice" or "plate". A slice is no whole pizza
 }
 
 // Nothing reports whether somebody had none of it.
@@ -113,16 +114,21 @@ func ParseHad(text string) (Had, bool) {
 		return Had{}, false
 	}
 	count, ok := decimal(found[1])
-	unit := inPieces // "2 slices"
+	unit, word := inPieces, found[2] // "2 slices"
 	if portionWords.MatchString(found[2]) {
-		unit = InPortions
+		unit, word = InPortions, ""
 	} else if vessels.MatchString(found[2]) {
 		unit = found[2] // nobody knows how much that is
 	} else if amount, known, ok := ParseAmount(found[1] + " " + found[2]); ok { // "200 g of it"
-		count, unit = amount, known
+		count, unit, word = amount, known, ""
 	}
-	return Had{Amount: count, Unit: unit}, ok
+	if wholeOne.MatchString(word) {
+		word = ""
+	}
+	return Had{Amount: count, Unit: unit, Word: word}, ok
 }
+
+var wholeOne = regexp.MustCompile(`^(whole|ganz|цел|of$|von$|big|small|large|medium|klein|groß|больш|маленьк)`)
 
 var theRest = regexp.MustCompile(`^(?:the |den |der )?(?:rest|remaining|remainder|остальное|остаток)(?:$|[\s.!])`)
 

@@ -44,6 +44,53 @@ func TestFoodWithoutValuesIsEstimated(t *testing.T) {
 	k.steps(t, []step{{"eat", ate2("döner", "lunch", "1 pcs", ""), "Logged for lunch: Döner, 1 pcs for Alex, 860 kcal."}})
 }
 
+// A slice is no whole pizza, and 60% are of a whole chicken: the weight of that is estimated in the same request as its calories.
+func TestFoodIsCountedInTheWordsOfPeople(t *testing.T) {
+	k := atHome(t)
+	k.remote.gemini.eats("Pizza", 250, 11, 10, 30, 2, 400)
+	k.remote.gemini.eats("Pizza, 1 slices", 250, 11, 10, 30, 2, 120)
+	k.remote.gemini.eats("Roast chicken", 200, 25, 11, 0, 0, 300)
+	k.remote.gemini.eats("Roast chicken, 1 whole", 200, 25, 11, 0, 0, 1200)
+	k.remote.gemini.eats("Goulash soup", 80, 6, 4, 5, 1, 350)
+	k.remote.gemini.eats("Goulash soup, 1 plate", 80, 6, 4, 5, 1, 400)
+	values := func(of string, kcal int) map[string]any {
+		return map[string]any{"of": of, "kcal": kcal, "protein": 5, "fat": 4, "carbs": 6}
+	}
+	given := func(food, one, two string, values map[string]any) map[string]any {
+		body := ate2(food, "dinner", one, two)
+		body["values"] = values
+		return body
+	}
+	k.steps(t, []step{
+		{"eat", ate2("Pizza", "dinner", "2 slices", "1 pizza"), "Logged for dinner: Pizza, 2 slices for Alex, 600 kcal, and 1 pizza for Kim, 1000 kcal."},
+		{"eat", ate2("Roast chicken", "dinner", "60%", "40%"), "Logged for dinner: Roast chicken, 60% for Alex, 1440 kcal, and 40% for Kim, 960 kcal."},
+		{"eat", given("Goulash soup", "", "1 plate", values("100 g", 100)), "Logged for dinner: Goulash soup, 1 plate for Kim, 400 kcal."},
+		{"eat", given("Lentil soup", "2 bowls", "", values("1 pcs", 350)), "Logged for dinner: Lentil soup, 2 bowls for Alex, 700 kcal."},
+		{"eat", given("Borscht", "1 bowl", "", values("100 g", 50)), "? How many grams of Borscht was that?"}, // nobody can estimate that bowl
+	})
+}
+
+// "We made the burger, 60 to 40" is a meal, also for a model that wants to finish what nobody has started. It became an improvisation without calories.
+func TestARecipeThatWasCookedWithoutTheApp(t *testing.T) {
+	k := atHome(t)
+	call[any](t, k, http.MethodPost, "/api/recipes", map[string]any{
+		"title": "Chips", "servings": 2, "est_total_sec": 600, "steps": []map[string]any{{"title": "Fry", "text": "", "est_timer_sec": 0}},
+		"ingredients": []map[string]any{{"name": "Fries", "product_id": k.known(t, "Pommes frites").ID, "amount": 300, "unit": "g", "store_category": "frozen"}},
+	})
+	k.steps(t, []step{
+		{"cook", map[string]any{"what": "finish", "recipe": "Chips", "meal": "dinner", "person1": "60%", "person2": "40%"}, "Logged for dinner: Chips, 60% for Alex, 259 kcal, and 40% for Kim, 173 kcal."},
+		{"cook", map[string]any{"what": "finish"}, "409"},
+	})
+}
+
+func TestTheAssistantAnswersInTheWrongPlace(t *testing.T) {
+	k := start(t)
+	k.runJobs(t)
+	k.operate(does(t, "Here is what you had.", "Lunch: 100 g of tofu."))
+	k.remote.telegram.receive(partnerA, "What did I eat?")
+	k.waitForMessage(t, "to 101: Here is what you had. Lunch: 100 g of tofu.")
+}
+
 // "Half of each of the sausages that we have" was all of them.
 func TestHalfOfWhatIsThere(t *testing.T) {
 	k := atHome(t) // 500 g of falafel, without a package
@@ -131,6 +178,8 @@ func TestAnIngredientFromTheFridgeTakesThePlaceOfAnother(t *testing.T) {
 	}
 	k.steps(t, []step{
 		{"change_recipe", change(map[string]any{"name": "vinegar", "amount": "", "instead": "Apfelessig"}), "Changed in Coleslaw: 2 tbsp Apfelessig instead of Vinegar. All of it has 781 kcal."},
+		{"change_recipe", change(map[string]any{"name": "cabbage", "amount": ""}), "422"},
+		{"change_recipe", change(map[string]any{"name": "Apfelessig", "amount": "2 tbsp"}), "422"}, // it was "changed", to the same
 		{"change_recipe", change(map[string]any{"name": "garlic", "amount": "10 g", "instead": "garlic powder"}), "Changed in Coleslaw: 10 g Garlic powder instead of Garlic. All of it has 763 kcal. That is without Garlic powder, because nobody knows the calories."},
 	})
 	if saved := k.saved(t, recipe.ID); len(saved.Ingredients) != 4 || saved.Ingredients[1].ProductID == nil || saved.Ingredients[1].IsEstimated {

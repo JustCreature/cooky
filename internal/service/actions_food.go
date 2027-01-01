@@ -318,7 +318,11 @@ func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
 	if b.in.Values != nil {
 		values = b.in.Values.Settled()
 	} else {
-		food, err := b.Estimates.Of(ctx, b.in.Food)
+		measures := make([]string, len(b.all))
+		for i, e := range b.all {
+			measures[i] = b.counted(e.had)
+		}
+		food, err := b.Estimates.Of(ctx, b.in.Food, measures...)
 		if err != nil {
 			return domain.Outcome{}, err
 		}
@@ -368,6 +372,22 @@ type serving struct {
 	amount string
 }
 
+// counted is the name that an estimate has for what somebody counts: a slice is no whole pizza, and 60% are of a whole chicken, and not of what one person gets.
+func (b *bite) counted(had domain.Had) string {
+	word := had.Word
+	if had.Percent > 0 {
+		whole, shared := domain.ParseHad(b.in.Shared)
+		pieces := slices.ContainsFunc(b.all, func(e eater) bool { return e.had.Unit == "pcs" && e.had.Word == "" }) // one döner for Alex, and half a one for Kim
+		if word = "whole"; pieces || shared && whole.Percent == 0 {
+			word = ""
+		}
+	}
+	if said := tokens(word); len(said) == 0 || slices.Contains(tokens(b.in.Food), said[0]) { // "2 eggs"
+		return b.in.Food
+	}
+	return fmt.Sprintf("%s, 1 %s", b.in.Food, word)
+}
+
 // servingOf compares what somebody had with the amount that the values are of. 40% of a brisket is nothing that 100 g can answer: once, that was 40 g of it.
 func (b *bite) servingOf(ctx context.Context, had, of domain.Had) (times float64, amount string, question *domain.Outcome, err error) {
 	times, amount = had.Of(of)
@@ -376,18 +396,22 @@ func (b *bite) servingOf(ctx context.Context, had, of domain.Had) (times float64
 	if times > 0 && (had.Percent == 0 || !usual) {
 		return times, amount, nil, nil
 	}
+	said := strings.TrimSpace(fmt.Sprintf("%g %s", had.Amount, cmp.Or(had.Word, had.Unit)))
+	if !weighed && had.Word != "" && of.Amount > 0 { // a plate, and the values of one as it is usually served
+		return had.Amount / of.Amount, said, nil, nil
+	}
 	size := func(had domain.Had) (float64, bool) { // in grams
 		if grams, ok := (domain.ProductDraft{}).Grams(had.Amount, had.Unit); ok {
 			return grams, true
 		}
-		food, err := b.Estimates.Of(ctx, b.in.Food)
+		food, err := b.Estimates.Of(ctx, b.counted(had))
 		if err != nil {
 			slog.WarnContext(ctx, "nobody knows what one of it weighs", "err", err) // then the person is asked
 		}
 		if said, err := pieceWeight(b.in.Piece); err == nil {
 			food.Piece = *said
 		}
-		if had.Unit == "" || had.Unit == domain.InPortions {
+		if had.Unit == "" || had.Unit == domain.InPortions || had.Word != "" || had.Percent > 0 {
 			had.Unit = "pcs"
 		}
 		return food.Food().Grams(had.Amount, had.Unit)
@@ -398,7 +422,7 @@ func (b *bite) servingOf(ctx context.Context, had, of domain.Had) (times float64
 	case had.Percent > 0 && b.in.Values != nil: // whoever knows the values has also seen the food
 		return 0, "", nil, fmt.Errorf("%w: these values are of 100 g, and nobody can say what %g%% of it is. Send in shared how much all of it was, such as 1200 g, estimated when nobody has said it", domain.ErrInvalid, had.Percent)
 	case had.Percent > 0:
-		whole = domain.Had{Amount: 1, Unit: "pcs"}
+		whole = domain.Had{Percent: had.Percent, Amount: 1} // the percentage says that this is about a whole one
 	}
 	if had.Percent > 0 {
 		if all, known := size(whole); known && all > 0 {
@@ -413,7 +437,7 @@ func (b *bite) servingOf(ctx context.Context, had, of domain.Had) (times float64
 			grams, weighed = size(of)
 		}
 		if known && weighed && mine > 0 && grams > 0 {
-			return mine / grams, strings.TrimSpace(fmt.Sprintf("%g %s", had.Amount, had.Unit)), nil, nil
+			return mine / grams, said, nil, nil
 		}
 	}
 	asked, _ := b.k.not("How many grams of %s was that?", b.in.Food)

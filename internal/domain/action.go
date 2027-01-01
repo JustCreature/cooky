@@ -137,7 +137,7 @@ type Wanted struct {
 // SaveRecipe writes down a new recipe.
 type SaveRecipe struct {
 	Title       string       `json:"title" minLength:"1" maxLength:"200"`
-	Ingredients []RecipeItem `json:"ingredients,omitempty" maxItems:"100"`
+	Ingredients []RecipeItem `json:"ingredients,omitempty" maxItems:"100" doc:"When they have said what is in it. For an idea, such as something with mushrooms, use invent instead"`
 	Steps       []RecipeStep `json:"steps,omitempty" maxItems:"50" doc:"What they have said, or how it is usually cooked, in a few steps"`
 	Servings    int          `json:"servings,omitempty" minimum:"1" maximum:"50" doc:"2 when they have not said it"`
 	Minutes     int          `json:"minutes,omitempty" minimum:"0" maximum:"6000" doc:"How long all of it takes"`

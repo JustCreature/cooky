@@ -3636,6 +3636,7 @@ export interface components {
             stops: components["schemas"]["Stop"][];
         };
         SaveRecipe: {
+            /** @description When they have said what is in it. For an idea, such as something with mushrooms, use invent instead */
             ingredients?: components["schemas"]["RecipeItem"][] | null;
             /** @description Instead of ingredients and steps: what they feel like, in their words, when the app should think of a recipe itself. That takes a minute */
             invent?: string;
