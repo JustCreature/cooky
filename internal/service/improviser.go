@@ -131,8 +131,7 @@ func (s *Improviser) Finish(ctx context.Context, id int64, meal *domain.MealLog)
 	}
 	unread := slices.ContainsFunc(i.Notes, func(n domain.CookingNote) bool { return n.State == domain.NotePending })
 	err = s.repo.Finish(ctx, id, s.now().In(s.zone), meal, func(title string, parts []domain.DishPart) ([]domain.MacroEntry, error) {
-		known := slices.ContainsFunc(parts, func(p domain.DishPart) bool { return p.Whole.Kcal > 0 })
-		if !known && !unread { // otherwise the diary follows, when the last notes are read
+		if len(parts) == 0 && !unread { // otherwise the diary follows, when the last notes are read
 			return nil, errNothingUsed
 		}
 		return served(title, parts, *meal), nil

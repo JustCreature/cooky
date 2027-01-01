@@ -164,7 +164,7 @@ function Header({ recipe, session, reading, onToggle, onEdit }: HeaderProps) {
       )}
       <ActionBar details={details} actions={actions} time={session && <Elapsed seconds={(now) => elapsed(session, now)} />} />
       <AskDrawer recipe={recipe} visible={asking} onClose={() => setAsking(false)} />
-      {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} locked={recipe.is_locked} onClose={() => setFinishing(undefined)} />}
+      {finishing && <FinishSheet session={session ?? finishing} estimate={recipe.est_total_sec} locked={recipe.is_locked} incomplete={recipe.nutrition.missing.some(({ reason }) => reason !== "nutrition")} onClose={() => setFinishing(undefined)} />}
     </Card>
   );
 }

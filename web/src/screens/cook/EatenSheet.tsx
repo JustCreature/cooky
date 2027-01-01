@@ -12,7 +12,7 @@ import { Sheet } from "../../ui/Sheet";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
 import { type Meal, meals } from "../macros/AddFoodSheet";
-import { RanOut, Shares } from "./FinishSheet";
+import { nobodyKnows, RanOut, Shares } from "./FinishSheet";
 import { everywhere, type Improvised, kcalOf, shareOf } from "./improvised";
 import { mealOf } from "./meal";
 
@@ -28,6 +28,7 @@ export function EatenSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
   const [busy, run] = useBusy();
   const cooking = cooking_since !== undefined;
   const logged = eaten.length > 0;
+  const eatable = ingredients.some(({ amount }) => amount > 0);
   const { date, meal } = eaten[0] ?? usual;
   const used = products?.filter((product) => ingredients.some(({ product_id }) => product_id === product.id)) ?? [];
 
@@ -41,10 +42,10 @@ export function EatenSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
   if (finished) return <RanOut products={used} onClose={onClose} />;
   return (
     <Sheet title={cooking ? `Finish ${title}` : `Who ate ${title}?`} onClose={onClose}>
-      {nutrition.kcal > 0 ? (
+      {eatable ? (
         <>
-          <Text style={styles.text}>{`The dish has ${kcalOf(nutrition.kcal, unknown)}. Who ate how much?`}</Text>
-          <Text style={styles.muted}>{describeOrigin(nutrition)}</Text>
+          <Text style={styles.text}>{nutrition.kcal > 0 ? `The dish has ${kcalOf(nutrition.kcal, unknown)}. Who ate how much?` : nobodyKnows}</Text>
+          {nutrition.kcal > 0 && <Text style={styles.muted}>{describeOrigin(nutrition)}</Text>}
           <Shares total={nutrition.kcal} percent={percent} onChange={setPercent} />
           <Pills label="Meal" options={meals} value={chosen ?? meal} onChange={setChosen} />
           {logged && <Text style={styles.muted}>It is in the diary already, which follows when you change the dish.</Text>}
@@ -55,7 +56,7 @@ export function EatenSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
       <Text style={styles.muted}>Nothing gets lost: you can go on with this dish, correct it, and write its recipe at any time.</Text>
       <View style={styles.actions}>
         {cooking && <Button label={logged ? "Only finish" : "Nothing eaten yet"} name="Finish without logging" disabled={busy} onPress={() => run(finish(false))} />}
-        {nutrition.kcal > 0 && <Button label={cooking ? "Finish & log meal" : "Log meal"} kind="primary" disabled={busy} onPress={() => run(finish(true))} />}
+        {eatable && <Button label={cooking ? "Finish & log meal" : "Log meal"} kind="primary" disabled={busy} onPress={() => run(finish(true))} />}
       </View>
     </Sheet>
   );

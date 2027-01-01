@@ -192,6 +192,19 @@ test("logs the finished meal for both people and updates the fridge", async ({ p
   await expect(page.getByRole("group", { name: "Dinner" })).toContainText("840 kcal");
 });
 
+test("logs a meal before anybody knows its calories", async ({ page, request }) => {
+  const id = await addRecipe(request, "Miso Ramen"); // nothing of it is in the fridge
+  await request.post("/api/cooking/start", { data: { recipe_id: id } });
+  await page.goto(`/#cook/${id}`);
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByText("Nobody knows the calories yet")).toBeVisible();
+  await page.getByRole("radio", { name: "Dinner" }).click();
+  await page.getByRole("button", { name: "Finish & log meal" }).click();
+  await expect(page.getByRole("dialog", { name: "Finish Miso Ramen" })).toBeHidden();
+  await page.getByRole("tab", { name: "Macros" }).click();
+  await expect(page.getByRole("group", { name: "Dinner" })).toContainText("Miso Ramen");
+});
+
 test("shows nutrition entered while cooking and asks about what was used in the end", async ({ page, request }) => {
   const add = async (name: string, kcal: number, source: string) => {
     const data = { name, source, category: "pantry", stock_status: "have", default_unit: "g", kcal_100g: kcal, protein_100g: 0, fat_100g: 0, carbs_100g: 0 };

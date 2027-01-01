@@ -152,6 +152,71 @@ func TestTheDishOfTodayLearnsWhatWasMissing(t *testing.T) {
 		"without person1 Burger | Burger Buns +100 g, have, 500 g, Ketchup +30 g, have, 500 g, Mayo +20 g, have, 500 g, Pickles +20 g, have, 200 g")
 }
 
+// The dish of today has the name that people used until a moment ago, or the one on the package.
+func TestTheDishOfTodayKnowsAProductByItsOtherNames(t *testing.T) {
+	const cucumbers = "Gewürzgurken (Edeka)"
+	for name, learn := range map[string]func(*testing.T, kitchen, map[string]any){
+		"renamed": func(t *testing.T, k kitchen, body map[string]any) { // while nobody knew what one weighs
+			p := k.addProduct(t, measured("Pickles", "g", 200, 0))
+			call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", p.ID), body)
+		},
+		"the name on the package": func(t *testing.T, k kitchen, body map[string]any) {
+			p := k.addProduct(t, measured(cucumbers, "g", 200, 0))
+			body["package_name"], body["scanned"] = "Pickles", true
+			call[any](t, k, http.MethodPut, fmt.Sprintf("/api/fridge/products/%d", p.ID), body)
+		},
+		"bought again": func(t *testing.T, k kitchen, body map[string]any) {
+			delete(body, "grams_per_piece")
+			body["barcode"] = misoCode
+			k.addProduct(t, body)
+			k.runJobs(t)
+			k.sees(table{name: "Pickles", size: "200 g (20 x 10 g)", kcal: 144, protein: 10, fat: 8, carbs: 8, photos: "0"})
+			k.photograph(t, "/fridge", "", misoCode)
+			k.waitForMessage(t, "In the fridge now")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k, burger := burgers(t)
+			k.eat(t, burger, "person1", 100)
+			body := measured(cucumbers, "g", 200, 0)
+			body["grams_per_piece"] = 10
+			learn(t, k, body)
+			k.expectParts(t, name, "person1 100% 101: Ketchup 30/30 g, Mayo 20/20 g, Burger Buns 0/0 g, Patties 0/0 g, "+cucumbers+" 20/20 g")
+		})
+	}
+}
+
+// A recipe of which nobody knows any calories could be logged, but not after it was cooked in the app.
+func TestACookedMealWithUnknownCalories(t *testing.T) {
+	k, _ := burgers(t)
+	bought := measured("Chips", "g", 100, 0)
+	bought["source"], bought["kcal_100g"], bought["protein_100g"], bought["fat_100g"], bought["carbs_100g"] = "shopping", 0, 0, 0, 0
+	k.addProduct(t, bought)
+	for name, c := range map[string]struct {
+		amount     float64
+		unit, want string
+	}{
+		"Burger Buns": {1, "pcs", "person1 50% 0: Burger Buns 0/0 g\nperson2 50% 0: Burger Buns 0/0 g"}, // nobody knows what one weighs
+		"Chips":       {40, "g", "person1 50% 0: Chips 20/40 g\nperson2 50% 0: Chips 20/40 g"},          // or what is in them
+		"Lettuce":     {1, "pcs", "person1 50% 0: Lettuce 0/0 g\nperson2 50% 0: Lettuce 0/0 g"},         // or whose they are
+	} {
+		k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", map[string]any{
+			"title": "Only " + name, "servings": 2, "est_total_sec": 600, "steps": ramen["steps"],
+			"ingredients": []map[string]any{{"name": name, "amount": c.amount, "unit": c.unit, "store_category": "other"}},
+		}))
+		call[any](t, k, http.MethodPost, "/api/cooking/finish", map[string]any{"outcome": "completed", "meal": map[string]any{"date": today, "meal": "dinner", "person1_percent": 50}})
+		k.expectParts(t, name, c.want)
+		for _, e := range k.entries(t) {
+			k.change(t, http.MethodDelete, "diary", e.ID, nil)
+		}
+	}
+
+	id := k.improvise(t, "Salad")
+	k.edit(t, id, map[string]any{"ingredients": []map[string]any{{"name": "Lettuce", "amount": 1, "unit": "pcs"}}})
+	k.ate(t, id, 100)
+	k.expectParts(t, "improvised", "person1 100% 0: Lettuce 0/0 g")
+}
+
 func TestADishFromLastWeekStaysAsItWas(t *testing.T) {
 	k, burger := burgers(t)
 	k.eat(t, burger, "person1", 100)
