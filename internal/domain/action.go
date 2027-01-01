@@ -25,13 +25,13 @@ type Eat struct {
 	Food      string        `json:"food" minLength:"1" maxLength:"120" doc:"One product or recipe, with its name from the list. When several fit, only the word that they have used, and the app asks. When none fits, a short name such as Döner"`
 	Meal      string        `json:"meal" enum:"breakfast,lunch,dinner,snack" doc:"When they have not said it, the one that fits the time and what was said before"`
 	Date      string        `json:"date,omitempty" format:"date" doc:"Only when it was not today"`
-	Person1   string        `json:"person1,omitempty" maxLength:"60" example:"100 g" doc:"What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, 2 slices, 1 plate, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"`
+	Person1   string        `json:"person1,omitempty" maxLength:"60" example:"100 g" doc:"What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"`
 	Person2   string        `json:"person2,omitempty" maxLength:"60" example:"50%" doc:"The same for person2"`
 	Shared    string        `json:"shared,omitempty" maxLength:"60" example:"330 g" doc:"With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% when they say that they had half of what is there. Leave it out when they had all of it"`
 	Again     bool          `json:"again,omitempty" doc:"true: a second portion, on top of what the diary has, such as another 100 g or one more. false: they report the same meal once more or correct it, and the amount in the diary changes to this one"`
 	Elsewhere bool          `json:"elsewhere,omitempty" doc:"It is not from this kitchen, but from a restaurant or a snack bar"`
 	Piece     string        `json:"piece,omitempty" maxLength:"60" example:"20 g" doc:"What one piece weighs, when they have said that"`
-	Values    *FoodValues   `json:"values,omitempty" doc:"Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo"`
+	Values    *FoodValues   `json:"values,omitempty" doc:"Of food that is in none of the lists, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo"`
 	Package   *EatenPackage `json:"package,omitempty" doc:"Only for food with a photo of its package"`
 }
 
@@ -50,6 +50,9 @@ func (v FoodValues) Settled() FoodValues {
 	v.Source = cmp.Or(v.Source, SourceEstimate)
 	if v.Confidence == nil {
 		v.Confidence = new(usualConfidence)
+	}
+	if v.Source == SourceEstimate {
+		v.GivenMacros = v.agree()
 	}
 	return v
 }
@@ -210,8 +213,8 @@ type Improvise struct {
 
 // LookUp asks for something that is not in the short description of the kitchen.
 type LookUp struct {
-	What string `json:"what" enum:"day,days,recipe,product" doc:"day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one"`
-	Name string `json:"name,omitempty" maxLength:"200" doc:"Of the recipe or product"`
+	What string `json:"what" enum:"day,days,eaten,recipe,product" doc:"day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one"`
+	Name string `json:"name,omitempty" maxLength:"200" doc:"Of the food, recipe or product"`
 	Date string `json:"date,omitempty" format:"date"`
 	To   string `json:"to,omitempty" format:"date"`
 }

@@ -353,8 +353,12 @@ func (s *Voice) words(ctx context.Context) (text string, names []string, err err
 		b.WriteString("\n- " + r.Title)
 		names = append(names, r.Title)
 	}
-	b.WriteString("\n" + habits)
-	return b.String(), names, nil
+	elsewhere, eaten, err := s.operator.macros.Elsewhere(ctx, s.now())
+	if err != nil {
+		return "", nil, err
+	}
+	b.WriteString("\n" + habits + "\n" + elsewhere)
+	return b.String(), append(names, eaten...), nil
 }
 
 // distinct leaves out empty names and those that are there already: a dish can be a product and a recipe.

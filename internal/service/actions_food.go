@@ -317,6 +317,11 @@ func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
 	values := domain.FoodValues{}
 	if b.in.Values != nil {
 		values = b.in.Values.Settled()
+	} else if known, err := b.known(ctx); known != nil || err != nil {
+		if err != nil {
+			return domain.Outcome{}, err
+		}
+		values = *known
 	} else {
 		measures := make([]string, len(b.all))
 		for i, e := range b.all {
@@ -377,12 +382,12 @@ func (b *bite) counted(had domain.Had) string {
 	word := had.Word
 	if had.Percent > 0 {
 		whole, shared := domain.ParseHad(b.in.Shared)
-		pieces := slices.ContainsFunc(b.all, func(e eater) bool { return e.had.Unit == "pcs" && e.had.Word == "" }) // one döner for Alex, and half a one for Kim
+		pieces := slices.ContainsFunc(b.all, func(e eater) bool { return e.had.Unit == "pcs" && b.measure(e.had.Word) == "" }) // one döner for Alex, and half a one for Kim
 		if word = "whole"; pieces || shared && whole.Percent == 0 {
 			word = ""
 		}
 	}
-	if said := tokens(word); len(said) == 0 || slices.Contains(tokens(b.in.Food), said[0]) { // "2 eggs"
+	if word = b.measure(word); word == "" {
 		return b.in.Food
 	}
 	return fmt.Sprintf("%s, 1 %s", b.in.Food, word)

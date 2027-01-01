@@ -30,6 +30,7 @@ const (
 - Say one or two short sentences that sound natural, without lists.
 - Call "kitchen" for everything that the app knows or can do, and for every change, also a small one. Never say that something is done, and never name
   a time, an amount or calories, unless "kitchen" has said so or it is written below.
+- "kitchen" also logs food that is in none of the lists below. Never say that something is not there or cannot be done, unless "kitchen" has said so.
 - Say what "kitchen" returns, translated when it is in another language than yours, and keep all of its names, numbers and questions. Pass on their answer to a question with another call.
 - "kitchen" needs a while for "app". Say two or three words before such a call, like "One moment", and never the result before you have it.
 - After a "note", say only the few words that "kitchen" returns, and nothing before or after them: they go on cooking.
@@ -351,6 +352,10 @@ var claimed = regexp.MustCompile(`(?i)\b(i have|i've|i just) (just |already |now
 	`|\bich habe\b.*(gesendet|geschickt|weitergeleitet|notiert|hinzugefügt|eingetragen|gespeichert|gelöscht|entfernt|geändert)` +
 	`|я (уже )?(отправил|записал|добавил|сохранил|удалил|изменил|передал)`)
 
+// denied are words of a model that has looked only at its own list. "I can't find that item", and the app would have logged it.
+var denied = regexp.MustCompile(`(?i)\b(can't|cannot|can not|couldn't|could not|unable to) (find|locate|see|add|log|note|change|remove)\b` +
+	`|\b(kann|konnte)\b.*\b(nicht|kein\p{L}*)\b.*\b(finden|hinzufügen|eintragen|ändern)|не (могу|смог\p{L}*|удалось) (найти|добавить|записать|изменить)`)
+
 const claimTime = 30 * time.Second // after a call, they still talk about its result
 
 // add follows the conversation. It returns whether something is still open, and whether that is news: the words of a sentence can come after the reaction to it.
@@ -364,7 +369,7 @@ func (p *promise) add(m gemini.Moment) (open, changed bool) {
 		return p.open, p.open && m.Heard != ""
 	}
 	said := strings.Fields(p.said)
-	p.open = !p.called && (promised.MatchString(p.said) && len(said) <= promiseWords || claimed.MatchString(p.said) && time.Since(p.at) > claimTime) || p.open && len(said) == 0
+	p.open = !p.called && (promised.MatchString(p.said) && len(said) <= promiseWords || (claimed.MatchString(p.said) || denied.MatchString(p.said)) && time.Since(p.at) > claimTime) || p.open && len(said) == 0
 	p.called, p.said = false, ""
 	if !p.open {
 		p.heard = ""

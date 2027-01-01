@@ -2283,7 +2283,7 @@ export interface components {
             /** @description Only for food with a photo of its package */
             package?: components["schemas"]["EatenPackage"];
             /**
-             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, 2 slices, 1 plate, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
+             * @description What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
              * @example 100 g
              */
             person1?: string;
@@ -2302,7 +2302,7 @@ export interface components {
              * @example 330 g
              */
             shared?: string;
-            /** @description Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo */
+            /** @description Of food that is in none of the lists, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo */
             values?: components["schemas"]["FoodValues"];
         };
         EatInputBody: {
@@ -2886,15 +2886,15 @@ export interface components {
         LookUp: {
             /** Format: date */
             date?: string;
-            /** @description Of the recipe or product */
+            /** @description Of the food, recipe or product */
             name?: string;
             /** Format: date */
             to?: string;
             /**
-             * @description day: the diary of a day. days: the sums of every day from date to to. recipe: all steps. product: everything about one
+             * @description day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one
              * @enum {string}
              */
-            what: "day" | "days" | "recipe" | "product";
+            what: "day" | "days" | "eaten" | "recipe" | "product";
         };
         MacroEntry: {
             /** @example 150 g */

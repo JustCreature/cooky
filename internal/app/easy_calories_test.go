@@ -40,8 +40,8 @@ func TestFoodWithoutValuesIsEstimated(t *testing.T) {
 		{"eat", eat("Döner", "", "1 pcs", map[string]any{"values": values("100 g")}), "Changed for dinner: Döner, 1 pcs for Kim, 1200 kcal, instead of 50%."}, // the weight of one is an estimate, too
 		{"eat", eat("Mystery stew", "1 portion", "", nil), "503"},
 	})
-	k.remote.gemini.set("", down(503)) // and it is asked only once
-	k.steps(t, []step{{"eat", ate2("döner", "lunch", "1 pcs", ""), "Logged for lunch: Döner, 1 pcs for Alex, 860 kcal."}})
+	k.remote.gemini.set("", down(503)) // nobody has to ask it again: one has the calories of the last time
+	k.steps(t, []step{{"eat", ate2("döner", "lunch", "1 pcs", ""), "Logged for lunch: Döner, 1 pcs for Alex, 1200 kcal."}})
 }
 
 // A slice is no whole pizza, and 60% are of a whole chicken: the weight of that is estimated in the same request as its calories.

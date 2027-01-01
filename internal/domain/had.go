@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func (s Had) Of(amount Had) (times float64, text string) {
 	if unit == "" || unit == InPortions || unit == inPackages {
 		unit = inPieces
 	}
-	text = strings.TrimSpace(plain(s.Amount) + " " + s.Unit)
+	text = strings.TrimSpace(plain(s.Amount) + " " + cmp.Or(s.Word, s.Unit)) // "2 slices" have to stay that, or the next time they are two pizzas
 	if unit == amount.Unit {
 		return s.Amount / amount.Amount, text
 	}

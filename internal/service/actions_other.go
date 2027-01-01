@@ -140,6 +140,8 @@ func (s *Actions) LookUp(ctx context.Context, in domain.LookUp) (domain.Outcome,
 		facts, err = s.day(ctx, k, cmp.Or(in.Date, k.today))
 	case "days":
 		facts, err = s.days(ctx, k, cmp.Or(in.Date, k.now.AddDate(0, 0, -6).Format(time.DateOnly)), cmp.Or(in.To, k.today))
+	case "eaten":
+		facts, err = s.eaten(ctx, k, in.Name)
 	default:
 		found := k.find(in.Name)
 		found = slices.DeleteFunc(found, func(f food) bool { return (f.recipe != nil) != (in.What == "recipe") })
