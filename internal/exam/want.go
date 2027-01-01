@@ -239,7 +239,7 @@ func judgeProduct(old, p domain.Product, want Stock, report func(string, ...any)
 	switch {
 	case want.Left < 0 && old.Level() != p.Level():
 		report("%s should still be %q, and not %q", p.Name, old.Level(), p.Level())
-	case want.Left >= 0 && (p.Quantity == nil || math.Abs(*p.Quantity-want.Left) > 0.01*want.Left):
+	case want.Left >= 0 && (p.Quantity == nil || math.Abs(*p.Quantity-want.Left) > max(0.05, 0.01*want.Left)):
 		report("%s should be %s, and not %q", p.Name, domain.FormatAmount(want.Left, p.DefaultUnit), p.Level())
 	}
 	if want.Kcal > 0 {
@@ -459,6 +459,9 @@ func (s State) calories() []float64 {
 	}
 	for _, p := range s.Fridge {
 		shown = append(shown, p.Kcal)
+		if p.GramsPerPiece != nil {
+			shown = append(shown, p.Kcal**p.GramsPerPiece/100)
+		}
 	}
 	return append(shown, 2000)
 }

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/JustCreature/cooky/internal/domain"
 )
 
 // fakeGoogle plays Gemini. It understands every sentence as something for the assistant, and answers that one with plans.
@@ -241,6 +243,26 @@ const (
 	minuteIsOver = `429 {"error":{"code":429,"message":"You exceeded your current quota.","details":[{"violations":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"retryDelay":"12s"}]}}`
 	overloaded   = `503 {"error":{"code":503,"message":"The model is overloaded."}}`
 )
+
+// Nothing is left, up to the last rounding, and an egg of 55 g has 85 kcal. Both are right.
+func TestWhatOnlyLooksWrong(t *testing.T) {
+	t.Parallel()
+	judge := func(left float64) string {
+		box := func(quantity float64) State {
+			return State{Fridge: []domain.Product{{ID: 1, ProductDraft: domain.ProductDraft{
+				Name: "Eggs", DefaultUnit: "pcs", StockStatus: "have", Quantity: &quantity, GramsPerPiece: new(55.0), Kcal: 154,
+			}}}}
+		}
+		want := Want{Fridge: []Stock{{What: "Eggs", Left: 0}}, Numbers: true}
+		return strings.Join(want.judge(box(2), box(left), "Logged two eggs, 85 kcal each, with 154 kcal in 100 g."), ", ")
+	}
+	if wrong := judge(0.01); wrong != "" {
+		t.Errorf("a crumb is left: %s", wrong)
+	}
+	if wrong := judge(0.1); !strings.Contains(wrong, "Eggs should be") {
+		t.Errorf("a tenth of an egg is left: %q", wrong)
+	}
+}
 
 func TestAnExamThatStopsCanGoOn(t *testing.T) {
 	t.Parallel()
