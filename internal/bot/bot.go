@@ -238,6 +238,7 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 		if t.heard, err = b.transcribe(ctx, *m.Voice); err != nil {
 			return "", fmt.Errorf("%w. Please say it again, or write it", err)
 		}
+		journal.Write(ctx, journal.Heard, "text", t.heard)
 	}
 	command, text := splitCommand(cmp.Or(t.heard, m.Text))
 	open := b.open(m.Chat.ID)

@@ -27,7 +27,7 @@ type Eat struct {
 	Date      string        `json:"date,omitempty" format:"date" doc:"Only when it was not today"`
 	Person1   string        `json:"person1,omitempty" maxLength:"60" example:"100 g" doc:"What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"`
 	Person2   string        `json:"person2,omitempty" maxLength:"60" example:"50%" doc:"The same for person2"`
-	Shared    string        `json:"shared,omitempty" maxLength:"60" example:"330 g" doc:"With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% for half of what is there"`
+	Shared    string        `json:"shared,omitempty" maxLength:"60" example:"330 g" doc:"With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% when they say that they had half of what is there. Leave it out when they had all of it"`
 	Again     bool          `json:"again,omitempty" doc:"true: a second portion, on top of what the diary has, such as another 100 g or one more. false: they report the same meal once more or correct it, and the amount in the diary changes to this one"`
 	Elsewhere bool          `json:"elsewhere,omitempty" doc:"It is not from this kitchen, but from a restaurant or a snack bar"`
 	Piece     string        `json:"piece,omitempty" maxLength:"60" example:"20 g" doc:"What one piece weighs, when they have said that"`

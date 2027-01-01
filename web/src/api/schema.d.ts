@@ -2298,7 +2298,7 @@ export interface components {
              */
             piece?: string;
             /**
-             * @description With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% for half of what is there
+             * @description With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% when they say that they had half of what is there. Leave it out when they had all of it
              * @example 330 g
              */
             shared?: string;

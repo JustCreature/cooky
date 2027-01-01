@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -131,14 +132,23 @@ const sendPhotos = "\n\nSend me photos of what you bought, and I add the nutriti
 func (b *Bot) ask(ctx context.Context, t *turn, text string, files []*chatFile) (string, error) {
 	m := t.message
 	known := b.change(m.Chat.ID, func(s *shared) { s.shopping = time.Time{} }).files // photos that come now belong to this conversation
-	earlier := slices.DeleteFunc(slices.Clone(known), func(f *chatFile) bool { return slices.Contains(files, f) })
 	attached, err := b.download(ctx, files)
 	if err != nil {
 		return "", err
 	}
-	seen, about := files, files
+	about, open := files, 0
+	if len(files) == 0 { // a photo, and then "we ate all of them": without the photo, the assistant made up the calories
+		about = b.open(m.Chat.ID)
+		open = len(about)
+		if attached, err = b.download(ctx, about[max(0, open-mostFiles):]); err != nil {
+			slog.WarnContext(ctx, "the photos before a message are not there", "err", err) // it can be about something else
+			attached = nil
+		}
+	}
+	seen := about
+	earlier := slices.DeleteFunc(slices.Clone(known), func(f *chatFile) bool { return len(attached) > 0 && slices.Contains(about, f) })
 	r := service.Request{
-		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Heard: t.heard != "", Manual: help, Files: attached,
+		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Heard: t.heard != "", Manual: help, Files: attached, Open: open,
 		Own: []service.OwnAction{{
 			Name: "show_list", About: "They want to see the shopping list. The app sends it, so do not repeat it",
 			Do: func(ctx context.Context, _ map[int64]float64) (domain.Outcome, error) {
@@ -146,10 +156,6 @@ func (b *Bot) ask(ctx context.Context, t *turn, text string, files []*chatFile) 
 				return domain.Outcome{Done: true, Text: list}, err
 			},
 		}},
-	}
-	if len(files) == 0 {
-		about = b.open(m.Chat.ID)
-		r.Open = len(about)
 	}
 	if len(earlier) > 0 {
 		r.Earlier = func(ctx context.Context) ([]domain.ChatFile, error) {

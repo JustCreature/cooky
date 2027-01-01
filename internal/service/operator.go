@@ -597,8 +597,10 @@ func (w *work) call(ctx context.Context, calls []operatorCall, results *[]string
 }
 
 // answeredBy reports whether a reply is all that the person wanted. Without a text, nobody has said yet what the files are
-// for, and after a question of the assistant, the next message is about them as well.
-func (r Request) answeredBy(reply string) bool { return r.Text != "" && !strings.Contains(reply, "?") }
+// for, and after a question of the assistant, the next message is about them as well. "Hello!" is no answer about the photo before it.
+func (r Request) answeredBy(reply string) bool {
+	return r.Text != "" && r.Open == 0 && !strings.Contains(reply, "?")
+}
 
 // withEarlier returns the newest files of the chat, the ones of the message last.
 func (r Request) withEarlier(ctx context.Context) ([]domain.ChatFile, error) {
@@ -970,6 +972,9 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 	}
 	if r.Open > 0 {
 		fmt.Fprintf(&b, "\nNobody has said yet what the last %d photos or videos before this message are for. It can be about them.\n", r.Open)
+		if len(files) > 0 {
+			b.WriteString("They are attached again.\n")
+		}
 	}
 	language, err := s.settings.language(ctx) // again at the end: the messages before this one can be in others
 	if r.Text == "" {
