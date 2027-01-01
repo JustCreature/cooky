@@ -60,6 +60,7 @@ type remote struct {
 	photos   sync.Map         // more photos that Telegram has, by name
 	together *sync.WaitGroup  // when set, YouTube answers after this many requests for a title have arrived
 	live     http.HandlerFunc // conversations by voice; without it, Gemini cannot talk
+	store    fileStore        // files that are too large for a question to Gemini
 }
 
 func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +92,8 @@ func (f *remote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(f.photo)
 	case strings.HasPrefix(r.URL.Path, "/ws/") && f.live != nil:
 		f.live(w, r)
+	case strings.HasPrefix(r.URL.Path, "/upload/v1beta/"), strings.HasPrefix(r.URL.Path, "/v1beta/files/"):
+		f.store.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/v1beta/"):
 		f.gemini.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/botsecret-token/"):
@@ -113,7 +116,7 @@ type file struct{ name, content string }
 // startAlone is for tests that change something global. They run before all parallel tests continue.
 func startAlone(t *testing.T, files ...file) kitchen {
 	t.Helper()
-	fake := &remote{photo: photo(t, "")}
+	fake := &remote{photo: photo(t, ""), store: fileStore{kept: map[string]int{}}}
 	external := httptest.NewServer(fake)
 	clk := &clock{}
 	clk.Set(time.Date(2026, 12, 25, 17, 42, 0, 0, time.UTC)) // 18:42 in Berlin
