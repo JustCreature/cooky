@@ -53,6 +53,8 @@ test("logs food from the fridge and by hand, and removes it", async ({ page, req
   await expect(page.getByRole("group", { name: "Breakfast" })).toContainText("2 pieces");
   await page.getByRole("button", { name: "Edit Croissant" }).click();
   await page.getByRole("button", { name: "Day before" }).click();
+  await page.mouse.click(12, 400); // next to the dialog
+  await expect(page.getByRole("alert")).toContainText("not saved yet"); // nobody has typed anything, but another day is a change, too
   await page.getByRole("button", { name: "Save food" }).click();
   await expect(page.getByRole("group", { name: "Breakfast" })).not.toContainText("Croissant");
 

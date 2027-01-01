@@ -12,6 +12,7 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { dayKey } from "../../ui/time";
 import { showError } from "../../ui/toast";
+import { useChanged } from "../../ui/useChanged";
 import { type Product, quantityOf, setStock, stocks } from "../fridge/products";
 import { type Meal, meals } from "../macros/AddFoodSheet";
 import { formatDate } from "../macros/stats";
@@ -47,6 +48,7 @@ function LogMeal({ session, estimate, locked, incomplete, onClose, onFinished }:
   const [chosen, setChosen] = useState<Meal>();
   const [percent, setPercent] = useState(50); // of the first person
   const [saveAs, setSaveAs] = useState("");
+  const unsaved = useChanged({ chosen, percent });
   const [busy, setBusy] = useState(false);
   const now = useServerNow();
   const took = elapsed(session, now);
@@ -68,7 +70,7 @@ function LogMeal({ session, estimate, locked, incomplete, onClose, onFinished }:
       });
   };
   return (
-    <Sheet title={`Finish ${session.recipe_title}`} onClose={onClose}>
+    <Sheet title={`Finish ${session.recipe_title}`} unsaved={unsaved} onClose={onClose}>
       <Text style={styles.text}>{`Took ${formatSeconds(took)}${estimate > 0 ? `, estimated ${formatSeconds(estimate)}` : ""}`}</Text>
       {eatable ? (
         <>

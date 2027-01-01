@@ -11,6 +11,7 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
+import { useChanged } from "../../ui/useChanged";
 import { asPackages, fillIn, type PackageField, packageOf, quietly, recount, sizesOf, tidy } from "./package";
 import { choosePhoto, toBase64 } from "./photo";
 import { PhotoViewer } from "./PhotoViewer";
@@ -92,6 +93,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const [fiberNow, fiberBefore] = [numbers.fiber_100g.trim(), origin.numbers.fiber_100g];
   const fiberTyped = fiberNow !== "" && (fiberBefore === "" || amountOf(fiberNow) !== amountOf(fiberBefore));
   const [busy, run] = useBusy();
+  const edited = useChanged({ draft, numbers, home, inPackages, pack, photos });
   const set = (part: Partial<Draft>) => setDraft((previous) => ({ ...previous, ...part }));
 
   const types = useRef<ViewInstance>(null);
@@ -226,7 +228,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   };
 
   return (
-    <Sheet title={id ? "Edit product" : "New product"} unsaved={scanned} onClose={onClose}>
+    <Sheet title={id ? "Edit product" : "New product"} unsaved={scanned || edited} onClose={onClose}>
       <View style={styles.identity}>
         <Pressable
           role="button"

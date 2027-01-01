@@ -36,7 +36,7 @@ export function SplitSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
     onClose();
   };
   return (
-    <Sheet title="Split or merge" onClose={onClose}>
+    <Sheet title="Split or merge" unsaved={ingredients.length + notes.length > 0} onClose={onClose}>
       <Text style={styles.text}>What is a dish of its own?</Text>
       <Toggles label="Ingredients of the new dish" options={dish.ingredients.map((item) => ({ id: item.id ?? 0, title: item.name }))} chosen={ingredients} onChange={setIngredients} />
       <Toggles label="Notes of the new dish" options={dish.notes.map(({ id, text }) => ({ id, title: text }))} chosen={notes} onChange={setNotes} />
