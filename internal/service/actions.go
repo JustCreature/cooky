@@ -262,14 +262,22 @@ func (s *Actions) recognise(ctx context.Context, k kitchen, said string) *domain
 	return matches[0].product
 }
 
-// bought returns the product that somebody has bought again, or nil when it is new.
-func (s *Actions) bought(ctx context.Context, k kitchen, said string) *domain.Product {
+// sameProducts are the products that are called like that, and not only something similar.
+func (k kitchen) sameProducts(said string) (same []domain.Product) {
 	all := make([]called, len(k.products))
 	for i, p := range k.products {
 		all[i] = productCalled(p)
 	}
-	if found := compared(said, all, true); len(found) == 1 {
-		return &k.products[found[0]]
+	for _, at := range compared(said, all, true) {
+		same = append(same, k.products[at])
+	}
+	return same
+}
+
+// bought returns the product that somebody has bought again, or nil when it is new.
+func (s *Actions) bought(ctx context.Context, k kitchen, said string) *domain.Product {
+	if found := k.sameProducts(said); len(found) == 1 {
+		return &found[0]
 	}
 	quick, cancel := context.WithTimeout(ctx, matchTime)
 	defer cancel()

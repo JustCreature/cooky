@@ -153,7 +153,12 @@ func TestAPurchaseIsNotSomethingSimilar(t *testing.T) {
 	buys := func(name string) map[string]any {
 		return map[string]any{"bought": []map[string]any{{"name": name, "amount": ""}}}
 	}
-	k.steps(t, []step{{"shopping", buys("bread"), "Bought: Bread."}, {"shopping", buys("tortillas"), "Bought: Protein Wraps."}})
+	k.steps(t, []step{
+		{"shopping", map[string]any{"need": []map[string]any{{"name": "tortillas", "amount": ""}}}, "On the shopping list: Tortillas."},
+		{"shopping", map[string]any{"need": []map[string]any{{"name": "protein bread", "amount": ""}}}, "Already on the shopping list: Protein bread."},
+		{"shopping", buys("bread"), "Bought: Bread."}, // also when the wraps are on the list
+		{"shopping", buys("tortillas"), "Bought: Tortillas."},
+	})
 	k.expectLevels(t, "after shopping", "Bread have; Protein Wraps have, 640 g")
 }
 

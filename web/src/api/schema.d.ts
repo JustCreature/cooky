@@ -2283,7 +2283,7 @@ export interface components {
             /** @description Only for food with a photo of its package */
             package?: components["schemas"]["EatenPackage"];
             /**
-             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
+             * @description What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, 2 slices, 1 plate, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
              * @example 100 g
              */
             person1?: string;

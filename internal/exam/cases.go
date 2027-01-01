@@ -437,6 +437,11 @@ var cases = []Case{
 		Want: Want{Diary: []Ate{{kim, lunch, "goulash|gulasch", between(180, 650)}}},
 	},
 	{
+		Name: "slices of something that is not in the fridge",
+		Talk: []Turn{say("Kim had two slices of pizza for lunch, and Alex one.")},
+		Want: Want{Diary: []Ate{{kim, lunch, "pizza", between(350, 900)}, {alex, lunch, "pizza", between(175, 450)}}},
+	},
+	{
 		Name: "a part of something heavy that is not in the fridge",
 		Talk: []Turn{say("We had a whole roast chicken from the market for dinner. Alex ate 60 percent of it and Kim 40.")},
 		Want: Want{Diary: []Ate{{alex, dinner, "chicken|hähnchen", between(600, 1700)}, {kim, dinner, "chicken|hähnchen", between(400, 1150)}}},
