@@ -119,6 +119,41 @@ func (b *bite) before(person string, same func(domain.MacroEntry) bool) []domain
 	return slices.DeleteFunc(slices.Clone(b.day), func(e domain.MacroEntry) bool { return e.Person != person || e.Meal != b.in.Meal || !same(e) })
 }
 
+// atFirst is a product with what was there before a meal, for percentages: when somebody corrects one, or tells later what the other person had, it is still
+// about the same whole. A second portion is from what is left.
+func (b *bite) atFirst(p domain.Product, meal string) domain.Product {
+	if p.Quantity == nil || b.in.Again {
+		return p
+	}
+	there := *p.Quantity
+	for _, e := range b.day {
+		if e.Meal == meal && e.ProductID != nil && *e.ProductID == p.ID {
+			taken, _ := p.InUnit(e.Taken, "g")
+			there += taken
+		}
+	}
+	p.Quantity = &there
+	return p
+}
+
+// lessFirst is the order in which the diary changes for these people. Whoever had less than it says comes first, so that the fridge has something again for
+// whoever had more. More is how many grams that is, and less than 0 when it was less.
+func lessFirst(people int, more func(i int) float64) []int {
+	order, by := make([]int, people), make([]float64, people)
+	for i := range order {
+		order[i], by[i] = i, more(i)
+	}
+	slices.SortStableFunc(order, func(x, y int) int { return cmp.Compare(by[x], by[y]) })
+	return order
+}
+
+func eatenIn(entries []domain.MacroEntry) (grams float64) {
+	for _, e := range entries {
+		grams += e.Eaten
+	}
+	return grams
+}
+
 // put makes the diary say what a person had. Entries is what it says now, isIt whether that is right already, and log and change make it right.
 func (b *bite) put(ctx context.Context, entries []domain.MacroEntry, isIt func(domain.MacroEntry) bool, log func() (domain.LoggedEntry, error), change func(domain.MacroEntry) (domain.Receipt, error)) error {
 	if b.in.Again || len(entries) == 0 {
@@ -201,7 +236,7 @@ func (b *bite) product(ctx context.Context, p domain.Product) (domain.Outcome, e
 	}
 	portions := make([]portion, len(b.all))
 	for i, e := range b.all { // before anything is logged, so that never only one of them has eaten
-		amount, unit, question := b.k.amountOf(p, e.had, b.in.Shared)
+		amount, unit, question := b.k.amountOf(b.atFirst(p, b.in.Meal), e.had, b.in.Shared)
 		if question != nil {
 			return *question, nil
 		}
@@ -211,10 +246,12 @@ func (b *bite) product(ctx context.Context, p domain.Product) (domain.Outcome, e
 		}
 		portions[i] = portion{amount, grams, unit}
 	}
+	before := func(i int) []domain.MacroEntry {
+		return b.before(b.all[i].person, func(o domain.MacroEntry) bool { return o.ProductID != nil && *o.ProductID == p.ID })
+	}
 	var err error
-	for i, e := range b.all {
-		had := portions[i]
-		entries := b.before(e.person, func(o domain.MacroEntry) bool { return o.ProductID != nil && *o.ProductID == p.ID })
+	for _, i := range lessFirst(len(b.all), func(i int) float64 { return portions[i].grams - eatenIn(before(i)) }) {
+		e, had, entries := b.all[i], portions[i], before(i)
 		if err = b.put(ctx, entries, func(o domain.MacroEntry) bool { return same(o.Eaten, had.grams) }, func() (domain.LoggedEntry, error) {
 			return b.Macros.Log(ctx, domain.NewEntry{Date: b.in.Date, Person: e.person, Meal: b.in.Meal, ProductID: p.ID, Amount: had.amount, Unit: had.unit})
 		}, func(o domain.MacroEntry) (domain.Receipt, error) {
@@ -276,10 +313,11 @@ func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
 			})
 		}
 		if err = b.put(ctx, entries, func(o domain.MacroEntry) bool { return o.Amount == amount && values.Source == domain.SourceEstimate }, log, func(o domain.MacroEntry) (domain.Receipt, error) {
-			if _, err := b.Macros.Remove(ctx, o.ID); err != nil {
-				return domain.Receipt{}, err
+			logged, err := log() // first, because it can be refused
+			if err == nil {
+				_, err = b.Macros.Remove(ctx, o.ID)
+				logged.Similar = slices.DeleteFunc(logged.Similar, func(l domain.EatenLine) bool { return l.ID == o.ID })
 			}
-			logged, err := log()
 			return logged.Receipt, err
 		}); err != nil {
 			break
@@ -325,21 +363,26 @@ func (b *bite) packaged(ctx context.Context, found []food) (domain.Outcome, erro
 	}
 	entries := make([]domain.NewEntry, len(b.all))
 	for i, e := range b.all {
-		amount, unit, question := b.k.amountOf(seen, e.had, b.in.Shared)
+		amount, unit, question := b.k.amountOf(b.atFirst(seen, b.in.Meal), e.had, b.in.Shared)
 		if question != nil {
 			return *question, nil
 		}
 		entries[i] = entry
 		entries[i].Person, entries[i].Amount, entries[i].Unit = e.person, amount, unit
 	}
-	for i, e := range b.all {
-		n := entries[i]
-		var before []domain.MacroEntry
-		grams, _ := seen.Grams(n.Amount, n.Unit)
-		if known != nil {
-			before = b.before(e.person, func(o domain.MacroEntry) bool { return o.ProductID != nil && *o.ProductID == known.ID })
+	before := func(i int) []domain.MacroEntry {
+		if known == nil {
+			return nil
 		}
-		if err = b.put(ctx, before, func(o domain.MacroEntry) bool { return same(o.Eaten, grams) }, func() (domain.LoggedEntry, error) { return b.Macros.Log(ctx, n) }, func(o domain.MacroEntry) (domain.Receipt, error) {
+		return b.before(b.all[i].person, func(o domain.MacroEntry) bool { return o.ProductID != nil && *o.ProductID == known.ID })
+	}
+	grams := func(i int) float64 {
+		grams, _ := seen.Grams(entries[i].Amount, entries[i].Unit)
+		return grams
+	}
+	for _, i := range lessFirst(len(b.all), func(i int) float64 { return grams(i) - eatenIn(before(i)) }) {
+		n, grams := entries[i], grams(i)
+		if err = b.put(ctx, before(i), func(o domain.MacroEntry) bool { return same(o.Eaten, grams) }, func() (domain.LoggedEntry, error) { return b.Macros.Log(ctx, n) }, func(o domain.MacroEntry) (domain.Receipt, error) {
 			return b.Macros.Correct(ctx, o.ID, domain.EntryChange{Quantity: &n.Amount, Unit: n.Unit})
 		}); err != nil {
 			break
