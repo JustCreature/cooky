@@ -255,6 +255,21 @@ const drawing = (page: Page, seed: number) =>
     return canvas.toDataURL("image/jpeg").split(",")[1] ?? "";
   }, seed);
 
+test("opens the photos of a product that has no picture", async ({ page, request }) => {
+  const data = { name: "Carrots", category: "produce", stock_status: "have", default_unit: "g", kcal_100g: 45, protein_100g: 1, fat_100g: 0, carbs_100g: 10 };
+  const { id } = (await (await request.post("/api/fridge/products", { data })).json()) as { id: number };
+  await page.route("**/api/fridge/products", async (route) => {
+    const products = (await (await route.fetch()).json()) as object[];
+    await route.fulfill({ json: products.map((product) => ({ ...product, image: undefined })) }); // its only photo shows other products as well
+  });
+  await page.goto("/#fridge");
+  await request.post(`/api/fridge/products/${id}/photos`, { data: { photo: await drawing(page, 4) } });
+  await expect(page.getByRole("button", { name: "Photos of Carrots" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Carrots" }).click();
+  await page.getByRole("button", { name: "All photos" }).click();
+  await expect(page.getByRole("dialog", { name: "Photos of Carrots" }).getByRole("status")).toHaveText("1 of 1");
+});
+
 test("looks at all photos of a product, and chooses the main one", async ({ page, request }) => {
   const created = await request.post("/api/fridge/products", {
     data: { name: "Crackers", category: "bakery", stock_status: "have", default_unit: "g", kcal_100g: 450, protein_100g: 7, fat_100g: 18, carbs_100g: 64 },

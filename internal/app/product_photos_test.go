@@ -199,6 +199,17 @@ func TestTheScannedPhotoIsSavedWithTheProduct(t *testing.T) {
 		t.Errorf("photos = %+v, want the picture of Open Food Facts first", photos)
 	}
 
+	// Without a picture of Open Food Facts, the scanned photo is the picture, and the answer says so.
+	name := call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": scene(t, 7, 1200, 900, 80)})["name"]
+	tofu := product("Tofu", "have")
+	tofu["photos"] = []string{name}
+	if p := k.addProduct(t, tofu); p.Image != name || p.Photos != 1 {
+		t.Errorf("answer = picture %q and %d photos, want %q and 1", p.Image, p.Photos, name)
+	}
+	if miso.Photos != 2 {
+		t.Errorf("answer = %d photos, want 2", miso.Photos)
+	}
+
 	// A form that was open for longer does not know the new main picture, and says nothing about it.
 	delete(body, "image")
 	body["photos"] = []string{call[map[string]string](t, k, http.MethodPost, "/api/uploads", map[string]any{"photo": scene(t, 5, 1200, 900, 80)})["name"]}

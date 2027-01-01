@@ -116,8 +116,9 @@ func registerFridge(api huma.API, svc *service.Fridge) {
 		Summary: "Add a product that is at home, or restock the one that already has this name: the quantity, or one package, is added to it. Not for what somebody ate, the diary needs no product", DefaultStatus: http.StatusCreated, Errors: []int{http.StatusConflict},
 	}, func(ctx context.Context, in *createProductInput) (*productOutput, error) {
 		product, err := svc.AddProduct(ctx, in.Body.ProductDraft, in.Body.origin())
-		if err == nil {
+		if err == nil && len(in.Body.Photos) > 0 {
 			svc.KeepPhotos(ctx, product.ID, "", in.Body.Photos)
+			product, err = svc.Product(ctx, product.ID) // one of them can be its picture now
 		}
 		return &productOutput{Body: product}, err
 	})
