@@ -201,17 +201,17 @@ func TestCookingWishFromTelegramReachesTheScreen(t *testing.T) {
 
 func TestTasksFromTelegram(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.set(`{"kind":"task","text":"Take out the compost"}`, nil)
+	k.remote.gemini.set(does(t, "", "", `task {"title":"Take out the compost"}`), nil)
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerB, "remind me about the compost please")
-	k.waitForMessage(t, "to 102: Added to the kitchen tasks: Take out the compost")
+	k.waitForMessage(t, "to 102: Added to the tasks: Take out the compost")
 	k.remote.telegram.receive(partnerB, "/task Buy foil")
 	k.waitForMessage(t, "Buy foil")
 	if got := call[home](t, k, http.MethodGet, "/api/home", nil); titles(got.Tasks) != "Buy foil, Take out the compost" {
 		t.Errorf("tasks = %q", titles(got.Tasks))
 	}
-	if models := strings.Join(k.remote.gemini.models, ","); models != "fast" {
-		t.Errorf("understood by %s, want the fast model", models)
+	if models := strings.Join(k.remote.gemini.models, ","); models != "first" {
+		t.Errorf("understood by %s, want one question to the best model", models)
 	}
 	k.remote.gemini.set("", down(503))
 	k.remote.telegram.receive(partnerB, "something else")

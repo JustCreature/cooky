@@ -15,6 +15,9 @@ type Outcome struct {
 	Confirm  string    `json:"confirm,omitempty" doc:"Something would be lost. When the person has said yes, call it again with confirmed"`
 	Facts    string    `json:"facts,omitempty" doc:"What somebody wanted to look up"`
 	Receipts []Receipt `json:"receipts,omitempty" doc:"What has changed in the diary and in the fridge"`
+
+	Bought  []string          `json:"bought,omitempty" doc:"What was bought"`
+	Counted map[int64]float64 `json:"counted,omitempty" doc:"How much of each product was bought and is in the fridge now, by its id. Photos of the same purchase do not count again"`
 }
 
 // Eat says who has eaten how much of something.

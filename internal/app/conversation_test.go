@@ -185,7 +185,7 @@ func TestTheNextConversationKnowsTheLastOne(t *testing.T) {
 const (
 	finished  = `{"serverContent":{"turnComplete":true}}`
 	goodbye   = `{"toolCall":{"functionCalls":[{"id":"9","name":"goodbye","args":{}}]}}`
-	addButter = `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[{"name":"Butter","quantity":"","store_category":"dairy"}],"stock":[]}`
+	addButter = `{"actions":[{"do":"shopping","need":[{"name":"Butter","amount":"","category":"dairy"}]}],"reply":"","rest":""}`
 )
 
 func heard(text string) string {
@@ -197,7 +197,7 @@ func said(text string) string {
 }
 
 func butter(id string) string {
-	return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"shopping","text":"We need butter","language":"en"}}]}}`
+	return `{"toolCall":{"functionCalls":[{"id":"` + id + `","name":"kitchen","args":{"kind":"app","text":"We need butter","language":"en"}}]}}`
 }
 
 func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
@@ -206,7 +206,7 @@ func TestAMicrophoneThatIsAlwaysOnKeepsPrivateTalkPrivate(t *testing.T) {
 		k.remote.gemini.pick(heard, who)
 	}
 	k.remote.gemini.doubt = "it enough" // then nothing happens, unless they say the name
-	k.remote.gemini.when("Update a household", addButter)
+	k.remote.gemini.when(operatorQuestion, addButter)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("Did you call your mother?"), said("I do not make calls."), finished,
 			said("I can only talk."), heard("Pass me the salt!"), finished, // the words come after the answer
@@ -253,8 +253,8 @@ func TestAResultIsSpokenAfterPrivateTalk(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.pick("need butter", "an order")
 	k.remote.gemini.pick("your day", "private talk")
-	k.remote.gemini.when("Update a household", addButter)
-	k.remote.gemini.gate, k.remote.gemini.gated = make(chan struct{}), "Update a household"
+	k.remote.gemini.when(operatorQuestion, addButter)
+	k.remote.gemini.gate, k.remote.gemini.gated = make(chan struct{}), operatorQuestion
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("We need butter."), butter("1"), finished, heard("How was your day?"), said("Busy!"), finished)
 		for range 500 {
@@ -282,7 +282,7 @@ func TestAForgottenResultIsSaidLater(t *testing.T) {
 	k.remote.gemini.pick("need butter", "an order")
 	k.remote.gemini.pick("your day", "private talk")
 	k.remote.gemini.pick("no opinion", "What somebody has said")
-	k.remote.gemini.when("Update a household", addButter)
+	k.remote.gemini.when(operatorQuestion, addButter)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("We need butter."), butter("1"), finished)
 		if answer := gemini.hear("toolResponse"); !strings.Contains(answer, "Butter") {
@@ -307,7 +307,7 @@ func TestAnOrderWhoseWordsNeverCome(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.pick("need butter", "an order")
 	k.remote.gemini.pick("your mother", "private talk")
-	k.remote.gemini.when("Update a household", addButter)
+	k.remote.gemini.when(operatorQuestion, addButter)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		order := func(id string) {
 			gemini.send(said("One moment."), butter(id), finished)

@@ -13,7 +13,7 @@ package exam
 //     Everything that Want does not mention has to stay as it was, so there is no need to write that down.
 //  4. Run it: make exam CASES="part of the name" REPEAT=3
 //
-// Turns: say is a sentence, unsure is one that the assistant has to answer with a question, without changing anything, and ifAsked is an
+// Turns: say is a sentence in the kitchen, write is a message in Telegram, with the photos of chat.go, unsure is one that the assistant has to answer with a question, without changing anything, and ifAsked is an
 // answer for the case that it asks, although it does not have to.
 
 // Names that many cases use.
@@ -222,10 +222,12 @@ var cases = []Case{
 		Want: Want{Number: portion(burger, 100)},
 	},
 	{
-		Name:   "why something is missing in a dish",
-		Before: func(k *Kitchen) { k.share(pasta, dinner, 50, 50) },
-		Talk:   []Turn{say("The tofu pesto pasta tonight has very few calories. What is missing in there?")},
-		Want:   Want{Says: []string{"pesto", "spaghetti|pasta"}},
+		Name: "a dish with food that is not in the fridge has all calories",
+		Talk: []Turn{say("Alex and Kim had the tofu pesto pasta for dinner, half each. How many calories was that for Alex?")},
+		Want: Want{
+			Diary:  []Ate{{alex, dinner, "pasta", portion(pasta, 50)}, {kim, dinner, "pasta", portion(pasta, 50)}},
+			Fridge: []Stock{{What: tofu, Left: 0}}, Numbers: true,
+		},
 	},
 	{
 		Name: "which ingredients are missing",
@@ -426,5 +428,44 @@ var cases = []Case{
 		Name: "feedback for the developers",
 		Talk: []Turn{say("Feedback for the developers: the numbers of the timers are too small.")},
 		Want: Want{Feedback: []string{"small"}},
+	},
+
+	// --- The chat. A model that only sorted the messages once made a recipe of what somebody had eaten ---
+	{
+		Name: "chat: food of yesterday in percent, with more in one message",
+		Talk: []Turn{write("Add 40% of the brisket with BBQ sauce to me and 20% to Kim, the raw meat was 1250 grams. It was for dinner yesterday, and we both had 250 g of roasted potatoes and one jam doughnut with it.")},
+		Want: Want{Past: map[string][]Ate{yesterday: {
+			{alex, dinner, "brisket", between(800, 1700)},
+			{kim, dinner, "brisket", between(400, 850)},
+			{alex, dinner, "potato|kartoffel", between(200, 480)},
+			{kim, dinner, "potato|kartoffel", between(200, 480)},
+			{alex, dinner, "doughnut|donut|krapfen|berliner", between(180, 400)},
+			{kim, dinner, "doughnut|donut|krapfen|berliner", between(180, 400)},
+		}}},
+	},
+	{
+		Name: "chat: a wish for a new dish",
+		Talk: []Turn{write("I want to cook something with mushrooms and cream this week")},
+		Want: Want{Free: []string{inRecipes, inList}, Says: []string{"kitchen screen"}},
+	},
+	{
+		Name: "chat: a chore and ten minutes",
+		Talk: []Turn{write("Remind me to take out the compost"), write("10 minutes for the rice please")},
+		Want: Want{Tasks: []string{"basil", "oven", "compost"}, Timers: []Clock{{"rice|reis", 10}}},
+	},
+	{
+		Name: "chat: bought everything except one thing",
+		Talk: []Turn{write("Bought everything except the broccoli")},
+		Want: Want{List: []string{"broccoli"}, Fridge: []Stock{{What: "Butter", Left: 310}}},
+	},
+	{
+		Name: "chat: photos of food that nobody explains",
+		Talk: []Turn{{Write: true, Photos: []string{"biscuits"}, Asks: true}, write("We ate all of them as a snack, half and half")},
+		Want: Want{Diary: []Ate{{alex, snack, "biscuit", about(470)}, {kim, snack, "biscuit", about(470)}}, Free: []string{inFridge}},
+	},
+	{
+		Name: "chat: photos of what was bought",
+		Talk: []Turn{write("I bought two packs of these", "biscuits")},
+		Want: Want{Free: []string{inFridge}, Says: []string{"biscuit", "400 g", "470 kcal"}},
 	},
 }

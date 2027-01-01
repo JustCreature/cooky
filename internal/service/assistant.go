@@ -1,7 +1,6 @@
 package service
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/JustCreature/cooky/internal/domain"
 	"github.com/JustCreature/cooky/internal/gemini"
-	"github.com/JustCreature/cooky/internal/journal"
 )
 
 const (
@@ -30,31 +28,6 @@ Rules:
 The products of the household:
 %s`
 
-	intentRules = `Classify a message that someone sent to their kitchen assistant.
-- "recipe": they want to cook or eat something new. "text" is the wish, with every detail they mentioned. Changing a recipe that they have, for example "more cream
-  in the ramen", "we fry the chicken instead" or "undo that", is "other".
-- "task": they want to remember or do a chore. "text" is the chore as a short instruction, such as "Take out the compost".
-- "shopping": they report what they bought, ask to put things on the shopping list, or say that food is running out. "text" repeats the message.
-- "list": they ask what is on the whole shopping list. "text" is empty.
-- "plan": it is about cooking one of their recipes or not, or about its ingredients: "plan it", "let's cook the ramen on Friday", "add everything for
-  the ramen to the list", "take it off the plan", "we will not cook it after all", "what do we need for the ramen?". "text" is empty.
-  It goes before "shopping" and "list". A dish that they have no recipe for is "recipe".
-- "ideas": they ask which dish they could cook, without naming one, for example "what can we cook in under 20 min?".
-  "max_minutes" is the time limit or 0, and "from_fridge" is true when they want to use what is at home.
-- "other": anything else, for example what somebody ate, what they cook without a recipe ("we improvise a salad"), corrections, questions, music, calories, or timers, also
-  a reminder in some minutes: "10 minutes for the eggs", "remind me of the oven in half an hour". "text" is empty.
-Keep the language of the message. When it refers to earlier messages, "text" must make sense without them.`
-
-	photoRules = `
-The person has sent %d photos or videos with this message or right before it, and nobody has said yet what they are for. You cannot see them.
-"about_photos" is true when the message is about them. One more kind is possible:
-- "groceries": the photos show what they bought or have at home, and it belongs into the fridge. They say so, or confirm it, for example "add these",
-  "I have this in the fridge", or "yes" when they were asked whether to put it into the fridge. "text" is empty.
-When they also report what they bought or did not get, the kind is "shopping". When they want to cook what the photos show, or a recipe from them,
-the kind is "recipe". What somebody ate or drank is "other", also when the photos show packages.`
-
-	onlyPhotos = `(This message has no text, only the photos. When the earlier messages do not say what they are for, the kind is "other".)`
-
 	chatRules = " You are the sous-chef during cooking. Hands are messy and time is short: " +
 		"answer in at most four short sentences of plain text without Markdown. "
 )
@@ -68,7 +41,6 @@ var (
 type Assistant struct {
 	writing  *gemini.Client
 	talking  *gemini.Client
-	quick    *gemini.Client
 	recipes  *Recipes
 	cooking  *Cooking
 	fridge   *Fridge
@@ -76,11 +48,11 @@ type Assistant struct {
 	stopping <-chan struct{}
 }
 
-// NewAssistant returns an Assistant service. The writing client writes recipes, the talking one answers people who wait,
-// and the quick one uses small models to understand short messages. Closing the stopping channel ends recipes in progress.
-func NewAssistant(writing, talking, quick *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, settings *Settings, stopping <-chan struct{}) *Assistant {
+// NewAssistant returns an Assistant service. The writing client writes recipes, and the talking one answers people who wait.
+// Closing the stopping channel ends recipes in progress.
+func NewAssistant(writing, talking *gemini.Client, recipes *Recipes, cooking *Cooking, fridge *Fridge, settings *Settings, stopping <-chan struct{}) *Assistant {
 	return &Assistant{
-		writing: writing, talking: talking, quick: quick, recipes: recipes, cooking: cooking, fridge: fridge, settings: settings, stopping: stopping,
+		writing: writing, talking: talking, recipes: recipes, cooking: cooking, fridge: fridge, settings: settings, stopping: stopping,
 	}
 }
 
@@ -151,35 +123,6 @@ func (s *Assistant) recipeRules(ctx context.Context) (string, error) {
 		fmt.Fprintf(&known, "%d: %s (%s)\n", p.ID, p.Name, p.Level())
 	}
 	return s.settings.household() + fmt.Sprintf(recipeRules, language, naming, known.String()), nil
-}
-
-// Understand finds out what a chat message asks for. The history helps with messages such as "that one, too", and
-// photos says how many photos wait for an explanation. A message with photos needs no text.
-func (s *Assistant) Understand(ctx context.Context, message string, history []domain.SaidMessage, photos int) (domain.Intent, error) {
-	var intent domain.Intent
-	rules, kinds := intentRules, []string{
-		domain.IntentRecipe, domain.IntentTask, domain.IntentShopping, domain.IntentList, domain.IntentIdeas, domain.IntentPlan, domain.IntentOther,
-	}
-	if photos > 0 {
-		rules, kinds, message = rules+fmt.Sprintf(photoRules, photos), append(kinds, domain.IntentGroceries), cmp.Or(message, onlyPhotos)
-	}
-	if len(history) > 0 {
-		var earlier strings.Builder
-		earlier.WriteString("Earlier messages, only to understand the last one:\n")
-		for _, m := range history {
-			fmt.Fprintf(&earlier, "- %s: %s\n", m.Role, shorten(m.Text, longMessage))
-		}
-		message = earlier.String() + "\nThe message to classify:\n" + message
-	}
-	err := s.quick.JSON(ctx, rules, message, object(map[string]any{
-		"kind": choice(kinds...),
-		"text": text(), "max_minutes": map[string]any{"type": "integer"}, "from_fridge": map[string]any{"type": "boolean"},
-		"about_photos": map[string]any{"type": "boolean"},
-	}, "kind", "text", "max_minutes", "from_fridge", "about_photos"), &intent)
-	if err == nil {
-		journal.Write(ctx, journal.Understood, "as", intent)
-	}
-	return intent, err
 }
 
 // Ask answers the last message of a conversation about a recipe.

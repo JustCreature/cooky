@@ -47,7 +47,7 @@ ate, bought or ran out of, or, while they improvise a dish, what they do and add
 came of it, also when they talk about something else by now: they wait for it.`
 
 	kitchenTool = `Asks the app, or lets it do something. "kind" is one of:
-` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. A product or a recipe has the name that is written below. For "task" it is only the task.
+` + voiceKinds + `"text" is what the person said, in their words and complete enough to be understood alone. A product or a recipe has the name that is written below.
 "timer", "minutes" and "seconds" belong to the timers, and "dish" to a note.`
 )
 
@@ -419,7 +419,7 @@ const goodbye = "goodbye"
 func kitchenTools() []gemini.Tool {
 	return []gemini.Tool{
 		{Name: "kitchen", Description: kitchenTool, Input: object(map[string]any{
-			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceShopping, voiceTask, voiceNote, voiceApp),
+			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceNote, voiceApp),
 			"text": text(), "timer": text(), "dish": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
 		}, "kind", "text")},
 		{Name: goodbye, Description: "Ends the conversation.", Input: object(map[string]any{})},
@@ -445,7 +445,7 @@ func (d *done) again(w voiceWish, at time.Time) bool {
 	if w == d.wish && time.Since(d.at) < sameCall {
 		return true
 	}
-	return at.Before(d.at) && w.Kind == d.wish.Kind && slices.Contains([]string{voiceApp, voiceShopping, voiceTask, voiceNote}, w.Kind) && w.Dish == d.wish.Dish && alike(w.Heard, d.wish.Heard)
+	return at.Before(d.at) && w.Kind == d.wish.Kind && slices.Contains([]string{voiceApp, voiceNote}, w.Kind) && w.Dish == d.wish.Dish && alike(w.Heard, d.wish.Heard)
 }
 
 // small are words that people add or leave out when they say something again. Any other word makes it something else, such as a number or a name, but

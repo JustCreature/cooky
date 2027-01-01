@@ -41,7 +41,7 @@ And I keep the shopping list and the fridge up to date:
 After shopping, send photos of what you bought, with the text "I bought everything" or right after it. I read the barcode or
 the nutrition table, or estimate the calories, and put everything into the fridge.
 
-Anything else, just say it: "I had a döner for lunch", "The tofu has 150 kcal", "How much protein did I have today?", "Pause the music".
+Anything else, just write it or send a voice message: "I had a döner for lunch", "The tofu has 150 kcal", "How much protein did I have today?", "Pause the music".
 I see our last 10 messages; say "read the last 30" if I need more.
 
 Out of ideas? "What can we cook in under 20 min with what we have?"
@@ -60,9 +60,6 @@ What should the app call you? /name Alex
 
 Something in this app does not work well, or is missing? /feedback the timer is too small. We collect it and plan with it later.`
 )
-
-// answerTime is how long the next message counts as the answer to a question of ours.
-const answerTime = 30 * time.Minute
 
 // Bot answers the people on the allowlist and ignores everyone else.
 type Bot struct {
@@ -206,6 +203,9 @@ func (b *Bot) answer(ctx context.Context, t *turn) {
 	}
 	journal.Write(ctx, journal.Reply, "text", reply, "error", err, "ms", time.Since(began).Milliseconds())
 	b.operator.Remember(ctx, t.message.Chat.ID, t.String(), cmp.Or(noted, reply)) // first, because the next message can follow at once
+	if t.heard != "" {                                                            // so that people see what was understood
+		reply = "“" + t.heard + "”\n\n" + reply
+	}
 	b.send(ctx, t.message.Chat.ID, reply)
 }
 
@@ -217,10 +217,17 @@ func (b *Bot) send(ctx context.Context, chatID int64, text string) {
 }
 
 // handle runs explicit commands before it looks for links, so "/task check https://..." stays a task.
-// Only what is left goes to Gemini. New commands belong into the first switch.
+// Everything else goes to the assistant, which sees what was said before, what the app shows, and the photos. A small model once sorted the messages first,
+// and a brisket that somebody had eaten became a recipe. New commands belong into the first switch.
 func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	m := t.message
-	command, text := splitCommand(m.Text)
+	if m.Voice != nil && !t.feedback {
+		var err error
+		if t.heard, err = b.transcribe(ctx, *m.Voice); err != nil {
+			return "", fmt.Errorf("%w. Please say it again, or write it", err)
+		}
+	}
+	command, text := splitCommand(cmp.Or(t.heard, m.Text))
 	open := b.open(m.Chat.ID)
 	photos := onlyPhotos(open)
 	switch {
@@ -235,12 +242,14 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 		return "Send me photos of what you bought, and I put it into the fridge.", nil
 	case command == "/media":
 		return onlyLinks, nil
+	case command == "/cook" && text != "" && len(open) > 0 && !hasLink(text): // "make it vegetarian" is about the photos before it, and "ramen" is not
+		return b.ask(ctx, t, "Write a new recipe for me: "+text, nil)
 	case command == "/cook" && (text != "" || len(open) > 0):
-		about, err := b.meant(ctx, m.Chat.ID, text, open)
-		if err != nil {
-			return "", err
+		files := open
+		if text != "" {
+			files = nil
 		}
-		return b.cook(ctx, t, text, about)
+		return b.cook(ctx, t, text, files, false)
 	case command == "/task" && text != "":
 		return b.addTask(ctx, text)
 	case command == "/memory" && text != "":
@@ -257,73 +266,7 @@ func (b *Bot) handle(ctx context.Context, t *turn) (string, error) {
 	if link, _ := service.FindLink(text); link != "" {
 		return b.addLink(ctx, m, text)
 	}
-	history, err := b.operator.History(ctx, m.Chat.ID)
-	if err != nil {
-		return "", err
-	}
-	if len(open) == 0 { // sorted by its words alone, the answer "1 liter" went to the shopping list
-		engaged, err := b.operator.Engaged(ctx, m.Chat.ID)
-		if err != nil {
-			return "", err
-		}
-		if engaged || b.hasAsked(history) {
-			return b.ask(ctx, m, text, nil)
-		}
-	}
-	intent, err := b.assistant.Understand(ctx, text, history, len(open))
-	if err != nil {
-		return "", err
-	}
-	about := open
-	if !intent.AboutPhotos {
-		about = nil
-	}
-	switch intent.Kind {
-	case domain.IntentTask:
-		return b.addTask(ctx, intent.Text)
-	case domain.IntentRecipe:
-		return b.cook(ctx, t, intent.Text, about)
-	case domain.IntentShopping:
-		return b.updateShopping(ctx, m.Chat.ID, cmp.Or(intent.Text, m.Text), onlyPhotos(about))
-	case domain.IntentList:
-		return b.shoppingList(ctx)
-	case domain.IntentIdeas:
-		return b.ideas(ctx, intent)
-	case domain.IntentGroceries:
-		if len(photos) > 0 {
-			return b.putAway(ctx, m.Chat.ID, text, photos, nil)
-		}
-	}
-	return b.ask(ctx, m, text, nil)
-}
-
-// hasAsked reports whether the last message was a question of ours, so that the next one is probably the answer.
-func (b *Bot) hasAsked(history []domain.SaidMessage) bool {
-	if len(history) == 0 {
-		return false
-	}
-	last := history[len(history)-1]
-	return last.Role == domain.ChatAssistant && strings.HasSuffix(strings.TrimSpace(last.Text), "?") && b.now().Sub(last.At) < answerTime
-}
-
-// meant returns the open files when a wish for a recipe is about them: "/cook" and "/cook make it vegetarian" are, but a
-// photo of the breakfast has nothing to do with "/cook ramen".
-func (b *Bot) meant(ctx context.Context, chatID int64, wish string, open []*chatFile) ([]*chatFile, error) {
-	if wish == "" || len(open) == 0 {
-		return open, nil
-	}
-	if link, _ := service.FindLink(wish); link != "" {
-		return nil, nil
-	}
-	history, err := b.operator.History(ctx, chatID)
-	if err != nil {
-		return nil, err
-	}
-	intent, err := b.assistant.Understand(ctx, "/cook "+wish, history, len(open))
-	if err != nil || !intent.AboutPhotos {
-		return nil, err
-	}
-	return open, nil
+	return b.ask(ctx, t, text, nil)
 }
 
 // addLink puts the video that a text links to on the Media tab.
@@ -359,8 +302,13 @@ func (b *Bot) addTask(ctx context.Context, title string) (string, error) {
 	return "Added to the kitchen tasks: " + task.Title, nil
 }
 
-// cook writes a recipe for a wish, from the video that the wish links to, or from what somebody has sent.
-func (b *Bot) cook(ctx context.Context, t *turn, wish string, files []*chatFile) (string, error) {
+func hasLink(text string) bool {
+	link, _ := service.FindLink(text)
+	return link != ""
+}
+
+// cook writes a recipe for a wish, from the video that the wish links to, or from what somebody has sent, and plans it when they want that.
+func (b *Bot) cook(ctx context.Context, t *turn, wish string, files []*chatFile, plan bool) (string, error) {
 	m := t.message
 	write := func() (domain.Recipe, error) { return b.assistant.CreateRecipe(ctx, wish, "telegram") }
 	if link, rest := service.FindLink(wish); link != "" { // Gemini cannot open links in a text
@@ -393,7 +341,10 @@ func (b *Bot) cook(ctx context.Context, t *turn, wish string, files []*chatFile)
 	if err != nil {
 		return "", err
 	}
-	return describe(recipe, missing), nil
+	if plan {
+		err = b.recipes.SetPlanned(ctx, recipe.ID, true)
+	}
+	return describe(recipe, missing, plan), err
 }
 
 // store keeps the photo of a memory or of an aisle. For these, the command says everything.
@@ -460,29 +411,6 @@ func (b *Bot) route(ctx context.Context, name string) (string, error) {
 	return strings.TrimSpace(s.String()), nil
 }
 
-func (b *Bot) ideas(ctx context.Context, want domain.Intent) (string, error) {
-	recipes, err := b.recipes.Ideas(ctx, want.MaxMinutes, want.FromFridge)
-	if err != nil {
-		return "", err
-	}
-	if len(recipes) == 0 {
-		return "None of our recipes fits. Tell me what you feel like and I will write a new one.", nil
-	}
-	var s strings.Builder
-	s.WriteString("You could cook:\n")
-	for _, r := range recipes[:min(len(recipes), 10)] {
-		s.WriteString("• " + r.Title)
-		if minutes := (r.EstTotalSec + 30) / 60; minutes > 0 { // recipes entered by hand may have no estimate
-			fmt.Fprintf(&s, ", %d min", minutes)
-		}
-		if r.FromFridge {
-			s.WriteString(" (everything is at home)")
-		}
-		s.WriteString("\n")
-	}
-	return strings.TrimSpace(s.String()), nil
-}
-
 func (b *Bot) shoppingList(ctx context.Context) (string, error) {
 	items, err := b.fridge.ShoppingList(ctx)
 	if err != nil {
@@ -516,23 +444,6 @@ func bullet(i domain.ShoppingItem) string {
 	return "• " + strings.TrimSpace(i.Name+" "+i.Quantity) + "\n"
 }
 
-func summary(u domain.ShoppingUpdate) string {
-	var lines []string
-	add := func(label string, names []string) {
-		if len(names) > 0 {
-			lines = append(lines, label+strings.Join(names, ", "))
-		}
-	}
-	add("✅ Bought: ", u.Bought)
-	add("🛒 Added to the list: ", u.Added)
-	add("📉 Fridge: ", u.Stock)
-	if len(lines) == 0 {
-		return "I did not find anything to change. /list shows what is on the shopping list."
-	}
-	add("Still needed: ", u.Left)
-	return strings.Join(lines, "\n")
-}
-
 // splitCommand separates a command such as "/cook" or "/cook@OurBot" from the text after it.
 // Without a command it returns only the text.
 func splitCommand(text string) (command, rest string) {
@@ -548,16 +459,27 @@ func splitCommand(text string) (command, rest string) {
 	return strings.ToLower(command), rest
 }
 
-func describe(r domain.Recipe, missing []domain.ShoppingItem) string {
+func describe(r domain.Recipe, missing []domain.ShoppingItem, planned bool) string {
 	var s strings.Builder
-	fmt.Fprintf(&s, "%s is on the kitchen screen (%d servings, about %d min).\n\n", r.Title, r.Servings, r.EstTotalSec/60)
+	fmt.Fprintf(&s, "%s is on the kitchen screen (%d servings, about %d min).", r.Title, r.Servings, r.EstTotalSec/60)
+	if r.Nutrition.Kcal > 0 {
+		fmt.Fprintf(&s, " All of it has %.0f kcal.", r.Nutrition.Kcal)
+	}
+	s.WriteString("\n\n")
 	if len(missing) == 0 {
 		s.WriteString("Everything you need is in the kitchen.")
 		return s.String()
 	}
-	s.WriteString("Not in the kitchen:\n")
+	if planned {
+		s.WriteString("It is planned. On the shopping list:\n")
+	} else {
+		s.WriteString("Not in the kitchen:\n")
+	}
 	for _, i := range missing {
 		s.WriteString(bullet(i))
+	}
+	if planned {
+		return strings.TrimSpace(s.String())
 	}
 	s.WriteString("\nWrite \"plan it\" to put this on the shopping list.")
 	return s.String()

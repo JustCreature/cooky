@@ -121,7 +121,7 @@ func TestTheAssistantLooksAtEarlierPhotos(t *testing.T) {
 	// They are explained now, but the assistant can still look at them, together with new ones.
 	k.photograph(t, "and what is this?", "", "")
 	k.waitForMessage(t, "to 101: The latest ones show milk.")
-	if !strings.Contains(k.remote.gemini.askedAbout("Classify a message"), "has sent 1 photos") {
+	if asked := k.seen(); strings.Contains(asked, "Nobody has said yet what the last") {
 		t.Error("photos that are in the diary still wait for an explanation")
 	}
 	if asked := k.seen(); strings.Count(asked, jpegData) != 3 || !strings.Contains(asked, `"number":3,"kind":"photo"`) {
@@ -137,11 +137,11 @@ func TestTheAssistantLooksAtEarlierPhotos(t *testing.T) {
 func TestRecipesFromPhotosAndVideos(t *testing.T) {
 	k := start(t)
 	k.remote.gemini.set(ramenJSON(t), nil)
-	k.remote.gemini.when("Classify a message", `{"kind":"recipe","text":"cook the soup on the photo","about_photos":true}`)
+	k.operate(does(t, "", "", `save_recipe {"title":"Soup","invent":"the soup on the photo","from_photos":true}`))
 	k.runJobs(t)
 	video := map[string]any{"file_id": "video", "mime_type": "video/mp4", "file_size": 100, "thumbnail": map[string]any{"file_id": "photo"}}
 	for i, sent := range []struct{ caption, mime, wish string }{
-		{"I want to cook this", "image/jpeg", "cook the soup on the photo"},
+		{"I want to cook this", "image/jpeg", "wants: Soup: the soup on the photo"},
 		{"/cook the soup", "image/jpeg", "wants: the soup"},
 		{"/cook the soup", "video/mp4", "wants: the soup"},
 	} {
@@ -179,7 +179,7 @@ func TestAnAnsweredQuestionAboutAPhotoIsNotOpen(t *testing.T) {
 	k.waitForMessage(t, "to 101: Tomatoes! Shall I put them into the fridge?")
 	k.remote.telegram.receive(partnerA, "hi")
 	k.waitForMessage(t, "to 101: Hello!")
-	if !strings.Contains(k.remote.gemini.askedAbout("Classify a message"), "has sent 1 photos") {
+	if !strings.Contains(k.seen(), "what the last 1 photos or videos before this message are for") {
 		t.Error("only the photo that the assistant has asked about should be open")
 	}
 }
@@ -208,12 +208,12 @@ func TestCookAfterAPhotoOrVideo(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)
 	for i, sent := range []struct {
-		command, intent string
+		command, recipe string
 		about           bool
 	}{
 		{"/cook", "", true},
-		{"/cook make it vegetarian", `{"kind":"recipe","text":"","about_photos":true}`, true},
-		{"/cook ramen", `{"kind":"recipe","text":"","about_photos":false}`, false},
+		{"/cook make it vegetarian", `save_recipe {"title":"Curry","invent":"make it vegetarian","from_photos":true}`, true},
+		{"/cook ramen", `save_recipe {"title":"Ramen","invent":"ramen"}`, false},
 	} {
 		k.operate(plan(t, "A cooking video. Shall I write the recipe?", 0))
 		k.remote.telegram.send(partnerA, map[string]any{"video": map[string]any{"file_id": "video", "mime_type": "video/mp4"}})
@@ -222,14 +222,16 @@ func TestCookAfterAPhotoOrVideo(t *testing.T) {
 		})
 		k.remote.gemini.unplanned()
 		k.remote.gemini.set(ramenJSON(t), nil)
-		k.remote.gemini.when("Classify a message", sent.intent)
+		if sent.recipe != "" {
+			k.operate(does(t, "", "", sent.recipe))
+		}
 		k.remote.telegram.receive(partnerA, sent.command)
 		eventually(t, "the recipe", func() bool {
 			return strings.Count(k.remote.telegram.messages(), "Spicy Miso Ramen is on the kitchen screen") == i+1
 		})
 		_, wish, _ := strings.Cut(sent.command, " ")
 		asked := k.remote.gemini.askedAbout(fromFiles)
-		if used := strings.Contains(asked, "video/mp4") && strings.Contains(asked, "wants: "+wish); sent.about && !used || !sent.about && strings.Contains(asked, "wants: "+wish) {
+		if used := strings.Contains(asked, "video/mp4") && strings.Contains(asked, wish); sent.about && !used || !sent.about && strings.Contains(asked, wish) {
 			t.Errorf("%s: the video was used: %t, want %t", sent.command, used, sent.about)
 		}
 	}

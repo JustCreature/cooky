@@ -187,6 +187,25 @@ func TestAPerfectAssistant(t *testing.T) {
 	}
 }
 
+// A message in Telegram goes through the bot, and takes its photos with it.
+func TestTheChatHasPhotos(t *testing.T) {
+	t.Parallel()
+	does := func(actions ...with) string { return encode(with{"actions": actions, "reply": "", "rest": ""}) }
+	f := &fakeGoogle{other: plan("Biscuits! What shall I do with them?"), plans: map[string]string{
+		"except the broccoli": does(with{"do": "shopping", "bought": []with{{"name": "Butter", "amount": ""}}}),
+		"half and half": does(with{
+			"do": "eat", "food": "Crunchy Oat Biscuits", "meal": snack, "person1": "50%", "person2": "50%",
+			"values": with{"of": "200 g", "kcal": 940, "protein": 16, "fat": 40, "carbs": 124},
+		}),
+	}}
+	for _, name := range []string{"chat: bought everything", "chat: photos of food"} {
+		exam, out, err := hold(t, f, Options{Cases: name})
+		if err != nil || len(exam.outcomes(passed)) != 1 {
+			t.Errorf("%s (%v):\n%s\n%s", name, err, out, encode(exam.Results))
+		}
+	}
+}
+
 // What a careless assistant does wrong has to be in the result.
 func TestWhatIsWrong(t *testing.T) {
 	t.Parallel()
@@ -211,8 +230,8 @@ func TestWhatIsWrong(t *testing.T) {
 			},
 		},
 		"made-up numbers": {
-			"log 100 g for each", "skyr", plan("That is 1,250 kcal.", skyrForBoth...),
-			[]string{"the answer says 1250 kcal, which is nowhere in the app"},
+			"log 100 g for each", "skyr", plan("That is 1,450 kcal.", skyrForBoth...),
+			[]string{"the answer says 1450 kcal, which is nowhere in the app"},
 		},
 		"changed instead of asked": {
 			"two cakes", "cake", plan("Logged the lemon cake.", logs(alex, lunch, lemon, 80)),

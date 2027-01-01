@@ -1,13 +1,10 @@
 package app_test
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 )
-
-const shoppingIntent = `{"kind":"shopping","text":""}`
 
 func (k kitchen) need(t *testing.T, names ...string) map[string]int64 {
 	t.Helper()
@@ -25,18 +22,16 @@ func TestBoughtEverythingExceptLemon(t *testing.T) {
 	k := start(t)
 	k.addProduct(t, product("Lemon", "out"))
 	k.addProduct(t, product("Eggs", "out"))
-	ids := k.need(t, "Eggs", "Lemon", "Miso")
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(
-		`{"bought_ids":[%d,%d,999],"restock":[],"bought_extra":[],"add":[],"stock":[{"id":999,"level":"out"}]}`, ids["Eggs"], ids["Miso"]))
+	k.need(t, "Eggs", "Lemon", "Miso")
+	k.operate(does(t, "", "", `shopping {"bought":[{"name":"Eggs","amount":""},{"name":"Miso","amount":""}]}`))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "bought everything except lemon")
-	k.waitForMessage(t, "to 101: ✅ Bought: Miso, Eggs\nStill needed: Lemon")
+	k.waitForMessage(t, "to 101: Bought: Miso, Eggs.\n\nSend me photos of what you bought")
 	if got := k.stock(t); got != "Eggs have, Lemon out, Miso have" {
 		t.Errorf("fridge = %q", got)
 	}
-	for _, want := range []string{"bought everything except lemon", `\"name\":\"Lemon\"`, `\"info\":\"out\"`} {
-		if !strings.Contains(k.remote.gemini.askedAbout("Update a household"), want) {
+	for _, want := range []string{"bought everything except lemon", "Lemon | out", "Shopping list: "} {
+		if !strings.Contains(k.seen(), want) {
 			t.Errorf("Gemini was not told %s", want)
 		}
 	}
@@ -47,14 +42,12 @@ func TestBoughtEverythingExceptLemon(t *testing.T) {
 func TestRunningOutAndUnplannedShopping(t *testing.T) {
 	k := start(t)
 	milk := k.addProduct(t, product("Milk", "have"))
-	rice := k.addProduct(t, product("Rice", "low"))
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":""}],
-		"bought_extra":[{"name":"Basil","quantity":"","category":"produce"}],
-		"add":[{"name":"Milk","quantity":"2 l","category":"dairy"}],"stock":[{"id":%d,"level":"out"}]}`, rice.ID, milk.ID))
+	k.addProduct(t, product("Rice", "low"))
+	k.operate(does(t, "", "", `shopping {"bought":[{"name":"Rice","amount":""},{"name":"Basil","amount":"","category":"produce"}],"need":[{"name":"Milk","amount":"2 l","category":"dairy"}],"out":["Milk"]}`),
+		does(t, "", "", `shopping {}`))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "got rice and basil, but the milk is empty, get 2 l")
-	k.waitForMessage(t, "✅ Bought: Rice, Basil\n🛒 Added to the list: Milk\n📉 Fridge: Milk: out\nStill needed: Milk")
+	k.waitForMessage(t, "to 101: On the shopping list: Milk. Bought: Rice, Basil. Fridge: Milk: out.")
 	if got := k.stock(t); got != "Basil have, Milk out, Rice have" {
 		t.Errorf("fridge = %q", got)
 	}
@@ -62,26 +55,20 @@ func TestRunningOutAndUnplannedShopping(t *testing.T) {
 		t.Errorf("list = %+v", list)
 	}
 
-	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[],"stock":[]}`)
 	k.remote.telegram.receive(partnerA, "bought nothing")
-	k.waitForMessage(t, "I did not find anything to change")
+	k.waitForMessage(t, "I found nothing to change on the shopping list")
 }
 
 func TestGeminiRepeatsItself(t *testing.T) {
 	k := start(t)
-	eggs := k.addProduct(t, product("Eggs", "out"))
-	milk := k.addProduct(t, product("Milk", "low"))
-	basil := k.addProduct(t, product("Basil", "out"))
-	list := k.need(t, "Eggs", "Miso", "Lemon")
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[{"id":%d,"quantity":""},{"id":%d,"quantity":""}],
-		"bought_extra":[{"name":"basil","quantity":"","category":"produce"},{"name":"Miso","quantity":"","category":"pantry"},
-			{"name":"Foil","quantity":"","category":"other"},{"name":"foil","quantity":"","category":"other"}],
-		"add":[],"stock":[{"id":%d,"level":"out"},{"id":%d,"level":"out"},{"id":%d,"level":"low"}]}`,
-		list["Eggs"], list["Miso"], eggs.ID, milk.ID, eggs.ID, milk.ID, basil.ID))
+	k.addProduct(t, product("Eggs", "out"))
+	k.addProduct(t, product("Milk", "low"))
+	k.addProduct(t, product("Basil", "out"))
+	k.need(t, "Eggs", "Miso", "Lemon")
+	k.operate(does(t, "", "", `shopping {"bought":[{"name":"Eggs","amount":""},{"name":"Miso","amount":""},{"name":"milk","amount":""},{"name":"basil","amount":""},{"name":"Miso","amount":""},{"name":"Foil","amount":""},{"name":"foil","amount":""}],"out":["Milk","Eggs"]}`))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "we were out of milk and eggs, so I got both, miso, foil and basil")
-	k.waitForMessage(t, "to 101: ✅ Bought: Miso, Eggs, Basil, Milk, Foil\nStill needed: Lemon")
+	k.waitForMessage(t, "to 101: Bought: Miso, Eggs, Basil, Milk, Foil.")
 	if got := k.stock(t); got != "Basil have, Eggs have, Foil have, Milk have, Miso have" {
 		t.Errorf("fridge = %q", got)
 	}

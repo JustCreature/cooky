@@ -162,9 +162,8 @@ func TestRecipesBuyWholePackages(t *testing.T) {
 func TestAPhotoReplacesWhatTheCheckMarkCounted(t *testing.T) {
 	k := start(t)
 	k.addProduct(t, measured("Milk", "ml", 500, 1000))
-	list := k.need(t, "Milk")
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d],"restock":[],"bought_extra":[],"add":[],"stock":[]}`, list["Milk"]))
+	k.need(t, "Milk")
+	k.operate(does(t, "", "", `shopping {"bought":[{"name":"Milk","amount":""}]}`))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "I bought everything")
 	k.waitForMessage(t, "Bought: Milk")
@@ -225,15 +224,14 @@ func TestScanningAddsAPackage(t *testing.T) {
 
 func TestQuantitiesInMessages(t *testing.T) {
 	k := start(t)
-	milk, rice := k.addProduct(t, measured("Milk", "ml", 200, 1000)), k.addProduct(t, product("Rice", "have"))
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":"2 l"}],
-		"bought_extra":[{"name":"Butter","quantity":"250 g","category":"dairy"}],"add":[],"stock":[{"id":%d,"level":"low","quantity":"300 g"}]}`, milk.ID, rice.ID))
+	k.addProduct(t, measured("Milk", "ml", 200, 1000))
+	k.addProduct(t, product("Rice", "have"))
+	k.operate(does(t, "", "", `shopping {"bought":[{"name":"Milk","amount":"2 l"},{"name":"Butter","amount":"250 g","category":"dairy"}]}`, `change_product {"product":"Rice","left":"300 g"}`))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "bought 2 l of milk and 250 g butter, only 300 g rice left")
-	k.waitForMessage(t, "Rice: low, 300 g")
-	k.expectLevels(t, "after the message", "Butter have, 250 g; Milk have, 2.2 l; Rice low, 300 g")
-	if asked := k.remote.gemini.askedAbout("Update a household"); !strings.Contains(asked, `\"info\":\"have, 200 ml\"`) {
+	k.waitForMessage(t, "Bought: Milk, Butter. Rice: now have, 300 g.")
+	k.expectLevels(t, "after the message", "Butter have, 250 g; Milk have, 2.2 l; Rice have, 300 g")
+	if !strings.Contains(k.seen(), "Milk | have, 200 ml") {
 		t.Error("Gemini does not know how much there is")
 	}
 }
@@ -312,16 +310,15 @@ func TestTheSamePackageInAnotherUnitCountsOnce(t *testing.T) {
 
 func TestTheAnswerSaysWhatTheFridgeSays(t *testing.T) {
 	k := start(t)
-	rice, flour, oats := k.addProduct(t, measured("Rice", "g", 500, 0)), k.addProduct(t, measured("Flour", "g", 500, 0)), k.addProduct(t, measured("Oats", "g", 500, 0))
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[],"add":[],
-		"bought_extra":[{"name":"Butter","quantity":"0 g","category":"dairy"},{"name":"Salt","quantity":"5000 kg","category":"pantry"}],
-		"stock":[{"id":%d,"level":"low","quantity":""},{"id":%d,"level":"have","quantity":"0 g"},
-			{"id":%d,"level":"low","quantity":""},{"id":%d,"level":"low","quantity":"200 g"}]}`, rice.ID, flour.ID, oats.ID, oats.ID))
+	for _, name := range []string{"Rice", "Flour", "Oats"} {
+		k.addProduct(t, measured(name, "g", 500, 0))
+	}
+	k.operate(does(t, "", "", `change_product {"product":"Rice","left":"low"}`, `shopping {"out":["flour"],"bought":[{"name":"Butter","amount":"0 g","category":"dairy"},{"name":"Salt","amount":"5000 kg","category":"pantry"}]}`,
+		`change_product {"product":"Oats","left":"200 g"}`))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "little rice left, no flour, 200 g oats, and I bought butter and salt")
-	k.waitForMessage(t, "Fridge: Flour: out, Oats: low, 200 g, Rice: low, 500 g")
-	k.expectLevels(t, "after the message", "Butter have; Flour out; Oats low, 200 g; Rice low, 500 g; Salt have")
+	k.waitForMessage(t, "Rice: now low, 500 g. On the shopping list: Flour. Bought: Butter, Salt. Fridge: Flour: out. Oats: now have, 200 g.")
+	k.expectLevels(t, "after the message", "Butter have; Flour out; Oats have, 200 g; Rice low, 500 g; Salt have")
 }
 
 func TestAddingAgainWithAnExactRest(t *testing.T) {

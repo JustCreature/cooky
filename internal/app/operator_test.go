@@ -52,14 +52,12 @@ func TestTheBodyOfACallCanBeText(t *testing.T) {
 	}
 }
 
-// operate makes Gemini classify every message as "other" and then answer the assistant with these plans, one after another.
+// operate makes Gemini answer the assistant with these plans, one after another.
 func (k kitchen) operate(plans ...string) {
 	k.remote.gemini.mu.Lock()
 	defer k.remote.gemini.mu.Unlock()
 	k.remote.gemini.reply = func(question string) string {
 		switch {
-		case strings.Contains(question, "Classify a message"):
-			return `{"kind":"other","text":""}`
 		case !strings.Contains(question, operatorQuestion):
 			return ""
 		case len(plans) == 0:
@@ -137,9 +135,6 @@ func TestTheAssistantReadsMoreMessagesWhenAsked(t *testing.T) {
 	if !strings.Contains(questions[1], "/task Errand00") {
 		t.Error("the second question does not have all messages")
 	}
-	if strings.Contains(k.remote.gemini.askedAbout("Classify a message"), "Errand06") {
-		t.Error("the classification has more than ten messages")
-	}
 }
 
 func TestTheAssistantAsksBeforeItDeletes(t *testing.T) {
@@ -204,9 +199,9 @@ func TestABusyModelGetsASecondChance(t *testing.T) {
 	k.remote.gemini.set("", down(503))
 	k.runJobs(t)
 	k.remote.telegram.receive(partnerA, "remind me to water the basil")
-	eventually(t, "the first question", func() bool { return k.remote.gemini.questions() == 1 })
-	k.remote.gemini.set(`{"kind":"task","text":"Water the basil"}`, nil)
-	k.waitForMessage(t, "Added to the kitchen tasks: Water the basil")
+	eventually(t, "the first question", func() bool { return k.remote.gemini.questions() == 2 }) // both models are busy
+	k.remote.gemini.set(does(t, "", "", `task {"title":"Water the basil"}`), nil)
+	k.waitForMessage(t, "Added to the tasks: Water the basil")
 }
 
 // A yes counts only for the question right before it, and not for long.
@@ -321,7 +316,7 @@ func TestQuestionsByVoiceHaveTheirOwnModels(t *testing.T) {
 	}
 	k.remote.telegram.receive(partnerA, "Is there any milk?")
 	k.waitForMessage(t, "to 101: Still none.")
-	if got := asked(); got != "fast first" {
+	if got := asked(); got != "first" {
 		t.Errorf("in the chat, %s were asked", got)
 	}
 }

@@ -3171,8 +3171,14 @@ export interface components {
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
         };
         Outcome: {
+            /** @description What was bought */
+            bought?: string[] | null;
             /** @description Something would be lost. When the person has said yes, call it again with confirmed */
             confirm?: string;
+            /** @description How much of each product was bought and is in the fridge now, by its id. Photos of the same purchase do not count again */
+            counted?: {
+                [key: string]: number;
+            };
             /** @description It was done, or it was already so. Otherwise nothing has changed */
             done: boolean;
             /** @description What somebody wanted to look up */

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/JustCreature/cooky/internal/app"
@@ -106,6 +107,14 @@ var fridge = []goods{
 	{"Fischstäbchen", "fish fingers, fish sticks", "frozen", "pcs", 30, 10, 15, 190, 13, 8, 16, 1},
 }
 
+// unbought is food of the recipes that is not at home. The app has asked for its calories long ago.
+var unbought = []domain.Estimate{
+	{Name: "Fresh spinach", Kcal: 23, Protein: 2.9, Fat: 0.4, Carbs: 1.4, Fiber: 2.2, Package: 250, Confidence: 90},
+	{Name: "Ginger", Kcal: 80, Protein: 1.8, Fat: 0.8, Carbs: 15.8, Fiber: 2, Confidence: 85},
+	{Name: "Basil pesto", Kcal: 450, Protein: 5, Fat: 45, Carbs: 6, Fiber: 2, Package: 190, Confidence: 75},
+	{Name: "Spaghetti", Kcal: 355, Protein: 12.5, Fat: 1.5, Carbs: 71, Fiber: 3, Package: 500, Confidence: 90},
+}
+
 // dishes are the recipes. The names of the ingredients are in the language of the kitchen, so each one says which product it is.
 var dishes = []recipe{
 	{"Smash Burger with Fries", 35, []part{
@@ -120,7 +129,7 @@ var dishes = []recipe{
 	{"Grandma's Pancakes", 25, []part{
 		{"Flour", "Weizenmehl Type 405", 200, "g"}, {"Whole milk", "Vollmilch 3,5 % (Weihenstephan)", 300, "ml"}, {"Eggs", "Eier Freiland Größe M", 2, "pcs"},
 	}, []string{"Mix the batter", "Bake the pancakes"}, true},
-	{"Tofu Pesto Pasta", 20, []part{ // nobody knows the pesto and the pasta, so they are missing in its calories
+	{"Tofu Pesto Pasta", 20, []part{ // the calories of the pesto and the pasta are estimated
 		{"Tofu", "Naturtofu (Alnatura)", 200, "g"}, {"Basil pesto", "", 60, "g"}, {"Spaghetti", "", 200, "g"},
 	}, []string{"Cook the pasta", "Fry the tofu", "Mix everything"}, false},
 }
@@ -166,6 +175,10 @@ type Kitchen struct {
 	now   time.Time
 	err   error
 	close func()
+
+	chat *chat
+	talk sync.Once // the bot answers from the first message on
+	run  func(context.Context)
 }
 
 // open starts the app with the database in a folder. Nothing but the questions to Gemini can leave this computer: they go to one address,
@@ -183,7 +196,7 @@ func open(ctx context.Context, dir, gemini, elsewhere, model string) (*Kitchen, 
 	cfg := config.Config{
 		DataDir: dir, Zone: zone, Latitude: "52.52", Longitude: "13.405", Country: "Germany",
 		GeminiURL: gemini, GeminiKey: "exam", GeminiWait: time.Hour, // google has the real key, and the limits
-		WeatherURL: elsewhere, PhotosURL: elsewhere, FactsURL: elsewhere, YouTubeURL: elsewhere, YTImageURL: elsewhere, TelegramURL: elsewhere,
+		WeatherURL: elsewhere, PhotosURL: elsewhere, FactsURL: elsewhere, YouTubeURL: elsewhere, YTImageURL: elsewhere,
 		SpotifyAccountsURL: elsewhere, SpotifyURL: elsewhere, PublicURL: elsewhere, YTDLP: "false",
 	}
 	// Without a decision model, the fast ones decide, and here that is the same one.
@@ -193,13 +206,18 @@ func open(ctx context.Context, dir, gemini, elsewhere, model string) (*Kitchen, 
 		return nil, err
 	}
 	ctx, stop := context.WithCancel(ctx)
-	k := &Kitchen{ctx: ctx, db: db, now: now}
+	k := &Kitchen{ctx: ctx, db: db, now: now, chat: newChat()}
+	if cfg.TelegramURL, err = serve(ctx, k.chat); err != nil {
+		stop()
+		return nil, errors.Join(err, db.Close())
+	}
+	cfg.TelegramToken, cfg.TelegramUserIDs = "exam", chatIDs
 	kitchen, err := app.New(ctx, cfg, db, http.NotFoundHandler(), func() time.Time { return k.now })
 	if err != nil {
 		stop()
 		return nil, errors.Join(err, db.Close())
 	}
-	k.api.Handler = kitchen.Handler
+	k.api.Handler, k.run = kitchen.Handler, kitchen.Chat
 	k.close = func() {
 		stop()
 		kitchen.Hub.Close()
@@ -219,6 +237,9 @@ func furnish(ctx context.Context, dir, elsewhere string) error {
 	for person, name := range names {
 		k.send("PUT", "/api/household/"+person+"/name", with{"name": name})
 		k.send("PUT", "/api/household/"+person+"/goals", with{"by": "calories", "kcal": 2000})
+	}
+	if err := repo.NewEstimates(k.db).Learn(ctx, unbought); err != nil {
+		return err
 	}
 	products := repo.NewProducts(k.db)
 	for i, g := range fridge {

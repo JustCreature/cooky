@@ -17,23 +17,21 @@ import (
 
 // What people can ask for by voice.
 const (
-	voiceStart    = "start"
-	voiceStop     = "stop"
-	voicePause    = "pause"
-	voiceNext     = "next"
-	voiceRepeat   = "repeat"
-	voiceLeft     = "left"
-	voiceAdjust   = "adjust"
-	voiceTimer    = "timer"
-	voicePrepare  = "prepare"
-	voiceWarn     = "warn"
-	voiceWatch    = "stopwatch"
-	voiceShopping = "shopping"
-	voiceTask     = "task"
-	voiceNote     = "note"
-	voiceAnswer   = "answer"
-	voiceApp      = "app"
-	voiceNothing  = "nothing"
+	voiceStart   = "start"
+	voiceStop    = "stop"
+	voicePause   = "pause"
+	voiceNext    = "next"
+	voiceRepeat  = "repeat"
+	voiceLeft    = "left"
+	voiceAdjust  = "adjust"
+	voiceTimer   = "timer"
+	voicePrepare = "prepare"
+	voiceWarn    = "warn"
+	voiceWatch   = "stopwatch"
+	voiceNote    = "note"
+	voiceAnswer  = "answer"
+	voiceApp     = "app"
+	voiceNothing = "nothing"
 )
 
 const (
@@ -48,11 +46,10 @@ const (
   "minutes" and "seconds" say how much is left or has passed then.
   For these five and "start", "timer" is the name of the one they mean, as it is written below, "all" when they mean all of them, or empty when they name none. When they
   name one by its time, such as "stop the 3 minutes timer", "minutes" say that.
-- "shopping": something is needed, was bought or ran out, but not the ingredients of a recipe. "task": something to remember that is not shopping, and no feedback about this app; "text" is the task.
 - "note": only about an improvisation, which is a dish without a recipe: what they do with it, what they add and how much of it, or a correction of that. "text" is all of it, in their words. "dish" is the name of
   the improvisation, as it is written below, when they name another one than the one that they cook now: "the salad had 50 g of cheese" is about a paused "Greek salad". Otherwise it is empty. Who has
   eaten how much is never a note but "app", and so is every answer to your last question, also when an amount is in it.
-- "app": they want to know or change something else in this kitchen: what is at home or missing, what somebody ate, what something weighs, calories and nutrients, a correction such as
+- "app": they want to know or change something else in this kitchen: what is at home or missing, what they need, have bought or used up, a task to remember without a time, what somebody ate, what something weighs, calories and nutrients, a correction such as
   "the tofu has 150 kcal", recipes, changing one ("50 g more cream", "we fry it instead", "undo that"), planning one ("plan it") or adding its ingredients to the shopping list, the calendar, memories, music, feedback for the people who build this app ("make a note that the timer was wrong"), or cooking without a recipe ("let us improvise"), finishing or pausing the dish, going on with a paused one, writing its recipe, making two dishes of it or one of two, or any answer to your last question, such as yes or no.
 `
 
@@ -108,8 +105,8 @@ type Voice struct {
 	notes     *Improviser
 	timers    *Timers
 	clock     *Timekeeper
-	home      *Home
 	operator  *Operator
+	quick     *gemini.Client
 	live      *gemini.Client
 	listening *gemini.Client
 	judge     *gemini.Judge
@@ -121,10 +118,10 @@ type Voice struct {
 	asked time.Time // when the assistant has asked something that nobody has answered yet
 }
 
-// NewVoice returns a Voice service. The live client has the conversations that somebody has asked for, and the listening one those of a microphone
+// NewVoice returns a Voice service. The quick client finds out what a sentence is about. The live client has the conversations that somebody has asked for, and the listening one those of a microphone
 // that is always on: its models must be able to stay silent, and the judge says whether the kitchen was meant. All of them end when the stopping channel closes.
-func NewVoice(assistant *Assistant, cooking *Cooking, notes *Improviser, timers *Timers, clock *Timekeeper, home *Home, operator *Operator, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
-	return &Voice{assistant: assistant, cooking: cooking, notes: notes, timers: timers, clock: clock, home: home, operator: operator, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
+func NewVoice(assistant *Assistant, cooking *Cooking, notes *Improviser, timers *Timers, clock *Timekeeper, operator *Operator, quick, live, listening *gemini.Client, judge *gemini.Judge, stopping <-chan struct{}, now func() time.Time) *Voice {
+	return &Voice{assistant: assistant, cooking: cooking, notes: notes, timers: timers, clock: clock, operator: operator, quick: quick, live: live, listening: listening, judge: judge, stopping: stopping, now: now}
 }
 
 // Say acts on a sentence, or on a WAV recording of one.
@@ -176,7 +173,7 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		if asked || meant == nil { // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
 			wish.Kind = voiceApp
 		}
-	case voiceShopping, voiceTask, voiceAnswer: // only the assistant knows what "one of them weighs 20 grams" belongs to. "And we had no cheese for it" is about the dinner, and not about shopping
+	case voiceAnswer: // only the assistant knows what "one of them weighs 20 grams" belongs to. "And we had no cheese for it" is about the dinner
 		if asked || s.operator.inTalk(kitchenChat) {
 			wish.Kind = voiceApp
 		}
@@ -201,10 +198,6 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		}
 	case voiceNothing:
 		reply.Text = l.say("Sorry, I did not understand that.")
-	case voiceShopping:
-		reply.Text, err = s.shopping(ctx, wish.Heard, l)
-	case voiceTask:
-		reply.Text, err = s.remember(ctx, wish.Text, l)
 	default:
 		var reading bool
 		if reply.Text, reading, err = s.clock.do(ctx, wish, l); reading { // unlike the fixed replies, the recipe exists in every language of a kitchen
@@ -381,7 +374,7 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 	}
 	schema := object(map[string]any{
 		"heard": text(), "text": text(), "timer": text(), "dish": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
-		"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceShopping, voiceTask, voiceNote, voiceApp, voiceAnswer, voiceNothing),
+		"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceNote, voiceApp, voiceAnswer, voiceNothing),
 	}, "heard", "kind", "text", "timer", "dish", "minutes", "seconds")
 	answers, err := s.assistant.settings.answerRule(ctx)
 	if err != nil {
@@ -392,24 +385,8 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 		return voiceWish{}, err
 	}
 	var wish voiceWish
-	err = s.assistant.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation+words, question, schema, &wish, sound...)
+	err = s.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation+words, question, schema, &wish, sound...)
 	return wish, err
-}
-
-func (s *Voice) remember(ctx context.Context, title string, l language) (string, error) {
-	if strings.TrimSpace(title) == "" { // somebody only said "remind me"
-		return l.say("What should I remember? For example, say: Remind me to water the basil."), nil
-	}
-	task, err := s.home.Add(ctx, domain.HomeItem{Type: domain.ItemTask, Title: title})
-	return l.say("Added to the tasks: %s", task.Title), err
-}
-
-func (s *Voice) shopping(ctx context.Context, heard string, l language) (string, error) {
-	done, err := s.assistant.UpdateShopping(ctx, heard)
-	if err != nil {
-		return "", err
-	}
-	return cmp.Or(l.shopped(done), l.say("I found nothing to change on the shopping list.")), nil
 }
 
 // shopped says what a report about shopping has changed.
