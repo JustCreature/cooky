@@ -230,7 +230,7 @@ func (s *Actions) ChangeRecipe(ctx context.Context, in domain.ChangeRecipe) (dom
 		sentences = append(sentences, k.l.say(map[bool]string{true: "%s is a favourite now.", false: "%s is no favourite any more."}[*in.Favorite], after.Title))
 	}
 	if len(sentences) == 0 {
-		return domain.Outcome{}, fmt.Errorf("%w: nothing has changed, because %s is like that already. When something else takes the place of an ingredient, say in instead what", domain.ErrInvalid, before.Title)
+		return domain.Outcome{}, fmt.Errorf("%w: nothing has changed, because %s is like that already. When something else takes the place of an ingredient, send that one, with instead_of", domain.ErrInvalid, before.Title)
 	}
 	return did(strings.Join(sentences, " ")), nil
 }
@@ -269,7 +269,18 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		if len(found) == 1 {
 			was = r.Ingredients[found[0]]
 		}
-		if said.Instead != "" && was.ID != 0 {
+		if said.InsteadOf != "" {
+			replaced := closest(said.InsteadOf, all)
+			switch {
+			case len(replaced) > 1:
+				return c, nil, which(replaced), nil
+			case was.ID != 0 && (len(replaced) == 0 || sameName(was.Name, said.Name)): // the other way round
+				said.Name = said.InsteadOf
+			case len(replaced) == 1:
+				was = r.Ingredients[replaced[0]]
+			default:
+				return c, nil, nil, fmt.Errorf("%w: there is no %s in %s", domain.ErrNotFound, said.InsteadOf, r.Title)
+			}
 			other, fact, question, err := k.instead(was, said)
 			if question != nil || err != nil {
 				return c, nil, question, err
@@ -282,7 +293,7 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 			return c, nil, nil, fmt.Errorf("%w: there is no %s in %s, so there cannot be more or less of it", domain.ErrNotFound, said.Name, r.Title)
 		}
 		if was.ID != 0 && strings.TrimSpace(said.Amount) == "" {
-			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then. When something else takes its place, say in instead what", domain.ErrInvalid, was.Name, r.Title)
+			return c, nil, nil, fmt.Errorf("%w: say in amount how much %s there is in %s then. When something else takes its place, send that one, with instead_of", domain.ErrInvalid, was.Name, r.Title)
 		}
 		item, question, err := k.ingredient(was, said)
 		if question != nil || err != nil {
@@ -346,7 +357,7 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 
 // instead puts another product in the place of an ingredient. Linking it to the fridge was once only possible with a new one, and then there were two.
 func (k kitchen) instead(was domain.Ingredient, said domain.RecipeItem) (domain.IngredientChange, string, *domain.Outcome, error) {
-	said.Name, said.Amount = said.Instead, cmp.Or(strings.TrimSpace(said.Amount), was.Quantity())
+	said.Amount = cmp.Or(strings.TrimSpace(said.Amount), was.Quantity())
 	item, question, err := k.ingredient(domain.Ingredient{}, said)
 	if question != nil || err != nil {
 		return domain.IngredientChange{}, "", question, err

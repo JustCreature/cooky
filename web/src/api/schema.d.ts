@@ -3576,8 +3576,8 @@ export interface components {
             amount: string;
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
-            /** @description Only when something else takes the place of an ingredient, such as the potatoes from the fridge: the name of that. Without an amount, there is as much of it as before */
-            instead?: string;
+            /** @description Only when it takes the place of another ingredient of the recipe: the name of that one. Without an amount, there is as much of it as there was of the other */
+            instead_of?: string;
             /** @description As in the fridge, when it is there */
             name: string;
         };

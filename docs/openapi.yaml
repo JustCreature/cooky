@@ -3356,8 +3356,8 @@ components:
             - frozen
             - other
           type: string
-        instead:
-          description: "Only when something else takes the place of an ingredient, such as the potatoes from the fridge: the name of that. Without an amount, there is as much of it as before"
+        instead_of:
+          description: "Only when it takes the place of another ingredient of the recipe: the name of that one. Without an amount, there is as much of it as there was of the other"
           maxLength: 120
           type: string
         name:

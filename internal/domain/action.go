@@ -147,10 +147,10 @@ type SaveRecipe struct {
 
 // RecipeItem is an ingredient in the words of a person.
 type RecipeItem struct {
-	Name     string `json:"name" minLength:"1" maxLength:"120" doc:"As in the fridge, when it is there"`
-	Amount   string `json:"amount" maxLength:"60" example:"300 g" doc:"In g, ml, pcs, tbsp, tsp or pack, and empty when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"`
-	Category string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
-	Instead  string `json:"instead,omitempty" maxLength:"120" doc:"Only when something else takes the place of an ingredient, such as the potatoes from the fridge: the name of that. Without an amount, there is as much of it as before"`
+	Name      string `json:"name" minLength:"1" maxLength:"120" doc:"As in the fridge, when it is there"`
+	Amount    string `json:"amount" maxLength:"60" example:"300 g" doc:"In g, ml, pcs, tbsp, tsp or pack, and empty when nobody has said it. For a change, it is all of it then, or the difference with a sign: +50 g, -1 pcs"`
+	Category  string `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
+	InsteadOf string `json:"instead_of,omitempty" maxLength:"120" doc:"Only when it takes the place of another ingredient of the recipe: the name of that one. Without an amount, there is as much of it as there was of the other"`
 }
 
 // RecipeStep is a step of a recipe that is new or changes.

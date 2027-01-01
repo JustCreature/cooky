@@ -177,10 +177,11 @@ func TestAnIngredientFromTheFridgeTakesThePlaceOfAnother(t *testing.T) {
 		return map[string]any{"recipe": "Coleslaw", "ingredients": []map[string]any{item}}
 	}
 	k.steps(t, []step{
-		{"change_recipe", change(map[string]any{"name": "vinegar", "amount": "", "instead": "Apfelessig"}), "Changed in Coleslaw: 2 tbsp Apfelessig instead of Vinegar. All of it has 781 kcal."},
+		{"change_recipe", change(map[string]any{"name": "Apfelessig", "amount": "", "instead_of": "vinegar"}), "Changed in Coleslaw: 2 tbsp Apfelessig instead of Vinegar. All of it has 781 kcal."},
+		{"change_recipe", change(map[string]any{"name": "pepper", "amount": "", "instead_of": "saffron"}), "404"},
 		{"change_recipe", change(map[string]any{"name": "cabbage", "amount": ""}), "422"},
 		{"change_recipe", change(map[string]any{"name": "Apfelessig", "amount": "2 tbsp"}), "422"}, // it was "changed", to the same
-		{"change_recipe", change(map[string]any{"name": "garlic", "amount": "10 g", "instead": "garlic powder"}), "Changed in Coleslaw: 10 g Garlic powder instead of Garlic. All of it has 763 kcal. That is without Garlic powder, because nobody knows the calories."},
+		{"change_recipe", change(map[string]any{"name": "garlic", "amount": "10 g", "instead_of": "garlic powder"}), "Changed in Coleslaw: 10 g Garlic powder instead of Garlic. All of it has 763 kcal. That is without Garlic powder, because nobody knows the calories."},
 	})
 	if saved := k.saved(t, recipe.ID); len(saved.Ingredients) != 4 || saved.Ingredients[1].ProductID == nil || saved.Ingredients[1].IsEstimated {
 		t.Errorf("ingredients = %+v", saved.Ingredients)
