@@ -87,7 +87,7 @@ func run(ctx context.Context, o Options, all []Case, g *google) error {
 		}
 	}
 	_, _ = fmt.Fprintf(o.Out, "\nDetails: %s\n", file)
-	if o.History != "" && exam.complete(all) {
+	if o.History != "" && exam.complete(all) && (len(jobs) > 0 || o.Note != "") { // whoever only compares changes nothing
 		if err := exam.remember(o.History, o.Note); err != nil {
 			return fmt.Errorf("write the history: %w", err)
 		}

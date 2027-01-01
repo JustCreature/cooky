@@ -352,12 +352,26 @@ func TestEveryCompleteExamIsInTheHistory(t *testing.T) {
 	if _, out, err := hold(t, &fakeGoogle{other: plan("Of course.")}, Options{Cases: "timer", History: file}); err != nil || history() != "" || strings.Contains(out, "Added to") {
 		t.Errorf("a part of the exam is in the history (%v):\n%s", err, history())
 	}
-	exam, out, err := hold(t, &fakeGoogle{other: plan("Of course.")}, Options{Version: "abc123", History: file, Note: "one | two"})
+	o := Options{Version: "abc123", Folder: t.TempDir(), History: file, Note: "one | two"}
+	exam, out, err := hold(t, &fakeGoogle{other: plan("Of course.")}, o)
 	if err != nil || !strings.Contains(out, "Added to "+file) {
 		t.Fatalf("%v:\n%s", err, out)
 	}
 	if !exam.complete(cases) || !strings.HasPrefix(history(), "# History of the exams\n") || strings.Count(history(), "| abc123 | gemini-3.5-flash-lite |") != 1 || !strings.HasSuffix(history(), "| one / two |\n") {
 		t.Errorf("history:\n%s", history())
+	}
+
+	// Whoever looks at old results again changes nothing, unless there is something to say about them.
+	_, details, _ := strings.Cut(out, "Details: ")
+	results, _, _ := strings.Cut(details, "\n")
+	before := history()
+	o.Resume, o.Compare, o.Note = results, results, ""
+	if _, out, err := hold(t, &fakeGoogle{}, o); err != nil || history() != before || strings.Contains(out, "Added to") {
+		t.Errorf("comparing has changed the history (%v):\n%s", err, history())
+	}
+	o.Note = "three"
+	if _, _, err := hold(t, &fakeGoogle{}, o); err != nil || strings.Count(history(), "abc123") != 1 || !strings.HasSuffix(history(), "| three |\n") {
+		t.Errorf("the note is not there (%v):\n%s", err, history())
 	}
 
 	result := func(name, outcome string) Result { return Result{Case: name, Run: 1, Outcome: outcome} }
@@ -370,5 +384,10 @@ func TestEveryCompleteExamIsInTheHistory(t *testing.T) {
 	want := "|---|\n| 2026-12-30 22:27 | 1 | small | 66.7 | 2 of 3 | 1 of 1 | 0 | b | the first one |\n| 20"
 	if !strings.Contains(history(), want) || strings.Count(history(), "| small |") != 1 { // the oldest comes first
 		t.Errorf("history:\n%s\nwant\n%s", history(), want)
+	}
+	earlier.Repeat = 2
+	earlier.Results = append(earlier.Results, Result{Case: "a", Run: 2, Outcome: notPassed}, Result{Case: "b", Run: 2, Outcome: notPassed}, Result{Case: "long: c", Run: 2, Outcome: passed})
+	if line := earlier.historyLine(""); !strings.Contains(line, "| small | 50.0 | 1 of 3 in all 2 runs | 1 of 1 | 0 | a; b |") {
+		t.Errorf("line = %s", line)
 	}
 }
