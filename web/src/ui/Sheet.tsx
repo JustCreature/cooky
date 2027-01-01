@@ -9,7 +9,7 @@ import { Overlay } from "./Overlay";
 
 interface SheetProps {
   title: string;
-  /** There is something in it that nobody has typed, and that would be lost. */
+  /** Something in it would be lost that is not in a field: a choice, a picture, or what came from a scan. What people type, the sheet notices itself. */
   unsaved?: boolean;
   onClose: () => void;
   children: ReactNode;

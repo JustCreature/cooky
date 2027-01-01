@@ -363,6 +363,8 @@ func TestPeopleKeepCountingInPackages(t *testing.T) {
 	form := measured("Milk", "ml", 3000, 1000)
 	call[any](t, k, http.MethodPut, path, form)
 	counted("somebody has chosen ml", false)
+	k.addProduct(t, draft)
+	counted("added again, in packages", true)
 	form["in_packages"] = true
 	delete(form, "package_quantity")
 	call[any](t, k, http.MethodPut, path, form)

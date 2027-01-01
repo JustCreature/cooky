@@ -40,6 +40,7 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
   const { kcal, carbs, fat, protein, fiber } = entry;
   const now = { ...entry, kcal: kcal * times, carbs: carbs * times, fat: fat * times, protein: protein * times, fiber: fiber * times };
   const [percent, setPercent] = useState(String(Math.round((entry.percent ?? 0) * 10) / 10));
+  const chosen = meal !== entry.meal || person !== entry.person || date !== entry.date || (start !== undefined && amount.unit !== start.unit);
   const [busy, run] = useBusy();
   const save = async (body: Schemas["EntryChange"]) => {
     await changeDiary(api.PATCH("/api/macros/diary/{id}", { params: { path: { id: entry.id } }, body: { meal, person, date, ...body } }));
@@ -52,7 +53,7 @@ export function EditEntrySheet({ entry, people, onClose }: { entry: Schemas["Mac
       await save({ percent: portion });
     });
   return (
-    <Sheet title="Edit food" onClose={onClose}>
+    <Sheet title="Edit food" unsaved={chosen} onClose={onClose}>
       <Pills label="Meal" options={meals} value={meal} onChange={setMeal} />
       <View style={styles.row}>
         <Pills label="Who ate it" options={people.map((one) => ({ value: one.person, label: one.display_name }))} value={person} onChange={setPerson} />

@@ -495,5 +495,13 @@ test("a tap next to the form does not throw away what somebody has typed", async
   await edit.click();
   await home.fill("2");
   await form.getByRole("button", { name: "Close" }).click(); // on purpose
+  // The same for what nobody has typed.
+  await edit.click();
+  await form.getByRole("radio", { name: "Out" }).click();
+  await nextToIt();
+  await expect(form.getByRole("radio", { name: "Out" })).toBeChecked();
+  await form.getByRole("radio", { name: "Have" }).click(); // as before
+  await nextToIt();
+  await expect(form).toBeHidden();
   await expect(page.getByRole("group", { name: "Honey sauce" })).toContainText("1 package · 300 ml");
 });

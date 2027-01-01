@@ -213,6 +213,7 @@ func informed(product domain.Product, d domain.ProductDraft, o domain.Origin) (d
 		origin = o
 	}
 	draft.LearnPackage(d, o.Source == domain.SourceManual)
+	draft.InPackages = draft.Package != nil && (draft.InPackages || d.InPackages) // a scan or a receipt does not know how people count it
 	return draft, origin
 }
 

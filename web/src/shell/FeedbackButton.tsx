@@ -47,7 +47,7 @@ function FeedbackSheet({ onClose }: { onClose: () => void }) {
     onClose();
   };
   return (
-    <Sheet title="Feedback" onClose={onClose}>
+    <Sheet title="Feedback" unsaved={talking || unheard !== undefined || text.trim() !== ""} onClose={onClose}>
       <Note>What does not work well, or what is missing in this app?</Note>
       <Field
         aria-label="Your feedback"

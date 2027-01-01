@@ -11,6 +11,7 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
+import { useChanged } from "../../ui/useChanged";
 import { type Meal, meals } from "../macros/AddFoodSheet";
 import { nobodyKnows, RanOut, Shares } from "./FinishSheet";
 import { everywhere, type Improvised, kcalOf, shareOf } from "./improvised";
@@ -24,6 +25,7 @@ export function EatenSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
   const usual = mealOf(cooking_since === undefined ? now : new Date(cooking_since), now);
   const [chosen, setChosen] = useState<Meal>();
   const [percent, setPercent] = useState(() => (eaten.length === 0 ? 50 : shareOf("person1", eaten)));
+  const unsaved = useChanged({ chosen, percent });
   const [finished, setFinished] = useState(false);
   const [busy, run] = useBusy();
   const cooking = cooking_since !== undefined;
@@ -41,7 +43,7 @@ export function EatenSheet({ dish, onClose }: { dish: Improvised; onClose: () =>
   };
   if (finished) return <RanOut products={used} onClose={onClose} />;
   return (
-    <Sheet title={cooking ? `Finish ${title}` : `Who ate ${title}?`} onClose={onClose}>
+    <Sheet title={cooking ? `Finish ${title}` : `Who ate ${title}?`} unsaved={unsaved} onClose={onClose}>
       {eatable ? (
         <>
           <Text style={styles.text}>{nutrition.kcal > 0 ? `The dish has ${kcalOf(nutrition.kcal, unknown)}. Who ate how much?` : nobodyKnows}</Text>
