@@ -40,7 +40,8 @@ func TestFoodThatTheyHadBefore(t *testing.T) {
 	k.remote.gemini.set("", down(503)) // nobody has to ask it
 	k.steps(t, []step{
 		{"eat", ate2("Nougat Bar", "snack", "2 sticks", "1 stick"), "Logged as a snack: Nougat Bar, 2 sticks for Alex, 245 kcal, and 1 stick for Kim, 123 kcal."},
-		{"eat", ate2("truffle", "snack", "1 truffle", "50 g"), "503"}, // pieces say nothing about grams
+		{"eat", ate2("Nougat Bar", "dinner", "3 pcs", ""), "Logged for dinner: Nougat Bar, 3 pcs for Alex, 368 kcal."}, // the sticks, in the words of a model
+		{"eat", ate2("truffle", "snack", "1 truffle", "50 g"), "503"},                                                  // pieces say nothing about grams
 		{"eat", ate2("truffle", "snack", "1 truffle", ""), "Logged as a snack: Truffle, 1 truffle for Alex, 122 kcal."},
 		{"eat", ate2("roast", "dinner", "", "20%"), "Logged for dinner: Roast, 20% for Kim, 400 kcal."},
 	})

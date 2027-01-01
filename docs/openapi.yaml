@@ -984,7 +984,7 @@ components:
           $ref: "#/components/schemas/EatenPackage"
           description: Only for food with a photo of its package
         person1:
-          description: "What person1 had of it, in their words: 100 g, 2 pcs, 1 pack, 2 slices, 1 plate, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"
+          description: "What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"
           examples:
             - 100 g
           maxLength: 60

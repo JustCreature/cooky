@@ -367,10 +367,11 @@ func (k *Kitchen) eat(date, who, meal, product string, amount float64) {
 	k.send("POST", "/api/macros/diary", with{"date": date, "person": who, "meal": meal, "product_id": k.product(product), "amount": amount})
 }
 
-// nougat is a chocolate bar with two sticks that somebody had last week, and nobody has written down how much it was.
-func (k *Kitchen) nougat(who string) {
-	k.send("POST", "/api/macros/diary", with{
-		"date": lastWeek, "person": who, "meal": snack, "name": "Milk Nougat Bar", "macros": with{"kcal": 245, "protein": 3.4, "fat": 15.1, "carbs": 21.5}, "source": "estimate", "confidence": 90,
+// nougat is a chocolate bar with two sticks that both had last week.
+func (k *Kitchen) nougat() {
+	k.send("POST", "/api/actions/eat", with{
+		"food": "Milk Nougat Bar", "date": lastWeek, "meal": snack, "person1": "2 sticks", "person2": "2 sticks",
+		"values": with{"of": "2 sticks", "kcal": 245, "protein": 3.4, "fat": 15.1, "carbs": 21.5},
 	})
 }
 

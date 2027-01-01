@@ -104,7 +104,11 @@ func (b *bite) alike(now, before domain.Had) bool {
 		return before.Percent > 0 || before.Amount == 1 && before.Unit == "pcs" && word == ""
 	}
 	times, _ := now.Of(before)
-	return before.Percent == 0 && times > 0 && slices.Equal(tokens(b.measure(now.Word)), tokens(word))
+	counted := tokens(b.measure(now.Word))
+	if len(counted) == 0 && now.Unit == "pcs" && now.Amount > 1 && before.Unit == "pcs" {
+		return true // some models write "4 pcs" for four sticks. But "1 pcs" can be a whole pizza, and last time it was a slice
+	}
+	return before.Percent == 0 && times > 0 && slices.Equal(counted, tokens(word))
 }
 
 // measure is the word for what somebody counts, such as "slice", or nothing when that is the food itself: "2 eggs".
