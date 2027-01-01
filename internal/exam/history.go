@@ -48,8 +48,12 @@ func (e *Exam) historyLine(note string) string {
 			}
 		}
 	}
+	always := fmt.Sprintf("%d of %d", whole, judged)
+	if e.Repeat > 1 { // so nobody wonders about the requests, and about a score that is higher than the share of the cases that always pass
+		always += fmt.Sprintf(" in all %d runs", e.Repeat)
+	}
 	cells := []string{
-		e.when(), e.Version, e.Model, fmt.Sprintf("%.1f", 100*share), fmt.Sprintf("%d of %d", whole, judged), fmt.Sprintf("%d of %d", talksPassed, talks),
+		e.when(), e.Version, e.Model, fmt.Sprintf("%.1f", 100*share), always, fmt.Sprintf("%d of %d", talksPassed, talks),
 		fmt.Sprint(e.cost().requests), strings.Join(not, "; "), note,
 	}
 	for i, cell := range cells {
