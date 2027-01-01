@@ -167,9 +167,9 @@ func TestVoiceMeansAllTimersOrOneByItsTime(t *testing.T) {
 	k := start(t)
 	k.cook(t, call[domain.Recipe](t, k, http.MethodPost, "/api/recipes", ramen))
 	k.timer(t, 2, "start", 0)
-	for name, minutes := range map[string]int{"Eggs": 10, "Tea": 3, "Rice": 15} {
-		k.startTimer(t, name, 60*minutes)
-	}
+	k.startTimer(t, "Eggs", 600)
+	k.startTimer(t, "Tea", 180)
+	k.startTimer(t, "Rice", 900)
 	k.hears("Stop the 3 minutes timer", "stop", "3 minutes", 0, 0)
 	k.hears("Pause the one with ten", "pause", "", 10, 0)
 	k.hears("Stop the 7 minutes timer", "stop", "", 7, 0)
