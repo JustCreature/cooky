@@ -281,18 +281,24 @@ type content struct {
 	Parts []json.RawMessage `json:"parts"`
 }
 
-// text returns what somebody has said, and calls of functions as JSON.
+// text returns what somebody has said, and calls of functions as JSON. Of a photo it has only the size, or nothing else would fit into the results.
 func (c content) text() string {
 	var all []string
 	for _, raw := range c.Parts {
 		var part struct {
 			Text    string `json:"text"`
 			Thought bool   `json:"thought"`
+			File    *struct {
+				MIME string `json:"mimeType"`
+				Data []byte `json:"data"`
+			} `json:"inlineData"`
 		}
 		switch _ = json.Unmarshal(raw, &part); {
 		case part.Thought:
 		case part.Text != "":
 			all = append(all, part.Text)
+		case part.File != nil:
+			all = append(all, fmt.Sprintf("(%s, %d KB)", part.File.MIME, len(part.File.Data)/1024))
 		default:
 			all = append(all, string(raw))
 		}
