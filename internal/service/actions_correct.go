@@ -46,6 +46,9 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 			return e.had.Nothing() && !slices.ContainsFunc(entries, func(o domain.MacroEntry) bool { return o.Person == e.person })
 		})
 	}
+	if in.ToPerson != "" && in.Person1 == rightAmount && in.Person2 == rightAmount && slices.ContainsFunc(entries, func(e domain.MacroEntry) bool { return e.Person != entries[0].Person }) {
+		return domain.Outcome{}, fmt.Errorf("%w: = says that the diary is right about both, and to_person would give everything to one of them. When only the calories are wrong, send kcal_by or kcal instead. When one of them had none, send 0 for that person", domain.ErrInvalid)
+	}
 	day, err := s.Macros.Day(ctx, entries[0].Date)
 	if err != nil {
 		return domain.Outcome{}, err

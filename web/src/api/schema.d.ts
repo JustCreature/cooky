@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself */
+        /** Something in the diary is wrong: how much somebody had, how many calories it has, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself */
         post: operations["action-correct_meal"];
         delete?: never;
         options?: never;
@@ -2042,7 +2042,7 @@ export interface components {
              */
             kcal?: number;
             /**
-             * @description Only the calories are too high or too low by this, and the amount is right
+             * @description When only the calories are too high or too low: by how much. The amounts stay, so person1 and person2 are =
              * @example -30%
              */
             kcal_by?: string;
@@ -2080,7 +2080,7 @@ export interface components {
              */
             to_meal?: "breakfast" | "lunch" | "dinner" | "snack";
             /**
-             * @description Who has really eaten it
+             * @description Only when it was somebody else: who has really eaten it
              * @enum {string}
              */
             to_person?: "person1" | "person2";
@@ -2351,7 +2351,7 @@ export interface components {
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
             /**
-             * @description What the packaging says about its size
+             * @description What the packaging says about its size, and empty when no photo shows that
              * @example 4 pcs, 400 g
              */
             holds?: string;

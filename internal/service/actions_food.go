@@ -17,10 +17,12 @@ type eater struct {
 	had    domain.Had
 }
 
+const rightAmount = "=" // the diary is right about this person
+
 // readEaters returns those who have said how much, and those who have not.
 func readEaters(person1, person2 string) (all []eater, unsaid []string) {
 	for i, said := range []string{person1, person2} {
-		if said = strings.TrimSpace(said); said == "" || said == "=" { // nothing is different about them
+		if said = strings.TrimSpace(said); said == "" || said == rightAmount { // nothing is different about them
 			continue
 		}
 		had, ok := domain.ParseHad(said)

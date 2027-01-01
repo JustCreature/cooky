@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ const (
 ` + voiceKinds + `- "answer": only a question about cooking or the world that has nothing to do with this kitchen. Answer in "text", in at most 3 short sentences that sound natural when read aloud. No lists, no markdown.
   You cannot note, log or change anything yourself, so never say that you have. What somebody tells about their food, or corrects, is "app".
 - "nothing": noise, or talk that is not meant for you.
+More than one new timer at once, such as "timers for 10 and 20 minutes", is "app".
 "heard" is exactly what was said, in the original language.
 "minutes" and "seconds" are 0, and "text", "timer" and "dish" are empty, when they do not apply.`
 )
@@ -381,6 +383,8 @@ func btoi(b bool) int {
 	return 0
 }
 
+var severalTimes = regexp.MustCompile(`(?i)\d\s*(,|and|und|и)\s*\d+\s*(min|мин|hour|stunde|час|sec|sek|сек)`)
+
 func (s *Voice) understand(ctx context.Context, sentence string, recording []byte) (voiceWish, error) {
 	situation, err := s.situation(ctx)
 	if err != nil {
@@ -404,6 +408,9 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 	}
 	var wish voiceWish
 	err = s.quick.JSON(ctx, voiceRules+"\n"+answers+"\n\n"+situation+words, question, schema, &wish, sound...)
+	if slices.Contains([]string{voiceTimer, voicePrepare, voiceWatch}, wish.Kind) && severalTimes.MatchString(wish.Heard) {
+		wish.Kind = voiceApp // there is room for one here, and of "20, 25 and 30 minutes" only the first was started
+	}
 	return wish, err
 }
 

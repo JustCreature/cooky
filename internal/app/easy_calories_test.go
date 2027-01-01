@@ -69,9 +69,12 @@ func TestOnlyTheCaloriesOfAMealAreWrong(t *testing.T) {
 	}
 	stays := ate2("falafel", "", "=", "=")
 	stays["to_meal"] = "lunch"
+	merged := ate2("falafel", "", "=", "=")
+	merged["to_person"] = "person1"
 	k.steps(t, []step{
 		{"eat", ate2("falafel", "lunch", "200 g", "100 g"), "Logged for lunch: Falafel, 200 g for Alex, 288 kcal, and 100 g for Kim, 144 kcal."},
 		{"correct_meal", stays, "Already in the diary for lunch: Falafel, 200 g for Alex, 288 kcal, and 100 g for Kim, 144 kcal."}, // once it was "changed", and it was not
+		{"correct_meal", merged, "422"}, // it only wanted other calories, and everything became the meal of Alex
 		{"correct_meal", by("-25%"), "Changed for lunch: Falafel, 200 g for Alex, 216 kcal, and 100 g for Kim, 108 kcal."},
 		{"correct_meal", by("less"), "422"},
 		{"correct_meal", ate2("falafel", "", "0", "0"), "Removed from lunch: Falafel, 200 g for Alex, and 100 g for Kim. It is back in the fridge."},
@@ -132,6 +135,25 @@ func TestAnIngredientFromTheFridgeTakesThePlaceOfAnother(t *testing.T) {
 	})
 	if saved := k.saved(t, recipe.ID); len(saved.Ingredients) != 4 || saved.Ingredients[1].ProductID == nil || saved.Ingredients[1].IsEstimated {
 		t.Errorf("ingredients = %+v", saved.Ingredients)
+	}
+}
+
+// The sorter of the voice has room for one timer, and started only the first of three.
+func TestSeveralTimersAtOnceGoToTheAssistant(t *testing.T) {
+	k := start(t)
+	for _, words := range []string{"Create three stopwatches for 20, 25 and 30 minutes", "Timer für 20 und 25 Minuten"} {
+		k.remote.gemini.when("They said: "+words, fmt.Sprintf(`{"heard":%q,"kind":"stopwatch","timer":"","minutes":20}`, words))
+	}
+	k.operate(does(t, "", "", `timer {"what":"stopwatch","minutes":20}`, `timer {"what":"stopwatch","minutes":25}`), plan(t, "Two timers.", 0))
+	if got := k.say(t, "Create three stopwatches for 20, 25 and 30 minutes"); got != "Started: Timer 1, 20 minutes left. Started: Timer 2, 25 minutes left." {
+		t.Errorf("answer = %q", got)
+	}
+	if got := k.say(t, "Timer für 20 und 25 Minuten"); got != "Two timers." {
+		t.Errorf("answer = %q", got)
+	}
+	k.hears("1 minute and 30 seconds", "timer", "", 1, 30)
+	if got := k.say(t, "1 minute and 30 seconds"); got != "Started: Timer 3, 1 minute 30 seconds left." {
+		t.Errorf("answer = %q", got)
 	}
 }
 

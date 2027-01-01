@@ -593,7 +593,7 @@ components:
           minimum: 0
           type: number
         kcal_by:
-          description: Only the calories are too high or too low by this, and the amount is right
+          description: "When only the calories are too high or too low: by how much. The amounts stay, so person1 and person2 are ="
           examples:
             - -30%
           maxLength: 60
@@ -648,7 +648,7 @@ components:
             - snack
           type: string
         to_person:
-          description: Who has really eaten it
+          description: "Only when it was somebody else: who has really eaten it"
           enum:
             - person1
             - person2
@@ -1110,7 +1110,7 @@ components:
             - other
           type: string
         holds:
-          description: What the packaging says about its size
+          description: What the packaging says about its size, and empty when no photo shows that
           examples:
             - 4 pcs, 400 g
           maxLength: 60
@@ -4676,7 +4676,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself"
+      summary: "Something in the diary is wrong: how much somebody had, how many calories it has, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself"
       tags:
         - Actions
   /api/actions/eat:

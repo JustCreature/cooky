@@ -826,11 +826,35 @@ var decisions = map[string][]string{
 	"eat": {"again", "person1", "person2"}, "correct_meal": {"part", "person1", "person2"}, "cook": {"food", "amount"}, "save_recipe": {"ingredients", "steps"},
 }
 
+// seenPackage is the package of an action for the model, which only knows the numbers of the photos. In a free text it wrote thoughts about them, and the size as well.
+func seenPackage(schema any) any {
+	pack, ok := schema.(map[string]any)
+	if !ok {
+		return schema
+	}
+	pack = maps.Clone(pack)
+	fields := maps.Clone(pack["properties"].(map[string]any))
+	numbers := make([]string, mostPhotos)
+	for i := range numbers {
+		numbers[i] = strconv.Itoa(i + 1)
+	}
+	fields["photo"] = choice(numbers...)
+	delete(fields, "photos") // the app finds them
+	pack["properties"], pack["required"] = fields, []string{"holds", "photo"}
+	pack["propertyOrdering"] = []string{"holds", "photo", "barcode", "category"}
+	return pack
+}
+
+const mostPhotos = 10 // in one question
+
 // actionSchema adds the name of an action to its fields. It has to come first, because everything after it depends on it.
 func actionSchema(name string, fields map[string]any, files bool) map[string]any {
 	properties, order := map[string]any{"do": choice(name)}, []string{}
 	for field, schema := range fields["properties"].(map[string]any) {
 		if field != "package" || files || name != "eat" { // without a photo, nobody has seen one
+			if field == "package" && name == "eat" {
+				schema = seenPackage(schema)
+			}
 			properties[field], order = schema, append(order, field)
 		}
 	}

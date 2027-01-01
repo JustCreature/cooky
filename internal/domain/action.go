@@ -72,7 +72,7 @@ func (v *FoodValues) Per100() (FoodValues, bool) {
 // EatenPackage is the package that some food came from.
 type EatenPackage struct {
 	Barcode  string   `json:"barcode,omitempty" pattern:"^[0-9]{8,14}$" doc:"Only from files"`
-	Holds    string   `json:"holds,omitempty" maxLength:"60" example:"4 pcs, 400 g" doc:"What the packaging says about its size"`
+	Holds    string   `json:"holds,omitempty" maxLength:"60" example:"4 pcs, 400 g" doc:"What the packaging says about its size, and empty when no photo shows that"`
 	Category string   `json:"category,omitempty" enum:"produce,pantry,dairy,protein,bakery,frozen,other"`
 	Photo    string   `json:"photo,omitempty" maxLength:"60" doc:"The number of the photo that shows its front best"`
 	Photos   []string `json:"photos,omitempty" maxItems:"30" doc:"Names of all other uploaded photos that show it"`
@@ -87,11 +87,11 @@ type CorrectMeal struct {
 	Person2    string   `json:"person2,omitempty" maxLength:"60" doc:"The same for person2"`
 	Part       string   `json:"part,omitempty" maxLength:"120" doc:"Only when one ingredient of a dish was different, such as the fries: its name. Otherwise an empty text, also when somebody had more or less of the dish"`
 	PartAmount string   `json:"part_amount,omitempty" maxLength:"60" example:"200 g" doc:"With part: how much of it was in the whole dish, for both. 0 when there was none in it"`
-	ToPerson   string   `json:"to_person,omitempty" enum:"person1,person2" doc:"Who has really eaten it"`
+	ToPerson   string   `json:"to_person,omitempty" enum:"person1,person2" doc:"Only when it was somebody else: who has really eaten it"`
 	ToMeal     string   `json:"to_meal,omitempty" enum:"breakfast,lunch,dinner,snack" doc:"The right meal"`
 	ToDate     string   `json:"to_date,omitempty" format:"date" doc:"The right day"`
 	ToFood     string   `json:"to_food,omitempty" maxLength:"120" doc:"What it really was, as in eat"`
-	KcalBy     string   `json:"kcal_by,omitempty" maxLength:"60" example:"-30%" doc:"Only the calories are too high or too low by this, and the amount is right"`
+	KcalBy     string   `json:"kcal_by,omitempty" maxLength:"60" example:"-30%" doc:"When only the calories are too high or too low: by how much. The amounts stay, so person1 and person2 are ="`
 	Kcal       *float64 `json:"kcal,omitempty" minimum:"0" maximum:"20000" doc:"What this portion had, when the person knows that better"`
 	Protein    *float64 `json:"protein,omitempty" minimum:"0" maximum:"2000"`
 	Fat        *float64 `json:"fat,omitempty" minimum:"0" maximum:"2000"`
