@@ -118,16 +118,14 @@ func TestTickingOffSomethingTheFridgeKnowsUnderAnotherName(t *testing.T) {
 
 func TestBoughtAgainEveryWeek(t *testing.T) {
 	k := start(t)
-	milk := k.addProduct(t, product("Frische Vollmilch (Weihenstephan)", "low"))
-	k.remote.gemini.when("Classify a message", shoppingIntent)
+	k.addProduct(t, product("Frische Vollmilch (Weihenstephan)", "low"))
 	// Gemini gets carried away and also wants to buy it.
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":""}],"bought_extra":[],"stock":[],"add":[
-		{"name":"Frische Vollmilch (Weihenstephan)","quantity":"","category":"dairy"}]}`, milk.ID))
+	k.remote.gemini.when(operatorQuestion, does(t, "", "", `shopping {"bought":[{"name":"Vollmilch","amount":""}],"need":[{"name":"Frische Vollmilch (Weihenstephan)","amount":""}]}`))
 	k.runJobs(t)
 	for week := 1; week <= 3; week++ {
 		k.remote.telegram.receive(partnerA, "I bought milk")
 		eventually(t, "the answer", func() bool {
-			return strings.Count(k.remote.telegram.messages(), "✅ Bought: Frische Vollmilch (Weihenstephan)") == week
+			return strings.Count(k.remote.telegram.messages(), "Bought: Frische Vollmilch (Weihenstephan).") == week
 		})
 	}
 	if got := k.stock(t); got != "Frische Vollmilch (Weihenstephan) have" {

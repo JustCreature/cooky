@@ -46,14 +46,13 @@ func TestRecipesAndGoodsAreInTheLanguageOfTheHousehold(t *testing.T) {
 
 	k.speak(t, "it")
 	k.runJobs(t)
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"stock":[],"add":[{"name":"Latte","quantity":"","category":"dairy"}]}`)
+	k.remote.gemini.when(operatorQuestion, does(t, "", "", `shopping {"need":[{"name":"Latte","amount":"","category":"dairy"}]}`))
+	k.remote.gemini.when("Translate what a kitchen app says into Italian", `{"text":"Sulla lista: Latte."}`)
 	k.remote.telegram.receive(partnerA, "нужно молоко")
-	k.waitForMessage(t, "to 101: 🛒 Added to the list: Latte")
-	expect("Update a household", "always in Italian", "Never replace what somebody has eaten, has at home, or asks to buy")
+	k.waitForMessage(t, "to 101: Sulla lista: Latte.")
+	expect(operatorQuestion, "always in Italian", "Never replace what somebody has eaten, has at home, or asks to buy")
 
-	k.remote.gemini.when("Classify a message", `{"kind":"other","text":""}`)
-	k.remote.gemini.when("You are the assistant of Kitchen Hub", `{"calls":[],"final":false,"read_messages":0,"reply":"Ciao!"}`)
+	k.remote.gemini.when(operatorQuestion, `{"calls":[],"final":false,"read_messages":0,"reply":"Ciao!"}`)
 	k.remote.telegram.receive(partnerA, "привет")
 	k.waitForMessage(t, "to 101: Ciao!") // whatever language people write in
 	expect("You are the assistant of Kitchen Hub", "always in Italian", "Always answer in Italian", "Answer this message in Italian")

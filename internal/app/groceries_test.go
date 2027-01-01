@@ -59,9 +59,8 @@ func (k kitchen) stocked(t *testing.T) string {
 
 func TestGroceriesFromPhotos(t *testing.T) {
 	k := start(t)
-	list := k.need(t, "Miso", "Milk")
-	k.remote.gemini.when("Classify a message", shoppingIntent)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[%d,%d],"restock":[],"bought_extra":[],"add":[],"stock":[]}`, list["Miso"], list["Milk"]))
+	k.need(t, "Miso", "Milk")
+	k.operate(does(t, "", "", `shopping {"bought":[{"name":"Miso","amount":""},{"name":"Milk","amount":""}]}`, "put_away {}"))
 	k.remote.gemini.when(groceriesOf, `{"products":[`+on(tomatoes, "1", -1)+`,`+on(milk, "2", -1)+`]}`)
 	k.remote.gemini.pick("The purchase: Misopaste", "Miso")
 	k.remote.gemini.pick("The purchase: Frische Vollmilch", "Milk")
@@ -69,7 +68,7 @@ func TestGroceriesFromPhotos(t *testing.T) {
 
 	// An album with a caption: a barcode, loose tomatoes and a nutrition table.
 	k.photograph(t, "I bought everything", "42", misoCode, "", "")
-	k.waitForMessage(t, "to 101: ✅ Bought: Milk, Miso\n\n🧺 In the fridge now:\n"+
+	k.waitForMessage(t, "to 101: Bought: Milk, Miso.\n\n🧺 In the fridge now:\n"+
 		"• Miso (300 g): 198 kcal, Open Food Facts, 85% sure\n• Tomaten: 18 kcal, estimated, 82% sure\n• Milk: 64 kcal, read from the label, 95% sure\n")
 	want := "Milk 64 label 95 have\nMiso 198 off 85 have\nTomaten 18 estimate 82 have" // the names of the shopping list stay
 	if got := k.stocked(t); got != want {
@@ -139,13 +138,12 @@ func TestPhotosWithoutExplanationAreAskedAbout(t *testing.T) {
 	if got := k.stocked(t); got != "" {
 		t.Errorf("fridge = %s before the answer", got)
 	}
-	k.remote.gemini.unplanned()
+	k.operate(does(t, "", "", "put_away {}"))
 	k.remote.gemini.when(groceriesOf, `{"products":[`+tomatoes+`]}`)
-	k.remote.gemini.when("Classify a message", `{"kind":"groceries","text":"","about_photos":true}`)
 	k.remote.telegram.receive(partnerA, "yes")
 	k.waitForMessage(t, "• Tomaten: 18 kcal")
-	asked := k.remote.gemini.askedAbout("Classify a message")
-	if !strings.Contains(asked, "has sent 2 photos") || !strings.Contains(asked, "user: [2 photos]") || !strings.Contains(asked, "Shall I put them into the fridge?") {
+	asked := k.seen()
+	if !strings.Contains(asked, "what the last 2 photos or videos before this message are for") || !strings.Contains(asked, "person: [2 photos]") || !strings.Contains(asked, "Shall I put them into the fridge?") {
 		t.Error("Gemini was not told about the photos and the question")
 	}
 	k.remote.telegram.receive(partnerA, "/fridge") // they are in the fridge now

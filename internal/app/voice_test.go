@@ -82,10 +82,10 @@ func TestVoiceAnswersInTheLanguageOfTheKitchen(t *testing.T) {
 		{"fertig", "Das war der letzte Schritt. Guten Appetit!", 0},
 		{"nochmal", "Alle Schritte sind fertig. Guten Appetit!", 0},
 	})
-	k.remote.gemini.when("They said", `{"heard":"Die Milch ist alle","kind":"shopping","text":"","minutes":0}`)
-	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"add":[],"stock":[{"id":1,"level":"out"}]}`)
+	k.remote.gemini.when("They said: Die Milch", `{"heard":"Die Milch ist alle","kind":"app","text":"","minutes":0}`)
+	k.remote.gemini.when(operatorQuestion, does(t, "", "", `shopping {"out":["Milch"]}`))
 	k.addProduct(t, product("Milch", "have"))
-	k.conversation(t, "de", []voiceLine{{"Die Milch ist alle", "Kühlschrank: Milch: leer.", 0}})
+	k.conversation(t, "de", []voiceLine{{"Die Milch ist alle", "Auf der Einkaufsliste: Milch. Kühlschrank: Milch: leer.", 0}})
 }
 
 // The broth simmers in the background while people do something else.
@@ -153,21 +153,18 @@ func TestVoiceUnderstandsEverythingElseWithGemini(t *testing.T) {
 		t.Errorf("Gemini did not get the recording and the recipe: %.200s", asked)
 	}
 
-	k.remote.gemini.set(`{"heard":"remind me to water the basil","kind":"task","text":"Water the basil","minutes":0,"language":"en"}`, nil)
+	k.remote.gemini.set(`{"heard":"remind me to water the basil","kind":"app","text":"","minutes":0,"language":"en"}`, nil)
+	k.remote.gemini.when(operatorQuestion, does(t, "", "", `task {"title":"Water the basil"}`))
 	if got := k.say(t, "remind me to water the basil"); got != "Added to the tasks: Water the basil" {
 		t.Errorf("task = %q", got)
-	}
-	k.remote.gemini.set(`{"heard":"remind me","kind":"task","text":" ","minutes":0,"language":"en"}`, nil)
-	if got := k.say(t, "remind me"); !strings.HasPrefix(got, "What should I remember?") {
-		t.Errorf("task without a text = %q", got)
 	}
 	k.remote.gemini.set(`{"heard":"poi?","kind":"next","text":"","minutes":0}`, nil)
 	k.clock.Advance(time.Hour)
 	k.speak(t, "it")
 	k.conversation(t, "it", []voiceLine{{"poi?", "Step 3: Cook noodles. Boil until al dente.", 0}}) // recipes are read with the voice of their language
 	k.speak(t, "en")
-	k.remote.gemini.when("They said", `{"heard":"we need milk","kind":"shopping","text":"","minutes":0,"language":"en"}`)
-	k.remote.gemini.when("Update a household", `{"bought_ids":[],"restock":[],"bought_extra":[],"stock":[],"add":[{"name":"Milk","quantity":"","category":"dairy"}]}`)
+	k.remote.gemini.when("They said: we need milk", `{"heard":"we need milk","kind":"app","text":"","minutes":0,"language":"en"}`)
+	k.remote.gemini.when(operatorQuestion, does(t, "", "", `shopping {"need":[{"name":"Milk","amount":"","category":"dairy"}]}`))
 	if got := k.say(t, "we need milk"); got != "On the shopping list: Milk." {
 		t.Errorf("shopping = %q", got)
 	}

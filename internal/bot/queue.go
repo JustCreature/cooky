@@ -40,13 +40,14 @@ type turn struct {
 	ready   <-chan struct{}
 	done    func() // lets the next message start; may be called more than once
 
-	feedback bool // it is about the app, whatever else it looks like
+	feedback bool   // it is about the app, whatever else it looks like
+	heard    string // the words of a voice message
 }
 
 // String is how the turn appears in the history of the chat.
 func (t *turn) String() string {
 	if t.message.Voice != nil {
-		return "[a voice message]"
+		return strings.TrimSpace("[a voice message] " + t.heard)
 	}
 	messages := []telegram.Message{t.message}
 	if t.photos != nil {

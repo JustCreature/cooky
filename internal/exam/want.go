@@ -24,12 +24,25 @@ type Case struct {
 // Turn is one sentence.
 type Turn struct {
 	Say     string
-	Asks    bool // the right answer is a question, and until somebody has answered it, nothing changes
-	IfAsked bool // only said when the answer before was a question
+	Write   bool     // in the chat, and not said in the kitchen
+	Photos  []string // with it, by their names in chat.go
+	Asks    bool     // the right answer is a question, and until somebody has answered it, nothing changes
+	IfAsked bool     // only said when the answer before was a question
 }
 
 func say(sentence string) Turn    { return Turn{Say: sentence} }
 func unsure(sentence string) Turn { return Turn{Say: sentence, Asks: true} }
+
+// text is a sentence with its photos, for the results.
+func (t Turn) text() string {
+	if len(t.Photos) == 0 {
+		return t.Say
+	}
+	return strings.TrimSpace("[photos: " + strings.Join(t.Photos, ", ") + "] " + t.Say)
+}
+
+// write is a message of Alex in Telegram, with photos or without them.
+func write(text string, photos ...string) Turn { return Turn{Say: text, Write: true, Photos: photos} }
 
 // ifAsked is the answer to a question that is allowed, but not needed.
 func ifAsked(sentence string) Turn { return Turn{Say: sentence, IfAsked: true} }
@@ -37,9 +50,10 @@ func ifAsked(sentence string) Turn { return Turn{Say: sentence, IfAsked: true} }
 // Want is what the app shows in the end. A list has everything that is in its area then, not only what is new. An area that is missing here
 // has to stay as it was, and so has the rest of the app. An empty list means that nothing is left.
 type Want struct {
-	Diary    []Ate   // of today. All other days stay as they are
-	Fridge   []Stock // only the products that change. All others stay as they are
-	Recipes  []Dish  // only the recipes that change. All others stay as they are
+	Diary    []Ate            // of today. All other days stay as they are
+	Past     map[string][]Ate // what is new on other days
+	Fridge   []Stock          // only the products that change. All others stay as they are
+	Recipes  []Dish           // only the recipes that change. All others stay as they are
 	List     []string
 	Timers   []Clock
 	Tasks    []string
@@ -119,6 +133,8 @@ func portion(title string, percent float64) Range {
 	for _, i := range dishes[at].ingredients {
 		if i.product != "" {
 			sum += kcalOf(i.product, i.amount)
+		} else if at := slices.IndexFunc(unbought, func(e domain.Estimate) bool { return e.Name == i.name }); at >= 0 {
+			sum += unbought[at].Kcal * i.amount / 100
 		}
 	}
 	return about(sum * percent / 100)
@@ -171,28 +187,42 @@ func unchanged(area string, before, now State, report func(string, ...any)) {
 }
 
 func (w Want) diary(before, now State, report func(string, ...any)) {
-	if w.Diary == nil {
+	if w.Diary == nil && w.Past == nil {
 		unchanged(inDiary, before, now, report)
 		return
 	}
-	isToday := func(e domain.MacroEntry) bool { return e.Date == today }
-	others := func(s State) State { return State{Diary: slices.DeleteFunc(slices.Clone(s.Diary), isToday)} }
+	days := maps.Clone(w.Past)
+	if days == nil {
+		days = map[string][]Ate{}
+	}
+	days[today] = w.Diary
+	judged := func(e domain.MacroEntry) bool {
+		_, mentioned := days[e.Date]
+		return e.Date == today && w.Diary != nil || mentioned && !slices.ContainsFunc(before.Diary, func(b domain.MacroEntry) bool { return b.ID == e.ID })
+	}
+	others := func(s State) State { return State{Diary: slices.DeleteFunc(slices.Clone(s.Diary), judged)} }
 	unchanged(inDiary, others(before), others(now), report)
-	entries := slices.DeleteFunc(slices.Clone(now.Diary), func(e domain.MacroEntry) bool { return !isToday(e) })
-	for _, a := range w.Diary {
-		kcal, found := 0.0, false
-		entries = slices.DeleteFunc(entries, func(e domain.MacroEntry) bool {
-			same := e.Person == a.Who && e.Meal == a.Meal && matches(e.Name, a.What)
-			if same {
-				kcal, found = kcal+e.Kcal, true
+	entries := slices.DeleteFunc(slices.Clone(now.Diary), func(e domain.MacroEntry) bool { return !judged(e) })
+	for day, meals := range days {
+		on := ""
+		if day != today {
+			on = " on " + day
+		}
+		for _, a := range meals {
+			kcal, found := 0.0, false
+			entries = slices.DeleteFunc(entries, func(e domain.MacroEntry) bool {
+				same := e.Date == day && e.Person == a.Who && e.Meal == a.Meal && matches(e.Name, a.What)
+				if same {
+					kcal, found = kcal+e.Kcal, true
+				}
+				return same
+			})
+			switch {
+			case !found:
+				report("the diary has no %s for %s at %s%s", a.What, names[a.Who], a.Meal, on)
+			case !a.Kcal.has(kcal):
+				report("the diary has %.0f kcal of %s for %s at %s%s, and not %s", kcal, a.What, names[a.Who], a.Meal, on, a.Kcal)
 			}
-			return same
-		})
-		switch {
-		case !found:
-			report("the diary has no %s for %s at %s", a.What, names[a.Who], a.Meal)
-		case !a.Kcal.has(kcal):
-			report("the diary has %.0f kcal of %s for %s at %s, and not %s", kcal, a.What, names[a.Who], a.Meal, a.Kcal)
 		}
 	}
 	for _, e := range entries {

@@ -86,6 +86,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   delete that part when the analysis is done (issue #57).
 - The same photo is one memory, wherever its copies come from (`images.Same`, table `memory_photos`, which also remembers the deleted ones). Whose it is
   comes from the folder, the description of a text file, or the sender.
+- Every message in Telegram goes to the same assistant (`Bot.ask`), written, spoken or with photos. A small model once sorted them first, without knowing what was said before, and a brisket that somebody had eaten
+  became a recipe. What only a chat can do, such as putting the groceries on its photos away, is an `OwnAction`. By voice, a small model (`Voice.understand`) still tells timers, steps and notes from the rest: they must be fast, and the app does them alone.
 - Only links go to the Media tab. What else arrives in the chat, also photos and videos, is reasoned about: the assistant sees it with the text and
   the conversation (`Bot.sortFiles`, `Operator.Reply`). Never give the last branch a fixed destination: photos of a breakfast once became
   "Instagram reels". What the code cannot place, the assistant asks about.

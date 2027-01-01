@@ -81,12 +81,12 @@ func (k kitchen) ended(t *testing.T, conversations int) {
 
 func TestTheJournalOfAConversation(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.when("Update a household", addButter)
+	k.remote.gemini.when(operatorQuestion, addButter)
 	k.remote.live = talker(t, func(gemini *geminiLine) {
 		gemini.send(heard("How long do "), heard("eggs take?"), said("Eight "), said("minutes."), finished, // nothing in the app knows about this answer
-			heard("We need batter."), `{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"shopping","text":"We need butter"}}]}}`)
+			heard("We need batter."), `{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"app","text":"We need butter"}}]}}`)
 		gemini.hear("toolResponse")
-		gemini.send(`{"toolCall":{"functionCalls":[{"id":"2","name":"kitchen","args":{"kind":"shopping","text":"We need butter"}}]}}`)
+		gemini.send(`{"toolCall":{"functionCalls":[{"id":"2","name":"kitchen","args":{"kind":"app","text":"We need butter"}}]}}`)
 		gemini.hear("toolResponse")
 		gemini.hear("realtimeInput") // nobody has heard the result
 		gemini.send(said("Butter is on"), `{"serverContent":{"interrupted":true}}`, heard("Thanks!"), goodbye, said("Bye!"), finished)
@@ -107,10 +107,11 @@ func TestTheJournalOfAConversation(t *testing.T) {
 18:42:00    heard “How long do eggs take?”
 18:42:00    said “Eight minutes.”
 18:42:00    heard “We need batter.”
-18:42:00    call shopping input={"kind":"shopping","text":"We need butter"}
-18:42:00      gemini task=quick purpose=Update a household's shopping list and fridge from a chat message model=fast … answer={"bought_ids":[],"restock":[],"bought_extra":[],"add":[{"name":"Butter","quantity":"","store_category":"dairy"}],"stock":[]}
+18:42:00    call app input={"kind":"app","text":"We need butter"}
+18:42:00      gemini task=hurried purpose=You are the assistant of Kitchen Hub, the kitchen app of two people, person1 and… model=spoken … answer={"actions":[{"do":"shopping","need":[{"name":"Butter","amount":"","category":"dairy"}]}],"reply":"","rest":""}
+18:42:00      app POST /api/actions/shopping body={"need":[{"amount":"","category":"dairy","name":"Butter"}]} status=200 result={"done":true,"text":"On the shopping list: Butter."} …
 18:42:00      reply “On the shopping list: Butter.” …
-18:42:00    repeated call input={"kind":"shopping","text":"We need butter"}
+18:42:00    repeated call input={"kind":"app","text":"We need butter"}
 18:42:00    reminded “On the shopping list: Butter.”
 18:42:00    said “Butter is on”
 18:42:00    interrupted
@@ -132,7 +133,7 @@ func TestPrivateTalkInTheJournal(t *testing.T) {
 			for heard, who := range map[string]string{"your mother": "private talk", "need butter": "an order"} {
 				k.remote.gemini.pick(heard, who)
 			}
-			k.remote.gemini.when("Update a household", addButter)
+			k.remote.gemini.when(operatorQuestion, addButter)
 			k.remote.live = talker(t, func(gemini *geminiLine) {
 				gemini.send(heard("Did you call your mother?"), said("I do not "), said("make calls."), butter("1"), finished)
 				gemini.hear("toolResponse")
@@ -176,8 +177,9 @@ func TestPrivateTalkInTheJournal(t *testing.T) {
 				t.Errorf("%d messages with private talk, %v", remembered, err)
 			}
 			k.remote.gemini.set(`{"heard":"Is there any milk?","kind":"answer","text":"Yes."}`, nil)
+			k.remote.gemini.when(operatorQuestion, plan(t, "Yes.", 0))
 			k.say(t, "Is there any milk?")
-			if asked := k.remote.gemini.askedAbout("You are the voice assistant"); strings.Contains(asked, "mother") || strings.Contains(asked, "make calls") {
+			if asked := k.remote.gemini.askedAbout("You are the voice assistant") + k.seen(); strings.Contains(asked, "mother") || strings.Contains(asked, "make calls") {
 				t.Error("a question to Gemini has private talk in it")
 			}
 
@@ -254,15 +256,13 @@ func TestTheJournalOfAChat(t *testing.T) {
 		`    stored product={"id":2,"name":"Tomaten"`,
 		"    reply “🧺 In the fridge now:",
 		"\n18:42:00  message person=person2 “throw the miso away and get milk”\n",
-		`    understood as={"kind":"other"`,
 		"    app GET /api/recipes body={} status=200 result=[] …\n",
 		"    app DELETE /api/fridge/products/1 body={} waits for a yes\n",
 		"    app POST /api/shopping body={} status=422 result={",
 		`    app POST /api/shopping body={"name":"Milk"} not called` + "\n",
 		"    reply “Really delete it?” …\n",
 		"  message person=person1 “log a croissant”\n",
-		"  message person=person1 “[1 photo] What is that?”\n",
-		`"about_photos":false}` + "\n18:42:00    photo photo=" + today + "/… barcode=" + misoCode + "\n",
+		"  message person=person1 “[1 photo] What is that?”\n18:42:00    photo photo=" + today + "/… barcode=" + misoCode + "\n",
 		"    reply “Sorry, that did not work: ",
 	} {
 		if !strings.Contains(got, want) {

@@ -185,10 +185,10 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 	if err != nil {
 		return domain.Outcome{}, err
 	}
-	var plan shoppingPlan
+	plan := shoppingPlan{restock: map[int64]string{}}
 	for _, bought := range in.Bought {
 		if items := k.items(list, bought.Name); len(items) > 0 {
-			plan.Bought = append(plan.Bought, items...)
+			plan.checked = append(plan.checked, items...)
 			continue
 		}
 		p, question := s.theProduct(ctx, k, bought.Name)
@@ -196,17 +196,21 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 		case question != nil:
 			return *question, nil
 		case p != nil:
-			plan.Restock = append(plan.Restock, stockReport{ID: p.ID, Quantity: bought.Amount})
+			plan.restock[p.ID] = bought.Amount
 		default:
-			plan.Extra = append(plan.Extra, wantedGoods{Name: capital(bought.Name), Quantity: bought.Amount, Category: bought.Category})
+			plan.extra = append(plan.extra, wantedGoods{name: capital(bought.Name), quantity: bought.Amount, category: bought.Category})
 		}
 	}
 	need := func(name, amount, category string) *domain.Product {
-		goods, product := wantedGoods{Name: capital(name), Quantity: amount, Category: category}, (*domain.Product)(nil)
+		goods, product := wantedGoods{name: capital(name), quantity: amount, category: category}, (*domain.Product)(nil)
 		if found := k.findProducts(name); len(found) == 1 {
-			product, goods.product, goods.Name = &found[0], &found[0].ID, spelled(name, &found[0])
+			product, goods.product, goods.name = &found[0], &found[0].ID, spelled(name, &found[0])
 		}
-		plan.Add = append(plan.Add, goods)
+		if !slices.ContainsFunc(plan.add, func(other wantedGoods) bool { // "the milk is empty, get 2 l"
+			return sameName(other.name, goods.name) || product != nil && other.product != nil && *other.product == product.ID
+		}) {
+			plan.add = append(plan.add, goods)
+		}
 		return product
 	}
 	var there []string
@@ -219,7 +223,7 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 	}
 	for _, out := range in.Out {
 		if p := need(out, "", ""); p != nil {
-			plan.Stock = append(plan.Stock, stockReport{ID: p.ID, Level: domain.StockOut})
+			plan.out = append(plan.out, p.ID)
 		}
 	}
 	var gone []string
@@ -252,7 +256,9 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 			return domain.Outcome{}, err
 		}
 	}
-	return did(cmp.Or(text, k.l.say("I found nothing to change on the shopping list."))), nil
+	outcome := did(cmp.Or(text, k.l.say("I found nothing to change on the shopping list.")))
+	outcome.Bought, outcome.Counted = update.Bought, update.Counted
+	return outcome, nil
 }
 
 // enough reports whether the list has as much as somebody wants of something already.

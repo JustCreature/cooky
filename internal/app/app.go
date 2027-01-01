@@ -33,6 +33,7 @@ type App struct {
 	Handler http.Handler
 	Journal *journal.Journal            // nil when nobody wants one
 	Explain func(context.Context) error // what new products are. Run does that by itself, but not at once
+	Chat    func(context.Context)       // answers messages in Telegram until it ends. Run does that, too. Nil without a token
 
 	jobs []func(context.Context)
 }
@@ -108,7 +109,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	}, hub)
 	memories := service.NewMemories(repo.NewMemories(db), repo.NewMacros(db), talking, quick, uploads, cfg.MemoryDir(), hub, cfg.Zone, now)
 	stores := service.NewStores(repo.NewStores(db), fridge, quick, judge, uploads, settings, hub, ctx.Done())
-	assistant := service.NewAssistant(writing, talking, quick, recipes, cooking, fridge, settings, ctx.Done())
+	assistant := service.NewAssistant(writing, talking, recipes, cooking, fridge, settings, ctx.Done())
 	mediaRecipes := service.NewMediaRecipes(assistant, media, watching)
 	estimator := service.NewEstimator(repo.NewEstimates(db), fridge, quick, settings, hub)
 	recipes.Estimates = estimator
@@ -126,9 +127,10 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	local.Handler = handler.New(handler.Deps{
 		System: system, Home: home, Ambient: ambient, Recipes: recipes, Cooking: cooking, Improviser: improviser, Timers: timers,
 		Assistant: assistant, Fridge: fridge, Scanner: scanner, Uploads: uploads, Macros: macros, Media: media, MediaRecipes: mediaRecipes, Music: music,
-		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, clock, home, operator, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Actions: actions, Hub: hub, Journal: book, Web: web,
+		Memories: memories, Stores: stores, Voice: service.NewVoice(assistant, cooking, improviser, timers, clock, operator, quick, live, listening, judge, ctx.Done(), now), Settings: settings, Feedback: feedback, Actions: actions, Hub: hub, Journal: book, Web: web,
 	})
 
+	var talk func(context.Context)
 	var notify func(context.Context, string) error
 	infos := service.NewProductInfos(productRepo, quick, settings, hub)
 	jobs := []func(context.Context){uploads.Run, infos.Run, estimator.Run, improviser.Run}
@@ -138,14 +140,15 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	if cfg.TelegramToken != "" {
 		chat := bot.New(telegram.New(cfg.TelegramURL, cfg.TelegramToken), cfg.TelegramUserIDs, assistant, home, fridge, recipes, media, memories, stores,
 			service.NewGroceries(scanner, fridge, matcher, looking), operator, mediaRecipes, feedback, macros, now)
-		jobs = append(jobs, chat.Run)
+		talk = chat.Run
+		jobs = append(jobs, talk)
 		if len(cfg.TelegramUserIDs) > 0 {
 			notify = chat.Notify
 		}
 	}
 	jobs = append(jobs, media.Run, mediaRecipes.Run, music.Run, memories.Run, calendars.Run, service.NewAlerts(cookingRepo, timersRepo, hub, notify, now).Run)
 
-	return &App{jobs: jobs, Hub: hub, Handler: local.Handler, Journal: book, Explain: infos.Explain}, nil
+	return &App{jobs: jobs, Hub: hub, Handler: local.Handler, Journal: book, Explain: infos.Explain, Chat: talk}, nil
 }
 
 // NewJournal returns the journal of a kitchen, also one that is not written any more.

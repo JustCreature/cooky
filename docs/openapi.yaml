@@ -2563,9 +2563,22 @@ components:
     Outcome:
       additionalProperties: false
       properties:
+        bought:
+          description: What was bought
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         confirm:
           description: Something would be lost. When the person has said yes, call it again with confirmed
           type: string
+        counted:
+          additionalProperties:
+            format: double
+            type: number
+          description: How much of each product was bought and is in the fridge now, by its id. Photos of the same purchase do not count again
+          type: object
         done:
           description: It was done, or it was already so. Otherwise nothing has changed
           type: boolean

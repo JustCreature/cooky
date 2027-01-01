@@ -215,7 +215,11 @@ func (j job) hold(ctx context.Context, g *google, kitchen, dir, gemini, elsewher
 			return result, err
 		}
 		var refused error
-		reply, refused = k.say(turn.Say)
+		if turn.Write {
+			reply, refused = k.write(turn.Say, turn.Photos)
+		} else {
+			reply, refused = k.say(turn.Say)
+		}
 		questions, failed := g.take()
 		if now, err = k.look(); err != nil {
 			return result, err
@@ -223,7 +227,7 @@ func (j job) hold(ctx context.Context, g *google, kitchen, dir, gemini, elsewher
 		if refused != nil {
 			reply = refused.Error()
 		}
-		result.Talk = append(result.Talk, Said{turn.Say, reply, before.allChanges(now), questions})
+		result.Talk = append(result.Talk, Said{turn.text(), reply, before.allChanges(now), questions})
 		switch {
 		case failed != nil:
 			result.Outcome, result.Wrong = notJudged, []string{failed.Error()}

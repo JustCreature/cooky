@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -53,14 +55,21 @@ You choose the actions that do what they want, and the app does them.
 
 "files" lists the photos and videos, in the order of the attachments. "barcode" and "product" in it come from the app. They belong to the message: below "we ate this", they
 show what was eaten, also when it is a package, a nutrition table and a barcode of the same product, and that is one "eat" with "package". "This" is all of it, unless they say
-something else. A table on a photo goes before the values of "product". What they bought is put into the fridge by the app, not by you.
+something else. A table on a photo goes before the values of "product".
+What they have bought, or have at home, goes into the fridge with "put_away", once for all photos: the app reads the packages itself, and nothing that only the photos show belongs into another action.
+Only what they also say about the shopping ("everything except the lemons") is "shopping" as well, and the app counts nothing twice.
+A recipe of what the photos show is "save_recipe" with "invent" and "from_photos".
 When nobody has said what photos are for, do nothing: say in a few words what you see, and ask what to do with it.`
 
 	lookRule = `
-In the conversation, photos are only mentioned, such as "[3 photos]". When the message is about them, "look" is true, and you get them. Never ask for them again.`
+In the conversation, photos are only mentioned, such as "[3 photos]". When the message is about them, "look" is true, and you get them. Never ask for them again. "put_away" and "from_photos" need no look:
+they are about the last photos that nobody has explained yet.`
 
-	spokenRule = `
-"reply" is read aloud: at most three short sentences, without lists. A machine has heard the words: food that makes no sense can be something here that sounds like it, such as the
+	aloudRule = `
+"reply" is read aloud: at most three short sentences, without lists.`
+
+	heardRule = `
+A machine has heard the words: food that makes no sense can be something here that sounds like it, such as the
 "Zitronenkuchen" that was heard as "citron and cucumber", and Tim can be Kim. When somebody else has eaten something, ask who is meant, and log it for nobody.`
 )
 
@@ -125,17 +134,32 @@ type Request struct {
 	Text   string
 	Exact  string // what the microphone has heard, when the text is from a model
 	Partly bool   // the app is doing something else that was heard as well
-	Spoken bool   // the reply is read aloud
+	Heard  bool   // they have said it, and did not write it
+	Spoken bool   // the same, and the reply is read aloud
 	Manual string // what else the person can do in this chat
 
 	Files   []domain.ChatFile                                // that belong to the message
-	Earlier func(context.Context) ([]domain.ChatFile, error) // the ones before it. The assistant decides whether it needs them
+	Earlier func(context.Context) ([]domain.ChatFile, error) // the ones before it, if there are any. The assistant decides whether it needs them
+	Open    int                                              // how many of these nobody has explained yet
+
+	Own   []OwnAction
+	Write func(ctx context.Context, in domain.SaveRecipe, fromPhotos bool) (domain.Outcome, error) // of this chat, when the app has to think of a recipe: it takes a minute
 }
+
+// OwnAction is something that only a chat can do, because it is about its photos or looks different there.
+type OwnAction struct {
+	Name, About string
+	Do          func(ctx context.Context, counted map[int64]float64) (domain.Outcome, error) // counted is what this message has put into the fridge already
+}
+
+// PutAway is the name of the action that puts the groceries on photos into the fridge. It comes after the others of a message.
+const PutAway = "put_away"
 
 // Answer is the reply to a Request.
 type Answer struct {
 	Text      string
 	UsedFiles bool // the assistant has seen photos or videos, and did what the person wanted: nothing is left to ask about them
+	Bought    bool // they have told what they bought, and there were no photos of it
 }
 
 // Remember stores a message and its reply, so that they are context for the next ones. A question from the message
@@ -163,31 +187,12 @@ func (s *Operator) Remember(ctx context.Context, chatID int64, message, reply st
 	}
 }
 
-// Engaged reports whether a message probably belongs to what they are doing: something was done or asked a moment ago, or somebody cooks. Without that,
-// "200 g of falafel" for the salad that they improvise was sorted as shopping.
-func (s *Operator) Engaged(ctx context.Context, chatID int64) (bool, error) {
-	if s.inTalk(chatID) {
-		return true, nil
-	}
-	session, _, err := s.actions.Cooking.Active(ctx)
-	if session != nil || err != nil {
-		return session != nil, err
-	}
-	improvised, _, err := s.actions.Notes.Meant(ctx, "")
-	return improvised != nil, err
-}
-
 // inTalk reports whether something was done or asked in a chat a moment ago, which the next sentence is probably about.
 func (s *Operator) inTalk(chatID int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	all := s.deeds[chatID]
 	return len(all) > 0 && s.now().Sub(all[len(all)-1].at) < sameTalk
-}
-
-// History returns the last messages of a chat.
-func (s *Operator) History(ctx context.Context, chatID int64) ([]domain.SaidMessage, error) {
-	return s.chats.Last(ctx, chatID, contextSize)
 }
 
 type operatorCall struct {
@@ -275,7 +280,7 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 	if err != nil {
 		return answer, err
 	}
-	w := work{Operator: s, chatID: r.ChatID, photos: photos, done: map[string]bool{}}
+	w := work{Operator: s, Request: r, photos: photos, done: map[string]bool{}}
 	s.mu.Lock()
 	if open := s.unclaimed[r.ChatID]; s.now().Sub(open.asked) <= yesTime {
 		w.allowed = open.calls // the person has answered since then
@@ -294,7 +299,7 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 		case r.Spoken:
 			client = s.hurried
 		}
-		if err := client.Converse(ctx, system, conversation, s.schema(w.opened, len(files) > 0, r.Earlier != nil && !looked), &p, attachments...); err != nil {
+		if err := client.Converse(ctx, system, conversation, s.schema(w.opened, r, len(files) > 0, r.Earlier != nil && !looked), &p, attachments...); err != nil {
 			return s.unfinished(ctx, w, err)
 		}
 		more, look := min(p.ReadMessages, mostContext) > loaded, p.Look && !looked
@@ -342,6 +347,7 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 				return answer, fmt.Errorf("%w: I have no answer to that, please say it in other words", domain.ErrInvalid)
 			}
 			answer.UsedFiles = len(files) > 0 && (w.changed && len(w.asked) == 0 || r.answeredBy(answer.Text))
+			answer.Bought = w.bought
 			return answer, nil
 		}
 		conversation = append(conversation, domain.ChatMessage{Role: domain.ChatAssistant, Text: string(said)}, domain.ChatMessage{Role: domain.ChatUser, Text: results})
@@ -363,6 +369,7 @@ func (s *Operator) unfinished(ctx context.Context, w work, err error) (Answer, e
 func (s *Operator) words(ctx context.Context, w work, reply string) (string, error) {
 	text := strings.TrimSpace(strings.Join(append(append(slices.Clone(w.told), strings.TrimSpace(reply)), w.asked...), " "))
 	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == ' ' }), " ") // without a reply, there are two spaces
+	text = strings.NewReplacer(" \n", "\n", "\n ", "\n").Replace(text)
 	settings, err := s.settings.Get(ctx)
 	if err != nil || len(w.told)+len(w.asked) == 0 || settings.Language == "en" || settings.Language == "de" {
 		return text, err
@@ -380,7 +387,7 @@ func (s *Operator) words(ctx context.Context, w work, reply string) (string, err
 // work is everything that is done for one message.
 type work struct {
 	*Operator
-	chatID   int64
+	Request
 	photos   []image.Image
 	allowed  []string        // what the person has said yes to
 	done     map[string]bool // actions, so that none happens twice
@@ -389,13 +396,15 @@ type work struct {
 	opened   string          // the area that the assistant works in
 	packages int             // that somebody ate from, in this plan
 	changed  bool
+	bought   bool              // they have told what they bought
+	counted  map[int64]float64 // how much of it is in the fridge already, by product. Photos of it must not add it again
 }
 
 // remember keeps what was done for the next messages.
 func (w *work) remember(format string, args ...any) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.fresh[w.chatID] = append(w.fresh[w.chatID], fmt.Sprintf(format, args...))
+	w.fresh[w.ChatID] = append(w.fresh[w.ChatID], fmt.Sprintf(format, args...))
 }
 
 // do carries out a plan. It is finished when the assistant does not have to see the results, which are for it otherwise.
@@ -408,6 +417,9 @@ func (w *work) do(ctx context.Context, p plan) (string, bool) {
 			w.packages++
 		}
 	}
+	slices.SortStableFunc(p.Actions, func(a, b map[string]any) int { // the photos show what they have told, and only then it is clear what that was
+		return cmp.Compare(strings.Index(fmt.Sprint(a["do"]), PutAway), strings.Index(fmt.Sprint(b["do"]), PutAway))
+	})
 	for _, action := range p.Actions {
 		name := fmt.Sprint(action["do"])
 		delete(action, "do")
@@ -420,11 +432,11 @@ func (w *work) do(ctx context.Context, p plan) (string, bool) {
 			w.opened, unseen = fmt.Sprint(action["area"]), true
 			results = append(results, w.area(ctx, w.opened))
 			continue
-		case sets && len(w.asked) > 0: // the food before it is not in the diary yet, and would be taken away from what is left
+		case (sets || name == PutAway) && len(w.asked) > 0: // the food before it is not in the diary yet, and would be taken away from what is left
 			w.remember("not done yet: %s", key)
 			continue
 		}
-		outcome, refusal := w.act(ctx, name, action)
+		outcome, refusal := w.own(ctx, name, action)
 		switch {
 		case refusal != "":
 			wrong, results = wrong+1, append(results, key+"\nThe app refused it, and nothing has changed: "+refusal)
@@ -460,6 +472,45 @@ func (w *work) do(ctx context.Context, p plan) (string, bool) {
 		results = append(results, "The person gets this from the app together with your reply, so do not repeat it: "+strings.Join(said, " "))
 	}
 	return "Results from the app, not a message from the person:\n" + strings.Join(results, "\n"), false
+}
+
+// own does an action that this chat does in its own way, and leaves all others to act.
+func (w *work) own(ctx context.Context, name string, fields map[string]any) (outcome domain.Outcome, refusal string) {
+	began := time.Now()
+	var err error
+	fromPhotos, _ := fields["from_photos"].(bool)
+	delete(fields, "from_photos")
+	at := slices.IndexFunc(w.Own, func(own OwnAction) bool { return own.Name == name })
+	switch {
+	case at >= 0:
+		outcome, err = w.Own[at].Do(ctx, w.counted)
+		if name == PutAway {
+			w.bought = false // the photos are there already
+		}
+	case name == "save_recipe" && w.Write != nil && (fromPhotos || fmt.Sprint(cmp.Or(fields["invent"], any(""))) != ""):
+		var in domain.SaveRecipe
+		raw, failed := json.Marshal(fields)
+		if failed != nil || json.Unmarshal(raw, &in) != nil {
+			return outcome, "the recipe needs a title and a wish"
+		}
+		outcome, err = w.Write(ctx, in, fromPhotos)
+	default:
+		outcome, refusal = w.act(ctx, name, fields)
+		if w.bought = w.bought || len(outcome.Bought) > 0; w.counted == nil {
+			w.counted = map[int64]float64{}
+		}
+		maps.Copy(w.counted, outcome.Counted)
+		return outcome, refusal
+	}
+	journal.Write(ctx, journal.Used, "method", "chat", "path", name, "body", fields, "from_photos", fromPhotos, "result", outcome, "error", err, "ms", time.Since(began).Milliseconds())
+	if err != nil {
+		slog.ErrorContext(ctx, "the chat could not do what the assistant wanted", "action", name, "err", err)
+		outcome = domain.Outcome{Text: "Sorry, that did not work. Please try again."}
+		if errors.Is(err, domain.ErrUnavailable) || errors.Is(err, domain.ErrInvalid) {
+			outcome.Text = "Sorry, that did not work: " + err.Error()
+		}
+	}
+	return outcome, ""
 }
 
 // act does an action through its endpoint, with the same checks as for a call from a screen. The refusal is for the assistant.
@@ -509,7 +560,7 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 func (w *work) waits(what string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.unclaimed[w.chatID] = pending{append(w.unclaimed[w.chatID].calls, what), w.now(), true}
+	w.unclaimed[w.ChatID] = pending{append(w.unclaimed[w.ChatID].calls, what), w.now(), true}
 }
 
 // call calls endpoints, in their order, and returns how many of them did not succeed.
@@ -722,12 +773,21 @@ func (w *work) area(ctx context.Context, area string) string {
 }
 
 // schema is how Gemini has to answer. Endpoints are only part of it after it has opened an area.
-func (s *Operator) schema(opened string, files, look bool) map[string]any {
+func (s *Operator) schema(opened string, r Request, files, look bool) map[string]any {
 	var actions []any
 	for _, e := range s.api.Endpoints() {
-		if e.Action() != "" {
-			actions = append(actions, actionSchema(e.Action(), e.Schema, files))
+		if e.Action() == "" {
+			continue
 		}
+		schema := actionSchema(e.Action(), e.Schema, files)
+		if e.Action() == "save_recipe" && r.Write != nil && (files || r.Open > 0) {
+			schema["properties"].(map[string]any)["from_photos"] = map[string]any{"type": "boolean"}
+			schema["propertyOrdering"] = append(schema["propertyOrdering"].([]string), "from_photos")
+		}
+		actions = append(actions, schema)
+	}
+	for _, own := range r.Own {
+		actions = append(actions, object(map[string]any{"do": choice(own.Name)}, "do"))
 	}
 	actions = append(actions, actionSchema(otherArea, object(map[string]any{"area": choice(s.areas()...)}, "area"), files))
 	fields := map[string]any{"actions": list(map[string]any{"anyOf": actions}), "read_messages": map[string]any{"type": "integer"}, "reply": text(), "rest": text()}
@@ -790,7 +850,10 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 		b.WriteString(lookRule)
 	}
 	if r.Spoken {
-		b.WriteString(spokenRule)
+		b.WriteString(aloudRule)
+	}
+	if r.Spoken || r.Heard {
+		b.WriteString(heardRule)
 	}
 	answers, err := s.settings.answerRule(ctx)
 	if err != nil {
@@ -813,6 +876,9 @@ func (s *Operator) instructions(ctx context.Context, r Request) (string, error) 
 		if e.Action() != "" {
 			fmt.Fprintf(&b, "%s: %s. %s\n", e.Action(), e.Summary, strings.TrimPrefix(e.Input, "body: "))
 		}
+	}
+	for _, own := range r.Own {
+		fmt.Fprintf(&b, "%s: %s. {}\n", own.Name, own.About)
 	}
 	fmt.Fprintf(&b, "%s: Everything else that the app can do. You get the endpoints of an area, and answer again. {area: %s}\n", otherArea, strings.Join(s.areas(), "|"))
 	b.WriteString("read_messages: how many messages of the conversation you need, when that is more than you see. Otherwise 0.\n\nWhat the app shows now:\n")
@@ -891,6 +957,9 @@ func (s *Operator) question(ctx context.Context, r Request, count int, files []f
 			return "", err
 		}
 		fmt.Fprintf(&b, "\nfiles: %s\n", raw)
+	}
+	if r.Open > 0 {
+		fmt.Fprintf(&b, "\nNobody has said yet what the last %d photos or videos before this message are for. It can be about them.\n", r.Open)
 	}
 	language, err := s.settings.language(ctx) // again at the end: the messages before this one can be in others
 	if r.Text == "" {

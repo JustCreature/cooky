@@ -58,7 +58,7 @@ var wraps = table{name: "Weizen-Wraps (Mestemacher)", size: "320 g (8 x 40 g)", 
 // "Add 2 packages" was the caption of a photo, and nobody told the part of the app that counts.
 func TestTheTextSaysHowManyPackages(t *testing.T) {
 	k := start(t)
-	k.remote.gemini.when("Classify a message", `{"kind":"groceries","text":"","about_photos":true}`)
+	k.operate(does(t, "", "", "put_away {}"))
 	k.runJobs(t)
 	two := wraps
 	two.packages = 2
@@ -71,11 +71,9 @@ func TestTheTextSaysHowManyPackages(t *testing.T) {
 
 	// The next time the fridge knows everything about them, but somebody has to understand the text. This time it comes after the photo.
 	k.remote.gemini.set("", nil)
-	k.operate(plan(t, "Wraps. What shall I do with them?", 0))
+	k.operate(plan(t, "Wraps. What shall I do with them?", 0), does(t, "", "", "put_away {}"))
 	k.photograph(t, "look", "", wrapsCode)
 	k.waitForMessage(t, "What shall I do with them?")
-	k.remote.gemini.unplanned()
-	k.remote.gemini.when("Classify a message", `{"kind":"groceries","text":"","about_photos":true}`)
 	three := wraps
 	three.packages = 3
 	k.sees(three)
@@ -92,10 +90,8 @@ func TestATextAndAPhotoAreOnePurchase(t *testing.T) {
 	k.runJobs(t)
 	body := measured("Wraps", "g", 100, 320)
 	body["barcode"] = wrapsCode
-	id := k.addProduct(t, body).ID
-	k.remote.gemini.when("Classify a message", `{"kind":"shopping","text":"","about_photos":true}`)
-	k.remote.gemini.when("Update a household", fmt.Sprintf(`{"bought_ids":[],"restock":[{"id":%d,"quantity":"2 pack"}],
-		"bought_extra":[{"name":"Cola","category":"other","quantity":"2 l"},{"name":"Plums","category":"produce","quantity":"500 g"}],"add":[],"stock":[]}`, id))
+	k.addProduct(t, body)
+	k.operate(does(t, "", "", "put_away {}", `shopping {"bought":[{"name":"Wraps","amount":"2 pack"},{"name":"Cola","amount":"2 l"},{"name":"Plums","amount":"500 g","category":"produce"}]}`))
 	two, cola := wraps, table{name: "Cola", unit: "ml", size: "1 l", kcal: 42, carbs: 10.6, photos: "1", number: -1, packages: 2}
 	two.packages = 2
 	k.sees(two, cola, table{name: "Plums", kcal: 46, protein: 0.7, fat: 0.3, carbs: 10, basis: "estimate", confidence: 85, photos: "2", number: -1}) // but not how many
@@ -349,8 +345,8 @@ func TestTheChatAsksHowMuchIsInAPackage(t *testing.T) {
 	k.operate(plan(t, "Two litres of milk, then.", 0, fmt.Sprintf(`PATCH /api/fridge/products/%d {"package_quantity":1000,"quantity":2000}`, k.known(t, "Milk").ID)))
 	k.remote.telegram.receive(partnerA, "1 liter")
 	k.waitForMessage(t, "to 101: Two litres of milk, then.")
-	if k.remote.gemini.askedAbout("Classify a message") != "" {
-		t.Error("the answer to our question was sorted like any message, and that made a shopping list of it")
+	if asked := k.seen(); !strings.Contains(asked, "You bought 2 packages of Milk. How much is in one?") || strings.Contains(asked, "put_away: The photos") {
+		t.Error("the assistant does not know our question, or still thinks of the photo")
 	}
 	milk.packages = 1
 	k.sees(milk)

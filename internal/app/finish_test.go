@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,18 +138,10 @@ func TestWhatCanWeCook(t *testing.T) {
 	}
 
 	k.runJobs(t)
-	k.remote.gemini.set(`{"kind":"ideas","text":"","max_minutes":30,"from_fridge":true}`, nil)
+	k.operate(plan(t, "Your ramen, it takes 25 minutes.", 0))
 	k.remote.telegram.receive(partnerA, "what can we cook in half an hour with what we have?")
-	k.waitForMessage(t, "You could cook:\n• Spicy Miso Ramen, 25 min (everything is at home)")
-	k.remote.gemini.set(`{"kind":"ideas","text":"","max_minutes":20,"from_fridge":false}`, nil)
-	k.remote.telegram.receive(partnerA, "under 20 min?")
-	k.waitForMessage(t, "None of our recipes fits")
-
-	call[any](t, k, http.MethodPost, "/api/recipes", map[string]any{
-		"title": "Pancakes", "servings": 2, "est_total_sec": 0, "ingredients": []any{},
-		"steps": []map[string]any{{"title": "Bake", "text": "Bake until golden.", "est_timer_sec": 0}},
-	})
-	k.remote.gemini.set(`{"kind":"ideas","text":"","max_minutes":0,"from_fridge":false}`, nil)
-	k.remote.telegram.receive(partnerA, "any ideas?")
-	k.waitForMessage(t, "You could cook:\n• Pancakes\n• Spicy Miso Ramen, 25 min")
+	k.waitForMessage(t, "to 101: Your ramen, it takes 25 minutes.")
+	if asked := k.seen(); !strings.Contains(asked, "Spicy Miso Ramen (id 1) | 2 servings, 25 min | Ramen noodles 200 g") || strings.Contains(asked, "| not at home") {
+		t.Error("the assistant does not know how long it takes, and that everything is at home")
+	}
 }

@@ -3,84 +3,33 @@ package service
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-const shoppingRules = `Update a household's shopping list and fridge from a chat message. You get both as JSON.
-Everything that the message says was bought belongs in exactly one of these three:
-- "bought_ids": ids from "list" that were bought. "Bought everything except lemon" means every id except the lemons.
-  Match by meaning and across languages: "Eier" are "Eggs". Only use ids that are in the list.
-- "restock": ids from "fridge" of what was bought and is not in the list. Match by meaning and across languages, too: "eggs" are
-  "Bio-Eier Freiland (Alnatura)", but oat milk is not milk. Only use ids that are in the fridge. "quantity" is how much was bought.
-- "bought_extra": what was bought and is in neither. "I bought milk" with an empty list and an empty fridge means milk.
-And what else the message says:
-- "add": things that they still have to buy and that are not in the list yet, because they ask for it or because it ran out:
-  "we are out of milk" means milk, also when the fridge does not know it. Never something that was just bought.
-- "stock": fridge products whose level the message changes, for example "we are out of milk" (out) or "little rice left" (low).
-  "quantity" is how much is left: "300 g rice left" means "300 g", and the level is "have" unless they say that it is little.
-A quantity is a number with g, kg, ml, l, pcs or pack, such as "2 l" or "3 pack", and empty when the message does not say how much.
-Never guess: leave a field empty when the message says nothing about it.
-`
-
-// UpdateShopping applies a report such as "bought everything except lemon" to the shopping list and the fridge.
-func (s *Assistant) UpdateShopping(ctx context.Context, message string) (domain.ShoppingUpdate, error) {
-	done := domain.ShoppingUpdate{}
-	list, err := s.fridge.stillNeeded(ctx)
-	if err != nil {
-		return done, err
-	}
-	products, err := s.fridge.Products(ctx)
-	if err != nil {
-		return done, err
-	}
-	naming, err := s.settings.goodsRules(ctx)
-	if err != nil {
-		return done, err
-	}
-	question, err := shoppingQuestion(message, list, products)
-	if err != nil {
-		return done, err
-	}
-	var plan shoppingPlan
-	if err := s.quick.JSON(ctx, shoppingRules+naming, question, shoppingSchema(), &plan); err != nil {
-		return done, err
-	}
-	return s.fridge.shop(ctx, plan, list, products)
-}
-
-// shoppingPlan is what somebody has reported about goods, with the ids of the shopping list and of the fridge.
+// shoppingPlan is what somebody has reported about goods.
 type shoppingPlan struct {
-	Bought  []int64       `json:"bought_ids"`
-	Restock []stockReport `json:"restock"`
-	Extra   []wantedGoods `json:"bought_extra"`
-	Add     []wantedGoods `json:"add"`
-	Stock   []stockReport `json:"stock"`
-}
-
-type stockReport struct {
-	ID       int64  `json:"id"`
-	Level    string `json:"level"` // only of stock
-	Quantity string `json:"quantity"`
+	checked []int64          // items of the list that were bought
+	restock map[int64]string // products that were bought, and how much, as somebody has said it
+	extra   []wantedGoods    // what was bought and is in neither
+	add     []wantedGoods    // what they need
+	out     []int64          // products that have run out
 }
 
 type wantedGoods struct {
-	Name     string `json:"name"`
-	Quantity string `json:"quantity"`
-	Category string `json:"category"`
-	product  *int64 // when somebody knows it already
+	name, quantity, category string
+	product                  *int64 // when somebody knows it already
 }
 
 // shop does what somebody has reported. The list has only what is still needed.
 func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.ShoppingItem, products []domain.Product) (domain.ShoppingUpdate, error) {
 	done := domain.ShoppingUpdate{Counted: map[int64]float64{}}
 	var err error
-	// Gemini only suggests. Ids that do not exist are dropped instead of failing the whole message, and
-	// something that it puts into several fields counts once.
+	// People, and models, say the same in several ways. It counts once.
 	bought := map[string]bool{} // by name, because some of it is not in the fridge yet
 	buy := func(name string) bool {
 		if bought[nameKey(name)] {
@@ -92,7 +41,7 @@ func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.Shop
 	}
 	var ids []int64
 	for _, item := range list {
-		if !slices.Contains(plan.Bought, item.ID) {
+		if !slices.Contains(plan.checked, item.ID) {
 			continue
 		}
 		ids = append(ids, item.ID)
@@ -108,19 +57,16 @@ func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.Shop
 			return done, err
 		}
 	}
-	restock := map[int64]string{} // what was said about how much
-	for _, r := range plan.Restock {
-		restock[r.ID] = r.Quantity
-	}
+	restock := maps.Clone(plan.restock)
 	var unknown []domain.ProductDraft
-	for _, extra := range plan.Extra {
-		draft := domain.ProductDraft{Name: extra.Name, Category: extra.Category, StockStatus: domain.StockHave}
-		if amount, unit, ok := domain.ParseAmount(extra.Quantity); ok && (unit == "g" || unit == "ml") {
+	for _, extra := range plan.extra {
+		draft := domain.ProductDraft{Name: extra.name, Category: extra.category, StockStatus: domain.StockHave}
+		if amount, unit, ok := domain.ParseAmount(extra.quantity); ok && (unit == "g" || unit == "ml") {
 			draft.DefaultUnit, draft.Quantity = unit, &amount
 		}
 		draft = plausible(draft)
 		if p := findProduct(products, draft.Name); p != nil {
-			restock[p.ID] = cmp.Or(restock[p.ID], extra.Quantity)
+			restock[p.ID] = cmp.Or(restock[p.ID], extra.quantity)
 		} else if draft.Name != "" {
 			unknown = append(unknown, draft)
 		}
@@ -131,23 +77,11 @@ func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.Shop
 				return done, err
 			}
 		}
-		changed := false
-		for _, change := range plan.Stock {
-			// "We were out of milk, so I got some": what was just bought is not empty.
-			if change.ID != p.ID || bought[nameKey(p.Name)] || !slices.Contains([]string{domain.StockHave, domain.StockLow, domain.StockOut}, change.Level) {
-				continue
-			}
-			var left *float64
-			if amount, ok := p.Amount(change.Quantity); ok && change.Level != domain.StockOut {
-				left = &amount
-			}
-			if err := s.SetStock(ctx, p.ID, change.Level, left); err != nil {
+		if slices.Contains(plan.out, p.ID) && !bought[nameKey(p.Name)] { // "we were out of milk, so I got some"
+			if err := s.SetStock(ctx, p.ID, domain.StockOut, nil); err != nil {
 				return done, err
 			}
-			p.Report(change.Level, left)
-			changed = true
-		}
-		if changed {
+			p.Report(domain.StockOut, nil)
 			done.Stock = append(done.Stock, p.Name+": "+p.Level())
 		}
 	}
@@ -161,12 +95,12 @@ func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.Shop
 		}
 		done.Counted[product.ID] = draft.Left()
 	}
-	for _, item := range plan.Add {
-		name := plausible(domain.ProductDraft{Name: item.Name, Category: item.Category})
+	for _, item := range plan.add {
+		name := plausible(domain.ProductDraft{Name: item.name, Category: item.category})
 		if p := findProduct(products, name.Name); name.Name == "" || bought[nameKey(name.Name)] || p != nil && bought[nameKey(p.Name)] {
 			continue // it is at home now
 		}
-		if err := s.AddToList(ctx, domain.ShoppingItem{Name: name.Name, Quantity: item.Quantity, StoreCategory: name.Category, ProductID: item.product}); err != nil {
+		if err := s.AddToList(ctx, domain.ShoppingItem{Name: name.Name, Quantity: item.quantity, StoreCategory: name.Category, ProductID: item.product}); err != nil {
 			return done, err
 		}
 		done.Added = append(done.Added, name.Name)
@@ -184,41 +118,6 @@ func (s *Fridge) shop(ctx context.Context, plan shoppingPlan, list []domain.Shop
 func (s *Fridge) stillNeeded(ctx context.Context) ([]domain.ShoppingItem, error) {
 	list, err := s.ShoppingList(ctx)
 	return slices.DeleteFunc(list, func(i domain.ShoppingItem) bool { return i.IsBought }), err
-}
-
-func shoppingQuestion(message string, list []domain.ShoppingItem, products []domain.Product) (string, error) {
-	type entry struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
-		Info string `json:"info,omitempty"`
-	}
-	data := struct {
-		List    []entry `json:"list"`
-		Fridge  []entry `json:"fridge"`
-		Message string  `json:"message"`
-	}{Message: message}
-	for _, i := range list {
-		data.List = append(data.List, entry{i.ID, i.Name, i.Quantity})
-	}
-	for _, p := range products {
-		data.Fridge = append(data.Fridge, entry{p.ID, p.Name, p.Level()})
-	}
-	raw, err := json.Marshal(data)
-	return string(raw), err
-}
-
-func shoppingSchema() map[string]any {
-	ids := list(map[string]any{"type": "integer"})
-	wanted := list(object(map[string]any{
-		"name": text(), "quantity": text(), "category": choice(categories...),
-	}, "name", "quantity", "category"))
-	return object(map[string]any{
-		"bought_ids": ids, "bought_extra": wanted, "add": wanted,
-		"restock": list(object(map[string]any{"id": map[string]any{"type": "integer"}, "quantity": text()}, "id", "quantity")),
-		"stock": list(object(map[string]any{
-			"id": map[string]any{"type": "integer"}, "level": choice("have", "low", "out"), "quantity": text(),
-		}, "id", "level", "quantity")),
-	}, "bought_ids", "restock", "bought_extra", "add", "stock")
 }
 
 // kitchen describes what is at home, for prompts.

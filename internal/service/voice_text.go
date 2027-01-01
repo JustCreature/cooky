@@ -25,7 +25,6 @@ var inGerman = map[string]string{
 	"Noted for %s.":                     "Notiert für %s.",
 	"Sorry, I did not understand that.": "Das habe ich leider nicht verstanden.",
 	"Added to the tasks: %s":            "Auf der Aufgabenliste: %s",
-	"What should I remember? For example, say: Remind me to water the basil.": "Woran soll ich denken? Sag zum Beispiel: Erinnere mich daran, das Basilikum zu gießen.",
 
 	"I found nothing to change on the shopping list.": "Ich habe auf der Einkaufsliste nichts zu ändern gefunden.",
 	"On the shopping list: %s.":                       "Auf der Einkaufsliste: %s.",

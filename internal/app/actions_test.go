@@ -554,7 +554,7 @@ func TestTheNextSentenceBelongsToTheMealBefore(t *testing.T) {
 	k := atHome(t)
 	k.hears("Alex had two falafel for lunch", "app", "", 0, 0)
 	k.remote.gemini.when("They said: One weighs", `{"heard":"One weighs 20 grams","kind":"answer","text":"Thanks, I have noted that."}`)
-	k.hears("And we had no fries with it", "shopping", "", 0, 0)
+	k.hears("And we had no fries with it", "app", "", 0, 0)
 	k.remote.gemini.when("They said: How long do eggs", `{"heard":"How long do eggs take","kind":"answer","text":"Six minutes."}`)
 	k.operate(does(t, "", "", `eat {"food":"falafel","meal":"lunch","person1":"2 pcs"}`), does(t, "", "", `eat {"food":"falafel","meal":"lunch","person1":"2 pcs","piece":"20 g"}`), does(t, "They are not in the diary.", ""))
 	for _, turn := range [][2]string{

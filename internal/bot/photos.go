@@ -109,77 +109,82 @@ func (b *Bot) sortFiles(ctx context.Context, t *turn) (string, error) {
 	case command == "/media" && link == "":
 		return onlyLinks, nil
 	case command == "/cook":
-		return b.cook(ctx, t, caption, files)
+		return b.cook(ctx, t, caption, files, false)
 	case command != "" && command != "/media":
-		return b.ask(ctx, t.message, command+" "+caption, files)
+		return b.ask(ctx, t, command+" "+caption, files)
 	case link != "":
 		b.settle(files)
 		return b.addLink(ctx, t.message, caption)
 	case caption == "" && !video && b.now().Before(b.change(chatID, func(*shared) {}).shopping):
 		return b.putAway(ctx, chatID, "", files, nil)
 	}
-	history, err := b.operator.History(ctx, chatID)
-	if err != nil {
-		return "", err
+	answer, err := b.ask(ctx, t, caption, files)
+	if errors.Is(err, domain.ErrUnavailable) {
+		err = fmt.Errorf("%w. Then tell me again what to do with these photos, or send /fridge for groceries", err)
 	}
-	intent, err := b.assistant.Understand(ctx, caption, history, len(files))
-	if err != nil {
-		return "", fmt.Errorf("%w. Then tell me again what to do with these photos, or send /fridge for groceries", err)
-	}
-	switch intent.Kind {
-	case domain.IntentShopping:
-		return b.updateShopping(ctx, chatID, caption, files)
-	case domain.IntentGroceries:
-		return b.putAway(ctx, chatID, "", files, nil)
-	case domain.IntentRecipe:
-		return b.cook(ctx, t, cmp.Or(intent.Text, caption), files)
-	}
-	return b.ask(ctx, t.message, caption, files)
+	return answer, err
 }
 
+const sendPhotos = "\n\nSend me photos of what you bought, and I add the nutrition."
+
 // ask lets the assistant answer. It sees the files of the message, and can look at the ones before it.
-func (b *Bot) ask(ctx context.Context, m telegram.Message, text string, files []*chatFile) (string, error) {
+func (b *Bot) ask(ctx context.Context, t *turn, text string, files []*chatFile) (string, error) {
+	m := t.message
 	known := b.change(m.Chat.ID, func(s *shared) { s.shopping = time.Time{} }).files // photos that come now belong to this conversation
 	earlier := slices.DeleteFunc(slices.Clone(known), func(f *chatFile) bool { return slices.Contains(files, f) })
 	attached, err := b.download(ctx, files)
 	if err != nil {
 		return "", err
 	}
-	seen := files
-	answer, err := b.operator.Reply(ctx, service.Request{
-		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Manual: help, Files: attached,
-		Earlier: func(ctx context.Context) ([]domain.ChatFile, error) {
+	seen, about := files, files
+	r := service.Request{
+		ChatID: m.Chat.ID, Name: m.From.FirstName, Person: b.person(m.From.ID), Text: text, Heard: t.heard != "", Manual: help, Files: attached,
+		Own: []service.OwnAction{{
+			Name: "show_list", About: "They want to see the shopping list. The app sends it, so do not repeat it",
+			Do: func(ctx context.Context, _ map[int64]float64) (domain.Outcome, error) {
+				list, err := b.shoppingList(ctx)
+				return domain.Outcome{Done: true, Text: list}, err
+			},
+		}},
+	}
+	if len(files) == 0 {
+		about = b.open(m.Chat.ID)
+		r.Open = len(about)
+	}
+	if len(earlier) > 0 {
+		r.Earlier = func(ctx context.Context) ([]domain.ChatFile, error) {
 			seen = known
 			return b.download(ctx, earlier[max(0, len(earlier)+len(attached)-mostFiles):])
-		},
-	})
+		}
+	}
+	if photos := onlyPhotos(about); len(photos) > 0 {
+		r.Own = append(r.Own, service.OwnAction{
+			Name: service.PutAway, About: "The photos show what they have bought or have at home. The app reads the packages and puts everything on them into the fridge",
+			Do: func(ctx context.Context, counted map[int64]float64) (domain.Outcome, error) {
+				report, err := b.putAway(ctx, m.Chat.ID, text, photos, counted)
+				return domain.Outcome{Done: true, Text: "\n\n" + report + "\n\n"}, err
+			},
+		})
+	}
+	r.Write = func(ctx context.Context, in domain.SaveRecipe, fromPhotos bool) (domain.Outcome, error) {
+		var show []*chatFile
+		if fromPhotos {
+			if show = about; len(show) == 0 {
+				return domain.Outcome{}, fmt.Errorf("%w: there are no photos to write a recipe from", domain.ErrInvalid)
+			}
+		}
+		report, err := b.cook(ctx, t, strings.Trim(in.Title+": "+in.Invent, ": "), show, in.Plan)
+		return domain.Outcome{Done: true, Text: report}, err
+	}
+	answer, err := b.operator.Reply(ctx, r)
 	if answer.UsedFiles {
 		b.settle(seen)
 	}
-	return answer.Text, err
-}
-
-// updateShopping applies a report about the shopping, and then puts the groceries on the photos into the fridge.
-func (b *Bot) updateShopping(ctx context.Context, chatID int64, text string, files []*chatFile) (string, error) {
-	update, err := b.assistant.UpdateShopping(ctx, text)
-	if err != nil {
-		return "", err
+	if answer.Bought {
+		b.shopped(m.Chat.ID)
+		answer.Text += sendPhotos
 	}
-	if len(files) == 0 {
-		if len(update.Bought) == 0 {
-			return summary(update), nil
-		}
-		b.shopped(chatID)
-		return summary(update) + "\n\nSend me photos of what you bought, and I add the nutrition.", nil
-	}
-	report, err := b.putAway(ctx, chatID, text, files, update.Counted)
-	if err != nil {
-		return "", err
-	}
-	if len(update.Bought)+len(update.Added)+len(update.Stock) == 0 {
-		return report, nil
-	}
-	return summary(update) + "\n\n" + report, nil
+	return strings.TrimSpace(answer.Text), err
 }
 
 // putAway puts the groceries on some photos into the fridge. The text is what somebody has said about them, next to the captions.
