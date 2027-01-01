@@ -362,6 +362,15 @@ func (s *Macros) CorrectDish(ctx context.Context, id int64, c domain.DishChange)
 	return s.repo.Receipt(ctx, id, products)
 }
 
+// Receipt says what the diary has of a dish, and what is missing about it.
+func (s *Macros) Receipt(ctx context.Context, dish int64) (domain.Receipt, error) {
+	products, err := s.products.List(ctx)
+	if err != nil {
+		return domain.Receipt{}, err
+	}
+	return s.repo.Receipt(ctx, dish, products)
+}
+
 // Correct changes a diary entry. Whoever types other values knows better than any database. Another portion of the same food
 // is as reliable as the first one.
 func (s *Macros) Correct(ctx context.Context, id int64, c domain.EntryChange) (domain.Receipt, error) {

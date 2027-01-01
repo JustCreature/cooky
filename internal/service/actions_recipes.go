@@ -299,6 +299,9 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		facts = append(facts, k.l.say("without %s", r.Ingredients[found[0]].Name))
 	}
 	for _, said := range in.Steps {
+		if said.Remove && said.Step <= 0 {
+			return c, nil, nil, fmt.Errorf("%w: say in step which of the %d steps of %s goes", domain.ErrInvalid, len(r.Steps), r.Title)
+		}
 		step := domain.StepChange{Remove: said.Remove, Title: strings.TrimSpace(said.Title)}
 		if said.Step > 0 {
 			if said.Step > len(r.Steps) {

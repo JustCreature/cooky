@@ -46,6 +46,7 @@ func TestRecipesByAction(t *testing.T) {
 		{"change_recipe", change("remove", []string{"falafel"}), "Changed in Egg and chips: without Falafel. All of it has 475 kcal. That is without Butter and Milk, because nobody knows the calories."},
 		{"change_recipe", change(), "422"},
 		{"change_recipe", change("title", "Friday Chips", "servings", 3, "steps", []map[string]any{{"step": 1, "minutes": 15}, {"title": "Serve", "text": "Eat."}}), "Changed in Egg and chips: the title is Friday Chips now, 3 servings, step 1 is different, the step Serve is new."},
+		{"change_recipe", map[string]any{"recipe": "friday chips", "steps": []map[string]any{{"title": "2", "remove": true}}}, "422"}, // which one?
 		{"change_recipe", map[string]any{"recipe": "friday chips", "plan": true}, "Friday Chips is planned. On the shopping list: 1 tbsp Butter, 100 ml Milk."},
 		{"change_recipe", map[string]any{"recipe": "friday chips", "plan": false, "favorite": true}, "Friday Chips is not planned any more. Friday Chips is a favourite now."},
 		{"change_recipe", map[string]any{"recipe": "goulash", "plan": true}, "404"},
@@ -101,6 +102,27 @@ func TestCookingByAction(t *testing.T) {
 	}
 	if saved := k.saved(t, recipe.ID); saved.Ingredients[0].Amount != 200 {
 		t.Errorf("the recipe has changed: %+v", saved.Ingredients)
+	}
+}
+
+// Half for each of them is what the dish says by itself, and then nobody heard that its calories are not all of them.
+func TestHalfForEachIsNotAllOfTheCalories(t *testing.T) {
+	k := atHome(t)
+	cook := func(person1, person2 string) string {
+		t.Helper()
+		k.act(t, "cook", map[string]any{"what": "start", "recipe": "chips"})
+		return k.act(t, "cook", map[string]any{"what": "finish", "meal": "dinner", "person1": person1, "person2": person2})
+	}
+	k.act(t, "save_recipe", map[string]any{"title": "Chips", "ingredients": items("french fries: 100 g", "Butter: 1 tbsp"), "steps": []map[string]any{{"title": "Fry", "text": "Fry."}}})
+	if got, want := cook("50%", "50%"), "Chips is finished. Logged for dinner: Chips, 50% each for Alex and Kim, 72 kcal each. That is without Butter, because nobody knows the calories."; got != want {
+		t.Errorf("answer = %s\nwant %s", got, want)
+	}
+	// The second pan has nothing to do with the first one.
+	if got, want := cook("60%", "30%"), "Chips is finished. Logged for dinner: Chips, 60% for Alex, 86 kcal, and 30% for Kim, 43 kcal. That is without Butter, because nobody knows the calories."; got != want {
+		t.Errorf("answer = %s\nwant %s", got, want)
+	}
+	if got, want := k.diary(t), "person1 dinner Chips 50% 72\nperson2 dinner Chips 50% 72\nperson1 dinner Chips 60% 86\nperson2 dinner Chips 30% 43"; got != want {
+		t.Errorf("diary =\n%s\nwant\n%s", got, want)
 	}
 }
 

@@ -116,7 +116,7 @@ func (s *Actions) CorrectMeal(ctx context.Context, in domain.CorrectMeal) (domai
 }
 
 // spare keeps what the diary has for one person when a correction is about the other one. "Alex only had 50 g": some models also say that Kim had none, and
-// then the breakfast of Kim was gone. The question is for the case that it is true. It is clear when somebody had all of a dish.
+// then the breakfast of Kim was gone. The question is for the case that it is true, and "no" has to mean that it stays. It is clear when somebody had all of a dish.
 func (k kitchen) spare(all []eater, entries []domain.MacroEntry) (rest []eater, question string) {
 	of := func(person string) int {
 		return slices.IndexFunc(entries, func(e domain.MacroEntry) bool { return e.Person == person })
@@ -126,7 +126,7 @@ func (k kitchen) spare(all []eater, entries []domain.MacroEntry) (rest []eater, 
 	}
 	for _, e := range all {
 		if at := of(e.person); at >= 0 && e.had.Nothing() {
-			question = k.l.say("%s is still in the diary with %s. Or did %s have none of it?", k.names[e.person], entries[at].Amount, k.names[e.person])
+			question = k.l.say("%s is still in the diary with %s. Shall I remove that as well?", k.names[e.person], entries[at].Amount)
 			continue
 		}
 		rest = append(rest, e)
