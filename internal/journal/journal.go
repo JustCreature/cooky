@@ -69,12 +69,13 @@ type Journal struct {
 	Secrets []string // what must never get into a file, not even in the text of an error
 
 	mu         sync.Mutex
-	asked      map[string]request // the last one of each place
+	asked      map[string][2]Subject // the last one of each place, and the one before
 	complained time.Time
 	closed     bool
 }
 
-type request struct{ id, before string }
+// Subject is what feedback can be about: a request, the conversation that it belongs to, or a conversation in which nothing was asked of the app.
+type Subject struct{ Conversation, Request string }
 
 // thread is what the events of a context have in common.
 type thread struct {
@@ -118,35 +119,40 @@ func newID() string {
 	return hex.EncodeToString(id)
 }
 
-// Remember makes the request of this context the last one of its place, so that feedback can be about it.
+// Remember makes the request of this context, or the conversation when it is not about a request, the last one of its place, so that feedback can be
+// about it. A conversation goes on after its requests, so it does not replace one of its own.
 func Remember(ctx context.Context) {
 	t := of(ctx)
 	if t.journal == nil {
 		return
 	}
+	if t.conversation != "" {
+		t.place = Kitchen
+	}
 	t.journal.mu.Lock()
 	defer t.journal.mu.Unlock()
 	if t.journal.asked == nil {
-		t.journal.asked = map[string]request{}
+		t.journal.asked = map[string][2]Subject{}
 	}
-	if last := t.journal.asked[t.place]; last.id != t.request {
-		t.journal.asked[t.place] = request{t.request, last.id}
+	last, now := t.journal.asked[t.place][0], Subject{t.conversation, t.request}
+	if last != now && (now.Request != "" || last.Conversation != now.Conversation) {
+		t.journal.asked[t.place] = [2]Subject{now, last}
 	}
 }
 
-// Last returns the id of the last request of this place. When feedback is a request itself, it is about the one before.
-func Last(ctx context.Context) string {
+// Last returns what was asked or said last at this place. When feedback is a request itself, it is about the one before.
+func Last(ctx context.Context) Subject {
 	t := of(ctx)
 	if t.journal == nil {
-		return ""
+		return Subject{}
 	}
 	t.journal.mu.Lock()
 	defer t.journal.mu.Unlock()
-	last := t.journal.asked[t.place]
-	if last.id == t.request {
-		return last.before
+	asked := t.journal.asked[t.place]
+	if asked[0].Request == t.request {
+		return asked[1]
 	}
-	return last.id
+	return asked[0]
 }
 
 // Write adds an event with its fields, which are names and values like those of slog. Empty ones are left out. An event with the

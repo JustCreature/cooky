@@ -440,3 +440,91 @@ func TestAKitchenWithoutAJournal(t *testing.T) {
 		t.Errorf("events = %s", got)
 	}
 }
+
+// Without a call, an answer can be wrong, too, or missing. Feedback was then about an older request.
+func TestFeedbackIsAboutAConversationWithoutACall(t *testing.T) {
+	k := start(t)
+	k.operate(plan(t, "Logged.", 0))
+	k.remote.gemini.set(`{"heard":"I had a toast","kind":"app","text":""}`, nil)
+	k.say(t, "I had a toast") // the older request
+	k.remote.gemini.pick("your mother", "private talk")
+	feedback := `{"toolCall":{"functionCalls":[{"id":"1","name":"kitchen","args":{"kind":"app","text":"The egg time was wrong"}}]}}`
+	talks := map[string]struct {
+		always bool
+		says   []string
+	}{
+		"an answer":             {false, []string{heard("How long do eggs take?"), said("An hour."), finished}},
+		"no answer":             {false, []string{heard("How long do eggs take?")}},
+		"no answer to its name": {true, []string{heard("Jay, how long do eggs take?")}},
+		"private talk":          {true, []string{heard("Did you call your mother?"), said("I do not make calls."), finished}},
+		"spoken feedback":       {false, []string{heard("The egg time was wrong, write that down."), said("One moment."), feedback, finished}},
+	}
+	ended := 0
+	talk := func(name string) (conversation any) {
+		t.Helper()
+		k.remote.live = talker(t, func(gemini *geminiLine) {
+			gemini.send(talks[name].says...)
+			if name == "spoken feedback" {
+				gemini.hear("toolResponse")
+			}
+			gemini.send(goodbye)
+		})
+		conn, _ := k.converse(t, talks[name].always, k.URL)
+		happenings(t, conn)
+		ended++
+		k.ended(t, ended)
+		return k.journal(t, journal.Ended)[ended-1]["conversation"]
+	}
+	about := func() string {
+		t.Helper()
+		all := k.journal(t, journal.Feedback)
+		last := all[len(all)-1]
+		return fmt.Sprint(last["about_request"], " ", last["about_conversation"])
+	}
+	type it struct{}
+	complain := func() string {
+		t.Helper()
+		call[it](t, k, http.MethodPost, "/api/feedback", map[string]any{"text": "The egg time was wrong"})
+		return about()
+	}
+
+	toast := fmt.Sprint(k.journal(t, journal.Changed)[0]["request"], " <nil>")
+	if talk("private talk"); complain() != toast {
+		t.Errorf("after private talk, feedback is about %s, want the toast %s", about(), toast)
+	}
+	for _, name := range []string{"an answer", "no answer", "no answer to its name"} {
+		if want := fmt.Sprint("<nil> ", talk(name)); complain() != want {
+			t.Errorf("after %s, feedback is about %s, want %s", name, about(), want)
+		}
+	}
+	eggs := fmt.Sprint("<nil> ", talk("an answer"))
+	k.operate(plan(t, "Stored.", 0, `POST /api/feedback {"text":"The egg time was wrong"}`))
+	if talk("spoken feedback"); about() != eggs {
+		t.Errorf("spoken feedback is about %s, want %s", about(), eggs)
+	}
+}
+
+// Without the words of private talk, a call by name that got no answer is still readable: it was meant for the assistant.
+func TestACallByNameIsNotPrivate(t *testing.T) {
+	k := start(t)
+	k.app.Journal.Private = false
+	k.remote.live = talker(t, func(gemini *geminiLine) { // stays silent
+		gemini.send(heard("Jay, how long do eggs take?"))
+		time.Sleep(2600 * time.Millisecond) // long enough for another sentence
+		gemini.send(heard("She is ill."))
+		time.Sleep(2600 * time.Millisecond)
+		gemini.send(heard("Jay, "), heard("are you there?"))
+	})
+	conn, _ := k.converse(t, true, k.URL)
+	if seen := happenings(t, conn); strings.Contains(seen, "eggs") {
+		t.Errorf("the screen shows what nobody has answered:\n%s", seen)
+	}
+	k.ended(t, 1)
+	var got []string
+	for _, e := range k.journal(t, journal.Heard) {
+		got = append(got, fmt.Sprint(cmp.Or(e["text"], e["length"]), " ", e["private"]))
+	}
+	if want := "Jay, how long do eggs take? <nil>, 11 true, Jay, are you there? <nil>"; strings.Join(got, ", ") != want {
+		t.Errorf("heard = %s, want %s", strings.Join(got, ", "), want)
+	}
+}
