@@ -20,6 +20,7 @@ const (
 	inTimers   = "timers"
 	inTasks    = "tasks"
 	inFeedback = "feedback"
+	inMessages = "messages"
 	inRest     = "the rest of the app"
 )
 
@@ -32,6 +33,7 @@ type State struct {
 	Timers   []domain.KitchenTimer
 	Tasks    []domain.HomeItem
 	Feedback []domain.Feedback
+	Messages []string          // to the other person, in Telegram
 	Rest     map[string]string // what else can change, by its address
 }
 
@@ -64,6 +66,7 @@ func (k *Kitchen) look() (State, error) {
 	k.ask("GET", "/api/home", nil, &home)
 	s.Tasks = home.Tasks
 	k.ask("GET", "/api/feedback", nil, &s.Feedback)
+	s.Messages = k.chat.toOthers()
 
 	var cooking struct{ Session json.RawMessage } // without the time
 	k.ask("GET", "/api/cooking/active", nil, &cooking)

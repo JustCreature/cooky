@@ -119,6 +119,7 @@ func TestTickingOffSomethingTheFridgeKnowsUnderAnotherName(t *testing.T) {
 func TestBoughtAgainEveryWeek(t *testing.T) {
 	k := start(t)
 	k.addProduct(t, product("Frische Vollmilch (Weihenstephan)", "low"))
+	k.remote.gemini.pick("Vollmilch", "Frische Vollmilch")
 	// Gemini gets carried away and also wants to buy it.
 	k.remote.gemini.when(operatorQuestion, does(t, "", "", `shopping {"bought":[{"name":"Vollmilch","amount":""}],"need":[{"name":"Frische Vollmilch (Weihenstephan)","amount":""}]}`))
 	k.runJobs(t)

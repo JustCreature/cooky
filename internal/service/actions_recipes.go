@@ -268,6 +268,14 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		if len(found) == 1 {
 			was = r.Ingredients[found[0]]
 		}
+		if said.Instead != "" && was.ID != 0 {
+			other, fact, question, err := k.instead(was, said)
+			if question != nil || err != nil {
+				return c, nil, question, err
+			}
+			c.Ingredients, facts = append(c.Ingredients, other), append(facts, fact)
+			continue
+		}
 		less, more := strings.HasPrefix(said.Amount, "-"), strings.HasPrefix(said.Amount, "+")
 		if was.ID == 0 && (less || more && len(k.findProducts(said.Name)) != 1) { // "add 40 g of cheddar" is right, also when there was none
 			return c, nil, nil, fmt.Errorf("%w: there is no %s in %s, so there cannot be more or less of it", domain.ErrNotFound, said.Name, r.Title)
@@ -330,6 +338,17 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		}
 	}
 	return c, facts, nil, nil
+}
+
+// instead puts another product in the place of an ingredient. Linking it to the fridge was once only possible with a new one, and then there were two.
+func (k kitchen) instead(was domain.Ingredient, said domain.RecipeItem) (domain.IngredientChange, string, *domain.Outcome, error) {
+	said.Name, said.Amount = said.Instead, cmp.Or(strings.TrimSpace(said.Amount), was.Quantity())
+	item, question, err := k.ingredient(domain.Ingredient{}, said)
+	if question != nil || err != nil {
+		return domain.IngredientChange{}, "", question, err
+	}
+	change := domain.IngredientChange{ID: was.ID, ProductID: item.ProductID, Name: item.Name, Amount: &item.Amount, Unit: item.Unit, StoreCategory: item.StoreCategory}
+	return change, k.l.say("%s instead of %s", strings.TrimSpace(item.Quantity()+" "+item.Name), was.Name), nil, nil
 }
 
 // plan puts a recipe on the plan or takes it off, and says what that means for the shopping list.

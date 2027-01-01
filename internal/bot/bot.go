@@ -160,6 +160,18 @@ func (b *Bot) Notify(ctx context.Context, text string) error {
 	return nil
 }
 
+// Tell sends a message to one person of the household.
+func (b *Bot) Tell(ctx context.Context, person, text string) error {
+	at := slices.Index(domain.People, person)
+	if at < 0 || at >= len(b.allowed) {
+		return fmt.Errorf("%w: nobody knows the Telegram account of this person. ALLOWED_TELEGRAM_USER_IDS needs it", domain.ErrInvalid)
+	}
+	if err := b.telegram.Send(ctx, b.allowed[at], text); err != nil {
+		return errors.Join(domain.ErrUnavailable, err)
+	}
+	return nil
+}
+
 func (b *Bot) accepts(ctx context.Context, m telegram.Message) bool {
 	if m.Chat.Type == "private" && slices.Contains(b.allowed, m.From.ID) {
 		return true

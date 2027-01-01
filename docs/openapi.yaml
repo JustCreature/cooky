@@ -444,13 +444,17 @@ components:
           description: Of the timer, such as Eggs, when they have said one
           maxLength: 60
           type: string
+        new_name:
+          description: With rename
+          maxLength: 60
+          type: string
         seconds:
           format: int64
           maximum: 3600
           minimum: -3600
           type: integer
         what:
-          description: "prepare: it waits until somebody starts it. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left"
+          description: "start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name"
           enum:
             - start
             - prepare
@@ -458,9 +462,11 @@ components:
             - pause
             - continue
             - stop
+            - remove
             - left
             - add
             - warn
+            - rename
           type: string
       required:
         - what
@@ -586,6 +592,12 @@ components:
           maximum: 20000
           minimum: 0
           type: number
+        kcal_by:
+          description: Only the calories are too high or too low by this, and the amount is right
+          examples:
+            - -30%
+          maxLength: 60
+          type: string
         meal:
           description: Where it is now
           enum:
@@ -990,14 +1002,14 @@ components:
           maxLength: 60
           type: string
         shared:
-          description: "With % of a product: how much of it they have shared, when that was not the whole package"
+          description: "With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% for half of what is there"
           examples:
             - 330 g
           maxLength: 60
           type: string
         values:
           $ref: "#/components/schemas/FoodValues"
-          description: Needed for food that is not in the list, as you estimate it. Leave it out for all other food, unless a nutrition table is on a photo
+          description: Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo
       required:
         - food
         - meal
@@ -1346,7 +1358,7 @@ components:
           minimum: 0
           type: number
         of:
-          description: "The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g"
+          description: "The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g. Raw when they have said a raw weight"
           examples:
             - 1 pcs
           maxLength: 60
@@ -3344,6 +3356,10 @@ components:
             - frozen
             - other
           type: string
+        instead:
+          description: "Only when something else takes the place of an ingredient, such as the potatoes from the fridge: the name of that. Without an amount, there is as much of it as before"
+          maxLength: 120
+          type: string
         name:
           description: As in the fridge, when it is there
           maxLength: 120
@@ -3542,6 +3558,30 @@ components:
       required:
         - draft
         - source
+      type: object
+    SendMessage:
+      additionalProperties: false
+      properties:
+        from:
+          description: Who sends it, when that is known
+          enum:
+            - person1
+            - person2
+          type: string
+        text:
+          description: In their words
+          maxLength: 1000
+          minLength: 1
+          type: string
+        to:
+          description: Who gets it
+          enum:
+            - person1
+            - person2
+          type: string
+      required:
+        - to
+        - text
       type: object
     Session:
       additionalProperties: false
@@ -4507,7 +4547,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product"
+      summary: "Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product, and the values of food that only recipes have"
       tags:
         - Actions
   /api/actions/change_recipe:
@@ -4636,7 +4676,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
-      summary: "Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was"
+      summary: "Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself"
       tags:
         - Actions
   /api/actions/eat:
@@ -4809,6 +4849,49 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: Get what is not written below. You answer after that
+      tags:
+        - Actions
+  /api/actions/message:
+    post:
+      operationId: action-message
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outcome"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: Write to the other person in Telegram, when somebody wants them to know something now
       tags:
         - Actions
   /api/actions/save_recipe:

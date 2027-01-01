@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -90,8 +91,6 @@ func (s *Actions) Eat(ctx context.Context, in domain.Eat) (domain.Outcome, error
 		return b.packaged(ctx, found)
 	case len(found) == 1:
 		return b.product(ctx, *found[0].product)
-	case in.Values == nil:
-		return domain.Outcome{}, fmt.Errorf("%w: %s is neither a product nor a recipe of the list. Send it with values, estimated as it is usually served, or with its name from the list", domain.ErrInvalid, in.Food)
 	}
 	return b.estimated(ctx)
 }
@@ -230,7 +229,11 @@ func (b *bite) product(ctx context.Context, p domain.Product) (domain.Outcome, e
 	if !p.HasNutrition() {
 		values, ok := b.in.Values.Per100()
 		if !ok {
-			return domain.Outcome{}, fmt.Errorf("%w: nobody knows the nutrition of %s. Send it with values of 100 g, estimated", domain.ErrInvalid, p.Name)
+			food, err := b.Estimates.Of(ctx, p.Name)
+			if err != nil {
+				return domain.Outcome{}, err
+			}
+			values = valuesOf(food)
 		}
 		var err error
 		if p, err = b.Fridge.ChangeProduct(ctx, p.ID, domain.ProductChange{
@@ -239,21 +242,21 @@ func (b *bite) product(ctx context.Context, p domain.Product) (domain.Outcome, e
 			return domain.Outcome{}, err
 		}
 	}
-	type portion struct {
+	type amount struct {
 		amount, grams float64
 		unit          string
 	}
-	portions := make([]portion, len(b.all))
+	portions := make([]amount, len(b.all))
 	for i, e := range b.all { // before anything is logged, so that never only one of them has eaten
-		amount, unit, question := b.k.amountOf(b.atFirst(p, b.in.Meal), e.had, b.in.Shared)
+		had, unit, question := b.k.amountOf(b.atFirst(p, b.in.Meal), e.had, b.in.Shared)
 		if question != nil {
 			return *question, nil
 		}
-		_, grams, err := portionOf(p.ProductDraft, domain.NewEntry{Amount: amount, Unit: unit})
+		_, grams, err := portionOf(p.ProductDraft, domain.NewEntry{Amount: had, Unit: unit})
 		if err != nil {
 			return domain.Outcome{}, err
 		}
-		portions[i] = portion{amount, grams, unit}
+		portions[i] = amount{had, grams, unit}
 	}
 	before := func(i int) []domain.MacroEntry {
 		return b.before(b.all[i].person, func(o domain.MacroEntry) bool { return o.ProductID != nil && *o.ProductID == p.ID })
@@ -299,19 +302,41 @@ func (b *bite) recipe(ctx context.Context, r domain.RecipeSummary) (domain.Outco
 	return b.outcome(err)
 }
 
-// estimated logs food that the fridge does not know, from the values of a usual amount of it.
+// valuesOf are the values of an estimate, for 100 g.
+func valuesOf(e domain.Estimate) domain.FoodValues {
+	return domain.FoodValues{
+		Of: "100 g", GivenMacros: domain.GivenMacros{Kcal: e.Kcal, Protein: e.Protein, Fat: e.Fat, Carbs: e.Carbs, Fiber: &e.Fiber}, Source: domain.SourceEstimate, Confidence: &e.Confidence,
+	}
+}
+
+// estimated logs food that the fridge does not know, from the values of a usual amount of it. Without them, the app estimates it itself: nobody should have to
+// know the calories of a döner before it can be in the diary.
 func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
-	values := b.in.Values.Settled()
+	values := domain.FoodValues{}
+	if b.in.Values != nil {
+		values = b.in.Values.Settled()
+	} else {
+		food, err := b.Estimates.Of(ctx, b.in.Food)
+		if err != nil {
+			return domain.Outcome{}, err
+		}
+		values = valuesOf(food)
+	}
 	of, ok := domain.ParseHad(values.Of)
 	if !ok || of.Nothing() || of.Percent > 0 {
 		of = domain.Had{Amount: 1, Unit: "pcs"}
 	}
-	var err error
-	for _, e := range b.all {
-		times, amount := e.had.Of(of)
-		if times == 0 {
-			return b.k.not("How many grams of %s was that?", b.in.Food)
+	servings := make([]serving, len(b.all))
+	for i, e := range b.all { // before anything is logged, so that never only one of them has eaten
+		times, amount, question, err := b.servingOf(ctx, e.had, of)
+		if question != nil || err != nil {
+			return *cmp.Or(question, &domain.Outcome{}), err
 		}
+		servings[i] = serving{times, amount}
+	}
+	var err error
+	for i, e := range b.all {
+		times, amount := servings[i].times, servings[i].amount
 		entries := b.before(e.person, func(o domain.MacroEntry) bool {
 			return o.ProductID == nil && o.DishID == nil && sameName(o.Name, b.in.Food)
 		})
@@ -335,6 +360,64 @@ func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
 	return b.outcome(err)
 }
 
+// serving is how many times a person had the amount that some values are of, and what the diary says about it.
+type serving struct {
+	times  float64
+	amount string
+}
+
+// servingOf compares what somebody had with the amount that the values are of. 40% of a brisket is nothing that 100 g can answer: once, that was 40 g of it.
+func (b *bite) servingOf(ctx context.Context, had, of domain.Had) (times float64, amount string, question *domain.Outcome, err error) {
+	times, amount = had.Of(of)
+	grams, weighed := domain.ProductDraft{}.Grams(of.Amount, of.Unit) // of the values
+	usual := weighed && of.Amount == 100
+	if times > 0 && (had.Percent == 0 || !usual) {
+		return times, amount, nil, nil
+	}
+	size := func(had domain.Had) (float64, bool) { // in grams
+		if grams, ok := (domain.ProductDraft{}).Grams(had.Amount, had.Unit); ok {
+			return grams, true
+		}
+		food, err := b.Estimates.Of(ctx, b.in.Food)
+		if err != nil {
+			slog.WarnContext(ctx, "nobody knows what one of it weighs", "err", err) // then the person is asked
+		}
+		if said, err := pieceWeight(b.in.Piece); err == nil {
+			food.Piece = *said
+		}
+		if had.Unit == "" || had.Unit == domain.InPortions {
+			had.Unit = "pcs"
+		}
+		return food.Food().Grams(had.Amount, had.Unit)
+	}
+	whole, shared := domain.ParseHad(b.in.Shared)
+	switch {
+	case had.Percent > 0 && shared && whole.Percent == 0:
+	case had.Percent > 0 && b.in.Values != nil: // whoever knows the values has also seen the food
+		return 0, "", nil, fmt.Errorf("%w: these values are of 100 g, and nobody can say what %g%% of it is. Send in shared how much all of it was, such as 1200 g, estimated when nobody has said it", domain.ErrInvalid, had.Percent)
+	case had.Percent > 0:
+		whole = domain.Had{Amount: 1, Unit: "pcs"}
+	}
+	if had.Percent > 0 {
+		if all, known := size(whole); known && all > 0 {
+			return all * had.Percent / 100 / grams, amount, nil, nil
+		}
+		asked, _ := b.k.not("How much was all of the %s, in grams?", b.in.Food)
+		return 0, "", &asked, nil
+	}
+	if weighed || of.Amount == 1 { // pieces, and values of grams, or the other way round
+		mine, known := size(had)
+		if !weighed {
+			grams, weighed = size(of)
+		}
+		if known && weighed && mine > 0 && grams > 0 {
+			return mine / grams, strings.TrimSpace(fmt.Sprintf("%g %s", had.Amount, had.Unit)), nil, nil
+		}
+	}
+	asked, _ := b.k.not("How many grams of %s was that?", b.in.Food)
+	return 0, "", &asked, nil
+}
+
 // packaged logs food of which somebody has seen the package. The fridge learns what it says.
 func (b *bite) packaged(ctx context.Context, found []food) (domain.Outcome, error) {
 	pack := domain.EatenPackage{}
@@ -348,6 +431,9 @@ func (b *bite) packaged(ctx context.Context, found []food) (domain.Outcome, erro
 	known, err := b.Scanner.Known(ctx, id, pack.Barcode)
 	if err != nil {
 		return domain.Outcome{}, err
+	}
+	if _, weighed := b.in.Values.Per100(); known == nil && b.in.Values != nil && !weighed && b.in.Values.Source != domain.SourceLabel {
+		return b.estimated(ctx) // one chocolate bar, and no table: its weight does not matter, so nobody has to say it
 	}
 	seen := domain.Product{ProductDraft: domain.ProductDraft{Name: b.in.Food, DefaultUnit: "g"}}
 	if known != nil && known.HasNutrition() {

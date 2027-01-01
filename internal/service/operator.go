@@ -396,6 +396,7 @@ type work struct {
 	opened   string          // the area that the assistant works in
 	packages int             // that somebody ate from, in this plan
 	changed  bool
+	returned []called          // products that a correction of the diary has put back into the fridge
 	bought   bool              // they have told what they bought
 	counted  map[int64]float64 // how much of it is in the fridge already, by product. Photos of it must not add it again
 }
@@ -436,7 +437,16 @@ func (w *work) do(ctx context.Context, p plan) (string, bool) {
 			w.remember("not done yet: %s", key)
 			continue
 		}
+		if name == "change_product" && action["add"] != nil && len(closest(fmt.Sprint(action["product"]), w.returned)) > 0 {
+			slog.InfoContext(ctx, "the meal has brought this back already", "product", action["product"])
+			continue // "remove the lunch, and put it back into the fridge" was there twice
+		}
 		outcome, refusal := w.own(ctx, name, action)
+		if name == "correct_meal" {
+			for _, product := range returned(outcome.Receipts) {
+				w.returned = append(w.returned, called{name: product})
+			}
+		}
 		switch {
 		case refusal != "":
 			wrong, results = wrong+1, append(results, key+"\nThe app refused it, and nothing has changed: "+refusal)

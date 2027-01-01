@@ -90,6 +90,7 @@ type voiceWish struct {
 	Minutes int    `json:"minutes"`
 	Seconds int    `json:"seconds"`
 	All     bool   `json:"-"` // timers
+	Gone    bool   `json:"-"` // a stopwatch leaves the screen as well
 	Exact   string `json:"-"` // what the microphone has heard, when Heard are the words of a model
 	Partly  bool   `json:"-"` // another wish has come from the same words
 }
@@ -170,7 +171,7 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 	asked := s.answering()
 	switch wish.Kind {
 	case voiceNote:
-		if asked || meant == nil { // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
+		if asked || meant == nil || s.isOld(*meant, wish) { // it can have more in it than a note, such as who has eaten how much, or be about the recipe on the stove
 			wish.Kind = voiceApp
 		}
 	case voiceAnswer: // only the assistant knows what "one of them weighs 20 grams" belongs to. "And we had no cheese for it" is about the dinner
@@ -208,6 +209,23 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 		s.operator.Remember(ctx, kitchenChat, wish.Heard, reply.Text)
 	}
 	return reply, err
+}
+
+const newDish = 24 * time.Hour // for so long, a part of its name is enough for a paused improvisation
+
+// isOld reports whether a note is probably not about a paused improvisation. "I want to do a salad" was noted for a salad of another day, because that was
+// the only one with such a name.
+func (s *Voice) isOld(dish domain.ImprovisationSummary, wish voiceWish) bool {
+	if dish.CookingSince != nil || s.now().Sub(dish.CreatedAt) < newDish {
+		return false
+	}
+	name, said, known := tokens(dish.Title), tokens(wish.Heard+" "+wish.Exact), 0
+	for _, word := range name {
+		if slices.Contains(said, word) {
+			known++
+		}
+	}
+	return 2*known <= len(name)
 }
 
 // answering reports whether somebody is probably answering a question of the assistant. That is true only once after each of them.

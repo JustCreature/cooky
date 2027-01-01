@@ -20,7 +20,9 @@ func (s *Actions) ChangeStock(ctx context.Context, in domain.ChangeStock) (domai
 	switch {
 	case question != nil:
 		return *question, nil
-	case p == nil && (in.Delete || in.Name != "" || in.Left+in.Add == ""):
+	case p == nil && in.Left+in.Add == "" && !in.Delete:
+		return s.changeEstimate(ctx, k, in)
+	case p == nil && (in.Delete || in.Name != ""):
 		return k.not("I cannot find %s in the fridge.", in.Product)
 	case p == nil:
 		return s.newProduct(ctx, k, in)
@@ -64,6 +66,46 @@ func (s *Actions) ChangeStock(ctx context.Context, in domain.ChangeStock) (domai
 		return domain.Outcome{}, err
 	}
 	return did(k.changes(changed, in)), nil
+}
+
+// changeEstimate is about food that is only in recipes. Its calories are estimated, unless a person knows them better.
+func (s *Actions) changeEstimate(ctx context.Context, k kitchen, in domain.ChangeStock) (domain.Outcome, error) {
+	all, err := s.Estimates.repo.All(ctx)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	names := make([]called, len(all))
+	for i, e := range all {
+		names[i] = called{name: e.Name}
+	}
+	found := closest(in.Product, names)
+	if len(found) == 0 || in.Name != "" {
+		return k.not("I cannot find %s in the fridge.", in.Product)
+	}
+	e := all[found[0]]
+	changed := false
+	for to, value := range map[*float64]*float64{&e.Kcal: in.Kcal, &e.Protein: in.Protein, &e.Fat: in.Fat, &e.Carbs: in.Carbs, &e.Fiber: in.Fiber} {
+		if value != nil {
+			*to, changed = *value, true
+		}
+	}
+	if in.Piece != "" {
+		grams, err := pieceWeight(in.Piece)
+		if err != nil {
+			return domain.Outcome{}, err
+		}
+		e.Piece, changed = *grams, true
+	}
+	if changed && !in.Estimated {
+		e.Confidence = 100
+	}
+	if changed {
+		if err := s.Estimates.Correct(ctx, e); err != nil {
+			return domain.Outcome{}, err
+		}
+		return did(k.l.say("%s: 100 g have %s kcal, in all recipes.", e.Name, number(e.Kcal))), nil
+	}
+	return did(k.l.say("%s is not in the fridge, so its calories are estimated: 100 g have %s kcal.", e.Name, number(e.Kcal))), nil
 }
 
 // count changes how much there is. It asks when nobody can calculate that.
@@ -191,13 +233,9 @@ func (s *Actions) Shop(ctx context.Context, in domain.ChangeShopping) (domain.Ou
 			plan.checked = append(plan.checked, items...)
 			continue
 		}
-		p, question := s.theProduct(ctx, k, bought.Name)
-		switch {
-		case question != nil:
-			return *question, nil
-		case p != nil:
+		if p := s.bought(ctx, k, bought.Name); p != nil {
 			plan.restock[p.ID] = bought.Amount
-		default:
+		} else {
 			plan.extra = append(plan.extra, wantedGoods{name: capital(bought.Name), quantity: bought.Amount, category: bought.Category})
 		}
 	}

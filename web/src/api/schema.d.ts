@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product */
+        /** Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product, and the values of food that only recipes have */
         post: operations["action-change_product"];
         delete?: never;
         options?: never;
@@ -64,7 +64,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was */
+        /** Something in the diary is wrong: how much somebody had, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself */
         post: operations["action-correct_meal"];
         delete?: never;
         options?: never;
@@ -134,6 +134,23 @@ export interface paths {
         put?: never;
         /** Get what is not written below. You answer after that */
         post: operations["action-look_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write to the other person in Telegram, when somebody wants them to know something now */
+        post: operations["action-message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1940,13 +1957,15 @@ export interface components {
             minutes?: number;
             /** @description Of the timer, such as Eggs, when they have said one */
             name?: string;
+            /** @description With rename */
+            new_name?: string;
             /** Format: int64 */
             seconds?: number;
             /**
-             * @description prepare: it waits until somebody starts it. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left
+             * @description start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name
              * @enum {string}
              */
-            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "left" | "add" | "warn";
+            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "remove" | "left" | "add" | "warn" | "rename";
         };
         Cook: {
             /**
@@ -2022,6 +2041,11 @@ export interface components {
              * @description What this portion had, when the person knows that better
              */
             kcal?: number;
+            /**
+             * @description Only the calories are too high or too low by this, and the amount is right
+             * @example -30%
+             */
+            kcal_by?: string;
             /**
              * @description Where it is now
              * @enum {string}
@@ -2274,11 +2298,11 @@ export interface components {
              */
             piece?: string;
             /**
-             * @description With % of a product: how much of it they have shared, when that was not the whole package
+             * @description With %: how much all of it was, such as 1200 g of a roast, estimated when nobody has said it. Of a product only when that was not the whole package: 330 g, or 50% for half of what is there
              * @example 330 g
              */
             shared?: string;
-            /** @description Needed for food that is not in the list, as you estimate it. Leave it out for all other food, unless a nutrition table is on a photo */
+            /** @description Of food that is not in the list, as you estimate it from what they say and from photos. Leave it out for all other food, unless a nutrition table is on a photo */
             values?: components["schemas"]["FoodValues"];
         };
         EatInputBody: {
@@ -2476,7 +2500,7 @@ export interface components {
             /** Format: double */
             kcal: number;
             /**
-             * @description The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g
+             * @description The amount that has these values: 1 pcs for a whole one, as it is usually served and with everything that belongs to it, or 100 g. Raw when they have said a raw weight
              * @example 1 pcs
              */
             of: string;
@@ -3552,6 +3576,8 @@ export interface components {
             amount: string;
             /** @enum {string} */
             category?: "produce" | "pantry" | "dairy" | "protein" | "bakery" | "frozen" | "other";
+            /** @description Only when something else takes the place of an ingredient, such as the potatoes from the fridge: the name of that. Without an amount, there is as much of it as before */
+            instead?: string;
             /** @description As in the fridge, when it is there */
             name: string;
         };
@@ -3649,6 +3675,20 @@ export interface components {
             product_id?: number;
             /** @enum {string} */
             source: "manual" | "shopping" | "off" | "label" | "estimate" | "mixed";
+        };
+        SendMessage: {
+            /**
+             * @description Who sends it, when that is known
+             * @enum {string}
+             */
+            from?: "person1" | "person2";
+            /** @description In their words */
+            text: string;
+            /**
+             * @description Who gets it
+             * @enum {string}
+             */
+            to: "person1" | "person2";
         };
         Session: {
             /** Format: int64 */
@@ -4536,6 +4576,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LookUp"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessage"];
             };
         };
         responses: {

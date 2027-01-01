@@ -231,6 +231,9 @@ The stopwatch in the top bar opens the timers that do not belong to a recipe. As
 - **"Tell me when one minute is left"** works for every timer, also those of a recipe: then the screen beeps twice, Telegram writes, and the assistant says it when it is on.
 
 They are in one line above the bottom bar, on all tabs. They run on the server, so you can close the window, reload the page or use another device.
+Timers without a name are called "Timer 1", "Timer 2" and so on, and "call the one with 20 minutes potatoes" renames one. "Remove all stopwatches" takes them off the
+screen, while "stop" leaves their time there.
+
 By voice and in Telegram: "10 minutes for the eggs", "two more minutes for the eggs", "how long do the potatoes need?", "stop the dough", or
 "remind me in half an hour to turn the bread". Browsers play sounds only after the first tap on the page.
 

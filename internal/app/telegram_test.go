@@ -159,10 +159,10 @@ func (k kitchen) runJobs(t *testing.T) (stop func()) {
 	return stop
 }
 
-// eventually is patient, because starting the fake yt-dlp takes seconds on a busy computer.
+// eventually is patient: starting the fake yt-dlp takes seconds on a busy computer, and with the race detector, the barcodes of three photos take ten.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if ok() {
 			return
 		}

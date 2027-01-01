@@ -30,6 +30,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   (`SettlePackage`): what somebody has just typed counts, and otherwise what is printed on the package. A typed size survives the next scan (`LearnPackage`).
 - Everything that somebody eats or cooks has calories, because counting them is a main purpose of the app. What the fridge does not know is estimated by name (`Estimator`, `food_estimates`), once for all recipes, and shown with the
   AI star (`is_estimated`). Dishes, the pot on the stove and improvisations use the same rule (`Recipe.Uses`), and a dish whose calories come later gets them in the diary, too.
+- Food without values is estimated by the app (`bite.estimated`), also the weight of one piece. A percentage of values for 100 g is refused: 40% of a brisket was 40 g of it once.
+- A name can mean something similar that is at home, but a purchase can be new (`Actions.bought`): "bread" was put to the protein wraps.
 - A dish in the diary is a record of its own (`dishes`, `dish_parts`), which everybody eats a `portion` of. `eaten_parts` has only what somebody ate more or less
   of. So a recipe can change or go without changing the past, and one correction of the dish (`Macros.CorrectDish`) is right for both people and the fridge.
 - Food leaves the fridge in `Cooking.Finish`, with a product in the diary, and with a recipe that nobody cooked in the app: once, with its dish (`dishes.is_logged`), which goes with its last entry and gives everything back
@@ -108,6 +110,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - An open recipe has one row of buttons (`ActionBar`). An action says how wide the page must be for a button of its own (`from`); otherwise it is behind the three dots. On the Cook, Fridge and Media tabs each area scrolls on its own (`Scroller`),
   and on a phone the whole page (`usePanes`). Timers and notifications lie on top of everything (`OnTop`) and take no room: a page only scrolls a bit further than its end (`RoomForBubble`).
 - Undo keeps what it takes back as a version with `is_undone`, and redo swaps them again. Any other change of the recipe forgets those.
+- A live model sometimes says "I have sent your feedback" and has called nothing. `promise` notices that, and asks for the call.
 - Beeps of the app are shorter than 0.17 s, with pauses: a longer sound is a voice for `Ears`, and the assistant would connect with Gemini.
 - `make exam` measures the assistant: real sentences, the real Gemini, a made-up kitchen (`internal/exam/cases.go`). A change to its prompts, actions or models needs a score that is not worse (`COMPARE=`). It costs about 200
   requests, so it is not part of `make check`. A case says what people want to have afterwards, also when the app cannot do that yet, and what it does not mention has to stay as it was. Sentences from the journal are

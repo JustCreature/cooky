@@ -277,7 +277,7 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 				journal.Write(ctx, journal.Reminded, "text", words)
 				err = talk.Urge(words)
 			}
-			turn = promise{}
+			turn = promise{at: turn.at}
 		case <-quiet.C:
 			if waiting == 0 && wait == partingTime {
 				return end(endGoodbye)
@@ -339,16 +339,24 @@ type promise struct {
 	heard, said string // since the last call
 	called      bool   // in this turn
 	open        bool
+	at          time.Time // of the last call
 }
 
 var promised = regexp.MustCompile(`(?i)moment|second|sekunde|augenblick|секунд|момент|минут`)
 
 const promiseWords = 8 // more of them are an answer
 
+// claimed are words of a model that has done something. Without a call, that is not true: "I have sent your feedback", and nobody ever got it.
+var claimed = regexp.MustCompile(`(?i)\b(i have|i've|i just) (just |already |now )?(sent|forwarded|passed|noted|recorded|added|logged|stored|saved|removed|deleted|changed|updated|started|stopped|set|renamed)\b` +
+	`|\bich habe\b.*(gesendet|geschickt|weitergeleitet|notiert|hinzugefügt|eingetragen|gespeichert|gelöscht|entfernt|geändert)` +
+	`|я (уже )?(отправил|записал|добавил|сохранил|удалил|изменил|передал)`)
+
+const claimTime = 30 * time.Second // after a call, they still talk about its result
+
 // add follows the conversation. It returns whether something is still open, and whether that is news: the words of a sentence can come after the reaction to it.
 func (p *promise) add(m gemini.Moment) (open, changed bool) {
 	if m.Calls != nil {
-		*p = promise{called: true}
+		*p = promise{called: true, at: time.Now()}
 		return false, true
 	}
 	p.heard, p.said = p.heard+m.Heard, p.said+m.Said
@@ -356,7 +364,7 @@ func (p *promise) add(m gemini.Moment) (open, changed bool) {
 		return p.open, p.open && m.Heard != ""
 	}
 	said := strings.Fields(p.said)
-	p.open = !p.called && promised.MatchString(p.said) && len(said) <= promiseWords || p.open && len(said) == 0
+	p.open = !p.called && (promised.MatchString(p.said) && len(said) <= promiseWords || claimed.MatchString(p.said) && time.Since(p.at) > claimTime) || p.open && len(said) == 0
 	p.called, p.said = false, ""
 	if !p.open {
 		p.heard = ""
