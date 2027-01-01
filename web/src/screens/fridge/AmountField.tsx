@@ -10,10 +10,16 @@ import { meaningOf, type Measure, measuresOf } from "./quantity";
 
 const labels: Record<Measure, string> = { g: "g", ml: "ml", pcs: "Pieces", pack: "Packages" };
 
-/** An amount of a product that somebody types, in a unit that the product knows. It begins with what there was before. */
+/** An amount of a product that somebody types, in a unit that the product knows. It begins with what there was before, and again for another product. */
 export function useAmount(product: Product | undefined, before?: { text: string; unit: Measure }) {
   const [typed, setText] = useState<string>();
   const [chosen, setUnit] = useState<Measure>();
+  const [id, setId] = useState(product?.id);
+  if (id !== product?.id) {
+    setId(product?.id);
+    setText(undefined);
+    setUnit(undefined);
+  }
   const units = product ? measuresOf(product) : [];
   const text = typed ?? before?.text ?? "";
   const unit = units.find((known) => known === (chosen ?? before?.unit)) ?? product?.default_unit ?? "g";
