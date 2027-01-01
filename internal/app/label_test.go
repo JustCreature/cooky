@@ -436,6 +436,41 @@ func TestACorrectionKeepsEverythingElse(t *testing.T) {
 	}
 }
 
+// A new unit came with what a piece weighs, or with how many there are, but the app converted with the old weight, or refused it without one.
+func TestANewUnitIsConvertedWithTheNewWeight(t *testing.T) {
+	k := start(t)
+	for name, c := range map[string]struct {
+		size, pieces, weight float64
+		change               []map[string]any // one after the other
+		want                 string
+	}{
+		"the pieces of a package": {300, 0, 0, []map[string]any{{"default_unit": "pcs", "pieces_per_package": 6}}, "have, 6 pcs; 6 pcs, 6 pcs, 50 g each"},
+		"a package holds them":    {300, 0, 0, []map[string]any{{"default_unit": "pcs", "package_quantity": 6}}, "have, 6 pcs; 6 pcs, 6 pcs, 50 g each"},
+		"another weight":          {400, 10, 40, []map[string]any{{"default_unit": "pcs", "grams_per_piece": 50}}, "have, 8 pcs; 8 pcs, 8 pcs, 50 g each"},
+		"only the weight":         {300, 0, 0, []map[string]any{{"default_unit": "pcs", "grams_per_piece": 75}}, "have, 4 pcs; 4 pcs, 4 pcs, 75 g each"},
+		"both":                    {400, 10, 40, []map[string]any{{"default_unit": "pcs", "pieces_per_package": 4, "grams_per_piece": 50}}, "have, 8 pcs; 4 pcs, 4 pcs, 50 g each"},
+		"weighed again": {
+			400, 10, 40,
+			[]map[string]any{{"default_unit": "pcs"}, {"default_unit": "g", "grams_per_piece": 50}},
+			"have, 500 g; 500 g, 10 pcs, 50 g each",
+		},
+		"weighed as a package": {
+			400, 10, 40,
+			[]map[string]any{{"default_unit": "pcs"}, {"default_unit": "g", "package_quantity": 500}},
+			"have, 500 g; 500 g, 10 pcs, 50 g each",
+		},
+	} {
+		path := fmt.Sprintf("/api/fridge/products/%d", k.addProduct(t, counted(name, c.size, c.pieces, c.weight)).ID)
+		var now domain.Product
+		for _, change := range c.change {
+			now = call[domain.Product](t, k, http.MethodPatch, path, change)
+		}
+		if got := now.Level() + "; " + sizes(now.ProductDraft); got != c.want {
+			t.Errorf("%s = %s, want %s", name, got, c.want)
+		}
+	}
+}
+
 func TestTheAssistantCannotReplaceAProduct(t *testing.T) {
 	k := start(t)
 	k.runJobs(t)

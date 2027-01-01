@@ -108,9 +108,7 @@ type ProductChange struct {
 func (p Product) Changed(c ProductChange) (ProductDraft, Origin, error) {
 	d, origin := p.ProductDraft, p.Origin
 	if c.DefaultUnit != "" && c.DefaultUnit != d.DefaultUnit {
-		if d.GramsPerPiece == nil {
-			d.GramsPerPiece = c.GramsPerPiece
-		}
+		d.weigh(c)
 		if !d.ChangeUnit(c.DefaultUnit) {
 			return d, origin, fmt.Errorf("%w: say in grams_per_piece what one piece of %s weighs", ErrInvalid, d.Name)
 		}
@@ -141,6 +139,19 @@ func (p Product) Changed(c ProductChange) (ProductDraft, Origin, error) {
 		d.Fiber, d.FiberSource = c.Fiber, source
 	}
 	return d, origin, nil
+}
+
+// weigh finds out what a piece weighs after a change, still in the unit from before: everything else is converted with that.
+func (d *ProductDraft) weigh(c ProductChange) {
+	before, pieces := *d, c.Pieces
+	if c.DefaultUnit == inPieces {
+		pieces = cmp.Or(pieces, c.Package)
+	}
+	d.Pieces, d.GramsPerPiece = cmp.Or(pieces, d.Pieces), cmp.Or(c.GramsPerPiece, d.GramsPerPiece)
+	if d.DefaultUnit == inPieces && c.GramsPerPiece == nil && c.Package != nil && d.Pieces != nil { // its new size is in g
+		d.GramsPerPiece = cmp.Or(quotient(*c.Package, *d.Pieces), d.GramsPerPiece)
+	}
+	d.SettlePackage(&before)
 }
 
 // Purchase says which product bought items restock. Without ProductID a new product is created.
