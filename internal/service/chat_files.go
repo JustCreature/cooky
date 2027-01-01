@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"log/slog"
 
@@ -38,7 +37,6 @@ type fileProduct struct {
 // the decoded photos, with nil for each video.
 func attach(files []domain.ChatFile) ([]gemini.Attachment, []image.Image, error) {
 	attachments, photos := make([]gemini.Attachment, 0, len(files)), make([]image.Image, len(files))
-	size := 0
 	for i, f := range files {
 		a := gemini.Attachment{MIME: f.MIME, Data: f.Data}
 		if !f.IsVideo() {
@@ -51,11 +49,7 @@ func attach(files []domain.ChatFile) ([]gemini.Attachment, []image.Image, error)
 			}
 			a.MIME, photos[i] = "image/jpeg", photo
 		}
-		size += len(a.Data)
 		attachments = append(attachments, a)
-	}
-	if size > gemini.MaxAttachment {
-		return nil, nil, fmt.Errorf("%w: this is too much to look at, I can watch videos up to %d MB", domain.ErrInvalid, gemini.MaxAttachment>>20)
 	}
 	return attachments, photos, nil
 }

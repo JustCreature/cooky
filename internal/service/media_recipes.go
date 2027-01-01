@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -52,7 +51,7 @@ func (s *MediaRecipes) Start(ctx context.Context, id int64) error {
 	if drop.Download == domain.DownloadQueued { // a chat message instead of the video would lead to an invented recipe
 		return fmt.Errorf("%w: wait until the reel has finished downloading", domain.ErrConflict)
 	}
-	if _, err := s.sendable(ctx, drop); err != nil {
+	if err := readableDrop(drop); err != nil {
 		return err
 	}
 	if err := s.repo.QueueRecipe(ctx, id); err != nil {
@@ -181,29 +180,12 @@ func (s *MediaRecipes) FromFiles(ctx context.Context, wish string, files []domai
 	return s.assistant.write(ctx, s.video, request, domain.RecipeDraft{SourceType: "telegram"}, attachments...)
 }
 
-// sendable returns the path of the video, if there is one that is small enough for Gemini. It fails when there is
-// nothing to read a recipe from. It does not open the video, which can have many megabytes.
-func (s *MediaRecipes) sendable(ctx context.Context, drop domain.MediaDrop) (string, error) {
-	if drop.Platform == domain.PlatformYouTube {
-		return "", nil
+// readableDrop fails when there is nothing to read a recipe from. It does not open the video, which can have many megabytes.
+func readableDrop(drop domain.MediaDrop) error {
+	if drop.Platform != domain.PlatformYouTube && !drop.HasVideo && drop.Thumbnail == "" && drop.Caption == "" {
+		return errNothingToRead
 	}
-	if drop.HasVideo {
-		path, err := s.media.VideoPath(ctx, drop.ID)
-		if err != nil {
-			return "", err
-		}
-		file, err := os.Stat(path)
-		if err != nil {
-			return "", fmt.Errorf("read video: %w", err)
-		}
-		if file.Size() <= gemini.MaxAttachment {
-			return path, nil
-		}
-	}
-	if drop.Thumbnail == "" && drop.Caption == "" {
-		return "", errNothingToRead
-	}
-	return "", nil
+	return nil
 }
 
 var errNothingToRead = fmt.Errorf("%w: there is no video or caption yet to read the recipe from", domain.ErrInvalid)
@@ -213,16 +195,9 @@ func (s *MediaRecipes) attachments(ctx context.Context, drop domain.MediaDrop) (
 	if drop.Platform == domain.PlatformYouTube {
 		return []gemini.Attachment{{URL: drop.URL}}, nil
 	}
-	path, err := s.sendable(ctx, drop)
-	if err != nil {
-		return nil, err
-	}
-	if path != "" {
-		data, err := os.ReadFile(path) //nolint:gosec // our own media directory
-		if err != nil {
-			return nil, fmt.Errorf("read video: %w", err)
-		}
-		return []gemini.Attachment{{MIME: "video/mp4", Data: data}}, nil
+	if drop.HasVideo {
+		path, err := s.media.VideoPath(ctx, drop.ID)
+		return []gemini.Attachment{{MIME: "video/mp4", Path: path}}, err
 	}
 	if drop.Thumbnail != "" {
 		if picture, err := s.media.Picture(drop); err == nil {

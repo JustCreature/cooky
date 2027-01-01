@@ -259,8 +259,6 @@ func TestOnlyLinksGoToTheMediaTab(t *testing.T) {
 	}
 	k.remote.telegram.send(partnerA, video(map[string]any{"file_id": "video", "file_size": 30 << 20}))
 	k.waitForMessage(t, "Telegram bots can only receive files up to 20 MB")
-	k.remote.telegram.send(partnerB, video(map[string]any{"file_id": k.remote.addPhoto(make([]byte, 15<<20)), "mime_type": "video/mp4"}))
-	k.waitForMessage(t, "to 102: Sorry, that did not work: invalid: this is too much to look at, I can watch videos up to 14 MB")
 	k.remote.telegram.receive(partnerA, "/media")
 	k.waitForMessage(t, "to 101: Only links go to the Media tab")
 	k.photograph(t, "/media Our trip", "7", "", "")

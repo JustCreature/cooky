@@ -273,6 +273,21 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 	if err != nil {
 		return answer, err
 	}
+	forget := func() {}
+	defer func() { forget() }()
+	hold := func() error { // once for all questions about them
+		forget()
+		held, done, err := s.patient.Hold(ctx, attachments)
+		if err != nil {
+			forget = func() {}
+			return err
+		}
+		attachments, forget = held, done
+		return nil
+	}
+	if err := hold(); err != nil {
+		return answer, err
+	}
 	system, err := s.instructions(ctx, r)
 	if err != nil {
 		return answer, err
@@ -314,6 +329,9 @@ func (s *Operator) reply(ctx context.Context, r Request) (Answer, error) {
 			}
 			if len(all) > len(files) {
 				if attachments, w.photos, err = attach(all); err != nil {
+					return answer, err
+				}
+				if err := hold(); err != nil {
 					return answer, err
 				}
 				files = s.describe(ctx, all, w.photos)

@@ -25,6 +25,9 @@ case "$link" in
 *private*) echo "ERROR: login required" >&2; exit 1 ;;
 esac
 printf 'reel video data' > "$dir/video.mp4"
+case "$link" in
+*large*) dd if=/dev/zero of="$dir/video.mp4" bs=1048576 count=19 2>/dev/null ;;
+esac
 cp "$(dirname "$0")/thumb.jpg" "$dir/video.jpg"
 printf '{"title":"Video by chef","description":"Garlic toast\\nWith butter"}' > "$dir/video.info.json"
 `

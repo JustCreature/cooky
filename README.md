@@ -37,7 +37,7 @@ gets the last ones, the fridge, the shopping list, today's calendar and today's 
 Send photos or a video and say what they are for. The assistant looks at them together with your text and the conversation: "We ate this for
 breakfast, 50/50" goes into the diary with the values from the barcode or the nutrition table, "I want to cook this" becomes a recipe, and
 "What is that?" gets an answer. It can also look at what you sent in the last half hour, so "you should have added that" works. When it does
-not know what photos are for, it asks. Only links of YouTube videos and Instagram reels go to the Media tab. Videos can have up to 14 MB.
+not know what photos are for, it asks. Only links of YouTube videos and Instagram reels go to the Media tab. Videos in the chat can have up to 20 MB, because Telegram gives bots no larger files, and reels up to 100 MB.
 
 The barcode says which product it is, and the nutrition table on the package what is in it. When Open Food Facts says something else than the table, the table counts, and the app shows that it is
 less sure. Values that you have typed always stay.

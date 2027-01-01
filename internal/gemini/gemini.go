@@ -88,13 +88,15 @@ func (g *Gemini) For(task Task) *Client {
 	return &Client{shared: g, task: task}
 }
 
-// MaxAttachment is the size in bytes that fits into a request: 20 MB, minus the growth from base64.
+// MaxAttachment is the size in bytes that fits into a request: 20 MB, minus the growth from base64. Hold takes care of more.
 const MaxAttachment = 14 << 20
 
-// Attachment is a picture, a recording or a video that belongs to a question: either its data or the URL of a YouTube video.
+// Attachment is a picture, a recording or a video that belongs to a question: its data, a file on the disk, or the URL of a YouTube video or of a file that Google
+// already has.
 type Attachment struct {
 	MIME string
 	Data []byte
+	Path string
 	URL  string
 }
 
@@ -106,6 +108,11 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, schema, out an
 // Converse continues a conversation with an answer that follows the JSON schema, and decodes it into out. The attachments
 // belong to the first message.
 func (c *Client) Converse(ctx context.Context, system string, messages []domain.ChatMessage, schema, out any, attachments ...Attachment) error {
+	attachments, forget, err := c.Hold(ctx, attachments)
+	if err != nil {
+		return err
+	}
+	defer forget()
 	contents := conversation(messages)
 	contents[0].Parts = append(attached(attachments), contents[0].Parts...)
 	raw, err := first(ctx, c, purpose(system), func(ctx context.Context, model string, used *tokens) (string, error) {
@@ -150,9 +157,9 @@ func attached(attachments []Attachment) []*genai.Part {
 	for _, a := range attachments {
 		part := genai.NewPartFromBytes(a.Data, a.MIME)
 		if a.URL != "" {
-			part = genai.NewPartFromURI(a.URL, "video/mp4") // the video mode needs a type, although YouTube has none
+			part = genai.NewPartFromURI(a.URL, cmp.Or(a.MIME, "video/mp4")) // the video mode needs a type, although YouTube has none
 		}
-		if a.URL != "" || strings.HasPrefix(a.MIME, "video/") {
+		if a.MIME == "" || strings.HasPrefix(a.MIME, "video/") {
 			part.MediaProcessing = genai.MediaProcessingAuto // a long video would not fit into the tokens of a minute
 		}
 		parts = append(parts, part)
