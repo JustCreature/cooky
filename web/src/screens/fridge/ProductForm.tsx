@@ -11,7 +11,7 @@ import { Pills } from "../../ui/Pills";
 import { Sheet } from "../../ui/Sheet";
 import { showToast } from "../../ui/toast";
 import { useBusy } from "../../ui/useBusy";
-import { fillIn, type PackageField, packageOf, quietly, sizesOf, tidy } from "./package";
+import { asPackages, fillIn, type PackageField, packageOf, type Packages, quietly, recount, sizesOf, tidy } from "./package";
 import { choosePhoto, toBase64 } from "./photo";
 import { PhotoViewer } from "./PhotoViewer";
 import { categories, type Draft, pictureUrl, type Product, stocks } from "./products";
@@ -75,13 +75,14 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
   const [imageBefore] = useState(saved?.image);
   const newImage = draft.image !== imageBefore; // otherwise it is the one that the fridge shows now, also when somebody chooses another one meanwhile
   const image = newImage ? draft.image : saved?.image;
+  const showsPhotos = saved !== undefined && !newImage && (image !== undefined || saved.photo_count > 0); // without a picture, all of them can show other products as well
   const [photos, setPhotos] = useState(start.photos ?? []); // to save with it, behind its picture
   const [looking, setLooking] = useState(false);
   const [numbers, setNumbers] = useState(() => typed(start.draft));
   // The quantities are text while someone types, who may also write "1.5 kg". What is at home can be packages, too.
   const [home, setHome] = useState(start.draft.quantity === undefined ? "" : plainQuantity(start.draft.quantity));
   const [inPackages, setInPackages] = useState(false);
-  const [exactly, setExactly] = useState<{ text: string; quantity: number; size: number }>(); // 550 g are 0.73 packages, and these are not 547.5 g
+  const [exactly, setExactly] = useState<Packages>();
   const [pack, setPack] = useState(() => packageOf(start.draft));
   const [packed, setPacked] = useState<PackageField[]>([]); // the fields of the package that somebody has typed, in this order
   // The origin belongs to these numbers. As soon as someone types other ones, they are the person's own.
@@ -106,9 +107,18 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
 
   const setUnit = (unit: Unit, sizes = pack) => {
     const { default_unit: before } = draft;
+    const next = fillIn({ ...sizes, size: changeUnit(sizes.size, weighedIn(before), weighedIn(unit)) }, packed, unit);
     set({ default_unit: unit });
-    if (!inPackages) setHome(changeUnit(home, before, unit, parseAmount(sizes.weight)));
-    setPack(fillIn({ ...sizes, size: changeUnit(sizes.size, weighedIn(before), weighedIn(unit)) }, packed, unit));
+    setPack(next);
+    if (!inPackages) {
+      setHome(changeUnit(home, before, unit, parseAmount(sizes.weight)));
+      return;
+    }
+    const counted = recount(home, sizesOf(pack, before), sizesOf(next, unit), exactly);
+    if (!counted) return; // the form asks how much is in one
+    setHome(counted.text);
+    setExactly(counted.packages);
+    setInPackages(counted.inPackages);
   };
 
   const sizes = sizesOf(pack, draft.default_unit);
@@ -126,12 +136,11 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
     if (next === measure) return;
     setInPackages(next === "pack");
     if (next === "pack") {
-      const size = sizes.package_quantity;
-      const text = atHome === undefined || !size ? "" : plainQuantity(atHome / size);
-      setHome(text);
-      setExactly(atHome === undefined || !size ? undefined : { text, quantity: atHome, size });
+      const packages = atHome !== undefined && sizes.package_quantity ? asPackages(atHome, sizes.package_quantity) : undefined;
+      setHome(packages?.text ?? "");
+      setExactly(packages);
     } else {
-      const text = inPackages && atHome !== undefined ? plainQuantity(atHome) : home;
+      const text = !inPackages ? home : atHome === undefined ? "" : plainQuantity(atHome); // two packages are never 2 g
       set({ default_unit: next });
       setHome(changeUnit(text, draft.default_unit, next, sizes.grams_per_piece));
       setPack(fillIn({ ...pack, size: changeUnit(pack.size, weighedIn(draft.default_unit), weighedIn(next)) }, packed, next));
@@ -171,6 +180,7 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
     if (!file) return;
     run(async () => {
       const { name } = await unwrap(api.POST("/api/uploads", { body: { photo: await toBase64(file) } }));
+      if (newImage && draft.image) setPhotos([...photos, draft.image]); // the newest one is its picture, and the others stay behind it
       set({ image: name });
     });
   };
@@ -216,9 +226,9 @@ export function ProductForm({ start, scanned, products, onClose }: ProductFormPr
       <View style={styles.identity}>
         <Pressable
           role="button"
-          aria-label={!image ? "Add a picture" : saved && !newImage ? "All photos" : "Another picture"}
+          aria-label={showsPhotos ? "All photos" : image ? "Another picture" : "Add a picture"}
           disabled={busy}
-          onPress={() => (image && saved && !newImage ? setLooking(true) : void takePicture())}
+          onPress={() => (showsPhotos ? setLooking(true) : void takePicture())}
           style={styles.picture}
         >
           {image ? <Image aria-label="Product picture" source={{ uri: pictureUrl(image) }} style={StyleSheet.absoluteFill} /> : <Icon name="picture" color={color.muted} size={28} />}
