@@ -125,7 +125,11 @@ func (s *Assistant) write(ctx context.Context, g *gemini.Client, wish string, te
 			item.StoreCategory = "other"
 		}
 	}
-	return s.recipes.Create(ctx, draft)
+	recipe, err := s.recipes.Create(ctx, draft)
+	if err != nil {
+		return recipe, err
+	}
+	return s.recipes.Estimated(ctx, recipe.ID)
 }
 
 // recipeRules has the language, the goods and the products of the household.

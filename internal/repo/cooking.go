@@ -17,7 +17,7 @@ type Served struct {
 	Since   string // the day on which they began to cook
 	On      string // the day in the diary
 	Eaten   []domain.MacroEntry
-	Unknown []domain.DishPart   // what the recipe has in it, too, but nobody can weigh
+	Unknown []domain.DishPart   // what the recipe has in it, too, but nobody knows or can weigh
 	Keep    *domain.RecipeDraft // when it becomes a new recipe
 }
 
@@ -59,8 +59,8 @@ func activeSession(ctx context.Context, q querier) (*domain.Session, error) {
 	}
 	s.Used, err = collect(ctx, q, func(rows *sql.Rows) (domain.Used, error) {
 		var u domain.Used
-		return u, rows.Scan(all(&u.ID, &u.ProductID, &u.Name, &u.Grams, macroFields(&u.Macros), &u.Source, &u.Confidence)...)
-	}, `SELECT id, product_id, name, grams_used, `+macroColumns+`, source, confidence FROM session_ingredients WHERE session_id = ? ORDER BY id`, s.ID)
+		return u, rows.Scan(all(&u.ID, &u.ProductID, &u.Name, &u.Grams, macroFields(&u.Macros), &u.Source, &u.Confidence, &u.IsEstimated)...)
+	}, `SELECT id, product_id, name, grams_used, `+macroColumns+`, source, confidence, is_estimated FROM session_ingredients WHERE session_id = ? ORDER BY id`, s.ID)
 	return &s, err
 }
 
@@ -116,9 +116,9 @@ func insertTimer(ctx context.Context, tx *sql.Tx, sessionID int64, t domain.Time
 }
 
 func insertUsed(ctx context.Context, tx execer, sessionID int64, u domain.Used) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO session_ingredients (session_id, product_id, name, grams_used, `+macroColumns+`, source, confidence)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		all(sessionID, u.ProductID, u.Name, u.Grams, macroValues(u.Macros), u.Source, u.Confidence)...); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_ingredients (session_id, product_id, name, grams_used, `+macroColumns+`, source, confidence, is_estimated)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		all(sessionID, u.ProductID, u.Name, u.Grams, macroValues(u.Macros), u.Source, u.Confidence, u.IsEstimated)...); err != nil {
 		return fmt.Errorf("create used product: %w", err)
 	}
 	return nil

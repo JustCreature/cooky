@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,7 @@ type geminiFake struct {
 	gated  string                       // only answers to questions that contain this
 	doubt  string                       // nobody is sure about questions that contain this
 	likely string                       // the same, but one answer is more likely
+	foods  map[string][7]float64        // what 100 g have that are in no fridge: kcal, protein, fat, carbs, fiber, and the grams of a piece and of a package
 
 	waiting atomic.Int32 // requests at the gate
 }
@@ -95,6 +97,37 @@ func (g *geminiFake) decide(body []byte) map[string]any {
 	return map[string]any{"answers": answers}
 }
 
+// eats makes Gemini know some food: its kcal, and then the other values.
+func (g *geminiFake) eats(name string, values ...float64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.foods == nil {
+		g.foods = map[string][7]float64{}
+	}
+	var all [7]float64
+	copy(all[:], values)
+	g.foods[name] = all
+}
+
+// estimate answers only about the food that a test has named.
+func (g *geminiFake) estimate(body []byte) string {
+	foods := []map[string]any{}
+	for name, values := range g.foods {
+		before, _, found := strings.Cut(string(body), `,\"name\":\"`+name+`\"}`)
+		if !found {
+			continue
+		}
+		number, _ := strconv.Atoi(before[strings.LastIndex(before, ":")+1:])
+		foods = append(foods, map[string]any{
+			"number": number, "kcal_100g": values[0], "protein_100g": values[1], "fat_100g": values[2], "carbs_100g": values[3], "fiber_100g": values[4],
+			"piece_grams": values[5], "package_grams": values[6], "confidence": 80,
+		})
+	}
+	text, _ := json.Marshal(map[string]any{"foods": foods})
+	raw, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"role": "model", "parts": []any{map[string]any{"text": string(text)}}}}}})
+	return string(raw)
+}
+
 // unplanned ends operate.
 func (g *geminiFake) unplanned() {
 	g.mu.Lock()
@@ -134,9 +167,12 @@ func (g *geminiFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/decisions") {
 		model = "decide"
 	}
+	if g.all = append(g.all, string(body)); strings.Contains(string(body), "piece_grams") && g.broken[model] == 0 { // the app asks that by itself
+		_, _ = io.WriteString(w, g.estimate(body))
+		return
+	}
 	g.models = append(g.models, model)
 	g.asked = string(body)
-	g.all = append(g.all, g.asked)
 	w.Header().Set("Content-Type", "application/json")
 	if status := g.broken[model]; status != 0 {
 		w.WriteHeader(status)

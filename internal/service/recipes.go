@@ -21,6 +21,12 @@ type Recipes struct {
 	products *repo.Products
 	hub      *events.Hub
 	now      func() time.Time
+
+	// Estimates knows the calories of what is not in the fridge. The fridge needs the recipes, so it comes later.
+	Estimates interface {
+		Complete(context.Context) // waits
+		Wake()                    // does not
+	}
 }
 
 // NewRecipes returns a Recipes service.
@@ -80,6 +86,13 @@ func (s *Recipes) Create(ctx context.Context, d domain.RecipeDraft) (domain.Reci
 		return domain.Recipe{}, err
 	}
 	s.hub.Publish(TopicRecipes)
+	s.Estimates.Wake()
+	return s.Get(ctx, id)
+}
+
+// Estimated returns a recipe with all its calories, also when that takes a moment because it has something in it that nobody has asked about yet.
+func (s *Recipes) Estimated(ctx context.Context, id int64) (domain.Recipe, error) {
+	s.Estimates.Complete(ctx)
 	return s.Get(ctx, id)
 }
 
@@ -224,6 +237,7 @@ func (s *Recipes) edited(ctx context.Context, edit func([]domain.Product) error)
 	for _, topic := range []string{TopicRecipes, TopicFridge, TopicCooking, TopicMacros} { // the diary follows an improvisation
 		s.hub.Publish(topic)
 	}
+	s.Estimates.Wake()
 	return nil
 }
 

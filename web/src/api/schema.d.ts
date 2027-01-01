@@ -2194,6 +2194,8 @@ export interface components {
              * @description Grams in the whole dish. 0 when nobody knows the weight
              */
             in_dish: number;
+            /** @description The fridge does not have it, so its calories are estimated */
+            is_estimated?: boolean;
             /** Format: double */
             kcal: number;
             /**
@@ -2699,6 +2701,8 @@ export interface components {
             amount: number;
             /** Format: int64 */
             readonly id?: number;
+            /** @description The fridge does not have it, so its calories are estimated */
+            readonly is_estimated?: boolean;
             name: string;
             /**
              * Format: int64
@@ -3494,7 +3498,7 @@ export interface components {
             est_total_sec: number;
             /** @description Every ingredient is at home */
             from_fridge: boolean;
-            /** @description The fridge knows the calories of at least one ingredient */
+            /** @description The calories of at least one ingredient are known or estimated */
             has_nutrition: boolean;
             /** Format: int64 */
             id: number;
@@ -3513,7 +3517,7 @@ export interface components {
              * @description How long it took last time
              */
             last_actual_sec?: number;
-            /** @description Of the whole dish, calculated from the fridge products */
+            /** @description Of the whole dish, calculated from the products of the fridge, and estimated for what is not in there */
             nutrition: components["schemas"]["Nutrition"];
             /** Format: int64 */
             servings: number;
@@ -3566,7 +3570,7 @@ export interface components {
             est_total_sec: number;
             /** @description Every ingredient is at home */
             from_fridge: boolean;
-            /** @description The fridge knows the calories of at least one ingredient */
+            /** @description The calories of at least one ingredient are known or estimated */
             has_nutrition: boolean;
             /** Format: int64 */
             id: number;
@@ -3652,7 +3656,7 @@ export interface components {
             status: "active" | "completed" | "abandoned";
             /** @description One per recipe step, in order */
             timers: components["schemas"]["Timer"][];
-            /** @description Fridge products that went into the dish */
+            /** @description What went into the dish: products of the fridge, and estimated food that is not in there */
             used: components["schemas"]["Used"][];
         };
         Settings: {
@@ -4025,6 +4029,8 @@ export interface components {
             grams: number;
             /** Format: int64 */
             id: number;
+            /** @description The fridge does not have it, so its calories are estimated */
+            is_estimated?: boolean;
             /** Format: double */
             kcal: number;
             name: string;

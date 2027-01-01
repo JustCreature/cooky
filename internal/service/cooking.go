@@ -50,35 +50,14 @@ func (s *Cooking) Start(ctx context.Context, recipeID int64) error {
 	if err != nil {
 		return err
 	}
-	if err := s.repo.Start(ctx, recipe, likelyUsed(recipe, products), s.now().In(s.zone)); err != nil {
+	// What the recipe uses is a suggestion, so that people only have to correct what they did differently.
+	if err := s.repo.Start(ctx, recipe, recipe.Uses(products), s.now().In(s.zone)); err != nil {
 		return err
 	}
 	for _, topic := range []string{TopicCooking, TopicFridge, TopicMacros} { // an improvisation may have been paused
 		s.hub.Publish(topic)
 	}
 	return nil
-}
-
-// likelyUsed suggests the amounts of the recipe, so that people only have to correct what they did differently.
-func likelyUsed(recipe domain.Recipe, products []domain.Product) []domain.Used {
-	var used []domain.Used
-	for _, i := range recipe.Ingredients {
-		for _, p := range products {
-			if i.ProductID == nil || *i.ProductID != p.ID {
-				continue
-			}
-			grams, ok := p.Grams(i.Amount, i.Unit)
-			if !ok || grams <= 0 {
-				continue
-			}
-			if at := slices.IndexFunc(used, func(u domain.Used) bool { return u.IsOf(p.ID) }); at >= 0 {
-				used[at] = p.Used(used[at].Grams + grams) // butter for the dough and for the glaze
-			} else {
-				used = append(used, p.Used(grams))
-			}
-		}
-	}
-	return used
 }
 
 // improve makes the recipe do what people do with the dish, because they find out while they cook how it should be. The dish follows its recipe.
@@ -152,8 +131,13 @@ func (s *Cooking) CorrectUsed(ctx context.Context, id int64, grams float64, only
 					return err
 				}
 			}
-		} else if u.Grams > 0 {
-			u.Macros = u.Times(grams / u.Grams)
+		} else {
+			if !onlyNow {
+				if _, err := s.improve(ctx, session, func(r domain.Recipe) []domain.IngredientChange { return r.Scaled(u.Name, grams/u.Grams) }); err != nil {
+					return err
+				}
+			}
+			u = u.Of(grams)
 		}
 		u.Grams = grams
 		return s.changed(s.repo.UpdateUsed(ctx, u))
@@ -171,10 +155,10 @@ func (s *Cooking) RemoveUsed(ctx context.Context, id int64, onlyNow bool) error 
 	if at < 0 {
 		return domain.ErrNotFound
 	}
-	if product := session.Used[at].ProductID; !onlyNow && product != nil {
+	if used := session.Used[at]; !onlyNow {
 		if _, err := s.improve(ctx, session, func(r domain.Recipe) (gone []domain.IngredientChange) {
 			for _, i := range r.Ingredients {
-				if i.IsOf(*product) {
+				if used.ProductID != nil && i.IsOf(*used.ProductID) || i.IsNamed(used) {
 					gone = append(gone, domain.IngredientChange{ID: i.ID, Remove: true})
 				}
 			}

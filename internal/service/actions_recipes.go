@@ -43,7 +43,9 @@ func (s *Actions) SaveRecipe(ctx context.Context, in domain.SaveRecipe) (domain.
 			draft.Steps = append(draft.Steps, domain.Step{Title: cmp.Or(strings.TrimSpace(step.Title), fmt.Sprintf("%d", n+1)), Text: strings.TrimSpace(step.Text), EstTimerSec: seconds})
 		}
 		draft.EstTotalSec = max(draft.EstTotalSec, timers)
-		recipe, err = s.Recipes.Create(ctx, draft)
+		if recipe, err = s.Recipes.Create(ctx, draft); err == nil {
+			recipe, err = s.Recipes.Estimated(ctx, recipe.ID)
+		}
 	}
 	if err != nil {
 		return domain.Outcome{}, err
@@ -206,7 +208,7 @@ func (s *Actions) ChangeRecipe(ctx context.Context, in domain.ChangeRecipe) (dom
 		}
 		sentences = append(sentences, k.l.say("Changed in %s: %s.", before.Title, strings.Join(facts, ", ")))
 	}
-	after, err := s.Recipes.Get(ctx, before.ID)
+	after, err := s.Recipes.Estimated(ctx, before.ID)
 	if err != nil {
 		return domain.Outcome{}, err
 	}

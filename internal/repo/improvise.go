@@ -211,7 +211,7 @@ func settle(ctx context.Context, tx *sql.Tx, id int64) error {
 	if err := correctDish(ctx, tx, *i.DishID, domain.Differences(parts, draft.Contents(products))); err != nil {
 		return err
 	}
-	return setUnknown(ctx, tx, *i.DishID, draft.Unknown(products))
+	return setApart(ctx, tx, *i.DishID, draft.Apart(products))
 }
 
 // Finish pauses an improvisation. With a meal, the diary has who ate how much of it, instead of what it said about this dish before. Without one,

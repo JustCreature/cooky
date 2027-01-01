@@ -110,6 +110,8 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 	stores := service.NewStores(repo.NewStores(db), fridge, quick, judge, uploads, settings, hub, ctx.Done())
 	assistant := service.NewAssistant(writing, talking, quick, recipes, cooking, fridge, settings, ctx.Done())
 	mediaRecipes := service.NewMediaRecipes(assistant, media, watching)
+	estimator := service.NewEstimator(repo.NewEstimates(db), fridge, quick, settings, hub)
+	recipes.Estimates = estimator
 	scanner := service.NewScanner(productRepo, &foodfacts.Client{HTTP: client, BaseURL: cfg.FactsURL}, quick, matcher, uploads, settings, fridge)
 	macros := service.NewMacros(repo.NewMacros(db), productRepo, recipes, scanner, hub)
 
@@ -129,7 +131,7 @@ func New(ctx context.Context, cfg config.Config, db *sql.DB, web http.Handler, n
 
 	var notify func(context.Context, string) error
 	infos := service.NewProductInfos(productRepo, quick, settings, hub)
-	jobs := []func(context.Context){uploads.Run, infos.Run, improviser.Run}
+	jobs := []func(context.Context){uploads.Run, infos.Run, estimator.Run, improviser.Run}
 	if book != nil {
 		jobs = append(jobs, book.Run)
 	}

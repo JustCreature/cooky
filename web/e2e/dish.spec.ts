@@ -110,3 +110,20 @@ test("whose diary it is stays in sight", async ({ page, request }) => {
   await expect(header).toBeInViewport({ ratio: 1 });
   await expect(header.getByRole("radio", { name: "Person 1" })).toBeChecked();
 });
+
+test("food that is not in the fridge has an AI star, in the recipe and in the diary", async ({ page, request }) => {
+  const id = await addRecipe(request, "Roast", [["Brisket", 1000, "g"], ["Salt", 0, "g"]]);
+  // There is no Gemini in these tests, so its estimate is added to the answer of the app.
+  await page.route(`**/api/recipes/${id}`, async (route) => {
+    const answer = await route.fetch();
+    if (!answer.ok()) return route.fulfill({ response: answer }); // it is deleted after the test
+    const recipe = await answer.json();
+    recipe.ingredients[0].is_estimated = true;
+    recipe.nutrition = { ...recipe.nutrition, kcal: 2200, protein: 190, source: "estimate", confidence: 80, missing: [] };
+    await route.fulfill({ json: recipe });
+  });
+  await page.goto(`/#cook/${id}`);
+  await expect(page.getByRole("img", { name: "The calories of Brisket are estimated" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "The calories of Salt are estimated" })).toBeHidden(); // "to taste"
+  await expect(page.getByText("1100 kcal · 95 g protein per serving")).toBeVisible();
+});

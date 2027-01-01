@@ -28,6 +28,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   `in_packages` only says how people count a product. The quantity itself is always in `default_unit`.
 - An amount is in g or ml, pieces (`pcs`) or packages (`pack`), as far as the product knows them. Only `ProductDraft.Grams` and `InUnit` convert. Of package size, pieces and the weight of one, two give the third
   (`SettlePackage`): what somebody has just typed counts, and otherwise what is printed on the package. A typed size survives the next scan (`LearnPackage`).
+- Everything that somebody eats or cooks has calories, because counting them is a main purpose of the app. What the fridge does not know is estimated by name (`Estimator`, `food_estimates`), once for all recipes, and shown with the
+  AI star (`is_estimated`). Dishes, the pot on the stove and improvisations use the same rule (`Recipe.Uses`), and a dish whose calories come later gets them in the diary, too.
 - A dish in the diary is a record of its own (`dishes`, `dish_parts`), which everybody eats a `portion` of. `eaten_parts` has only what somebody ate more or less
   of. So a recipe can change or go without changing the past, and one correction of the dish (`Macros.CorrectDish`) is right for both people and the fridge.
 - Food leaves the fridge in `Cooking.Finish`, with a product in the diary, and with a recipe that nobody cooked in the app: once, with its dish (`dishes.is_logged`), which goes with its last entry and gives everything back

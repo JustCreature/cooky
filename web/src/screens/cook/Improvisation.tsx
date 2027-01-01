@@ -7,6 +7,7 @@ import { spent } from "../../cooking/timers";
 import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { Button, Card, CardHeader, Field, Note } from "../../ui/controls";
+import { Estimated } from "../../ui/Estimated";
 import { readAmount } from "../../ui/numbers";
 import { clockTime } from "../../ui/time";
 import { Scroller } from "../../ui/Scroller";
@@ -211,6 +212,7 @@ function Ingredient({ id, item }: { id: number; item: Improvised["ingredients"][
   return (
     <View style={styles.line}>
       <Text style={[styles.text, styles.fill]}>{item.name}</Text>
+      {item.is_estimated && <Estimated name={item.name} />}
       <Field
         aria-label={`Amount of ${item.name}`}
         inputMode="decimal"

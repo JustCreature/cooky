@@ -9,6 +9,7 @@ import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { copyText } from "../../ui/clipboard";
 import { Button, Card, CardHeader, Note } from "../../ui/controls";
+import { Estimated } from "../../ui/Estimated";
 import { Icon } from "../../ui/Icon";
 import { describeOrigin } from "../../ui/origin";
 import { Scroller } from "../../ui/Scroller";
@@ -183,6 +184,7 @@ function Ingredients({ recipe }: { recipe: Recipe }) {
               <Text style={styles.name}>{item.name}</Text>
               {lacks && <Text style={styles.missing}>{lackOf(lacks.reason, quantity)}</Text>}
             </View>
+            {item.is_estimated && <Estimated name={item.name} />}
             {item.amount > 0 && <Text style={styles.amount}>{quantity}</Text>}
           </View>
         );

@@ -301,7 +301,7 @@ func eaten(n domain.NewEntry) (float64, error) {
 }
 
 func (s *Macros) fromRecipe(ctx context.Context, entry domain.MacroEntry, n domain.NewEntry) (domain.LoggedEntry, error) {
-	recipe, err := s.recipes.Get(ctx, n.RecipeID)
+	recipe, err := s.recipes.Estimated(ctx, n.RecipeID)
 	if err != nil {
 		return domain.LoggedEntry{}, err
 	}

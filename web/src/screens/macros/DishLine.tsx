@@ -7,6 +7,7 @@ import { open } from "../../shell/tabs";
 import { color } from "../../theme";
 import { Chooser } from "../../ui/Chooser";
 import { Button, Field } from "../../ui/controls";
+import { Estimated } from "../../ui/Estimated";
 import { readAmount } from "../../ui/numbers";
 import { Sheet } from "../../ui/Sheet";
 import { useBusy } from "../../ui/useBusy";
@@ -39,6 +40,7 @@ export function DishParts({ entry, eater, onEdit }: { entry: Entry; eater: strin
       {parts.map((part) => (
         <Pressable key={part.id} role="button" aria-label={`Correct ${part.name}`} onPress={() => setCorrecting(part)} style={styles.part}>
           <Text style={[styles.name, part.grams === 0 && !part.missing && styles.left]}>{part.name}</Text>
+          {part.is_estimated && <Estimated name={part.name} />}
           <Text style={[styles.detail, part.missing && styles.missing]}>{describe(part)}</Text>
           <Text style={styles.kcal}>{part.missing ? "?" : Math.round(part.kcal)}</Text>
         </Pressable>

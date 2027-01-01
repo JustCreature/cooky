@@ -10,8 +10,8 @@ import (
 	"github.com/JustCreature/cooky/internal/domain"
 )
 
-// The last two columns are true when an ingredient adds calories that the fridge knows (the same rules as Ingredient.part
-// in the domain), and when every ingredient with an amount is at home. "To taste" lines do not count.
+// The last two columns are true when an ingredient adds calories that the fridge knows or that are estimated (the same rules as
+// Ingredient.used in the domain), and when every ingredient with an amount is at home. "To taste" lines do not count.
 // atHome is the same rule as ProductDraft.Lacks: a known quantity decides, otherwise the level does. What nobody can convert is NULL.
 const atHome = `coalesce(p.quantity >= round(CASE i.unit WHEN p.default_unit THEN i.amount WHEN 'pack' THEN i.amount * p.package_quantity ELSE
 	i.amount * CASE i.unit WHEN 'tbsp' THEN 15 WHEN 'tsp' THEN 5 WHEN 'pcs' THEN p.grams_per_piece ELSE 1 END
@@ -20,7 +20,10 @@ const atHome = `coalesce(p.quantity >= round(CASE i.unit WHEN p.default_unit THE
 const summaryColumns = `id, title, is_planned, is_cooked, is_favorite, is_locked, is_draft, servings, est_total_sec, last_actual_sec,
 	EXISTS (SELECT 1 FROM recipe_ingredients i JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND p.source <> 'shopping' AND p.kcal_100g > 0
-		AND CASE i.unit WHEN 'pcs' THEN p.grams_per_piece WHEN 'pack' THEN p.package_quantity ELSE 1 END IS NOT NULL),
+		AND CASE i.unit WHEN 'pcs' THEN p.grams_per_piece WHEN 'pack' THEN p.package_quantity ELSE 1 END IS NOT NULL)
+	OR EXISTS (SELECT 1 FROM recipe_ingredients i JOIN food_estimates e ON e.name = i.name
+		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND i.product_id IS NULL AND e.kcal_100g > 0
+		AND CASE i.unit WHEN 'pcs' THEN e.piece_grams WHEN 'pack' THEN e.package_grams ELSE 1 END > 0),
 	EXISTS (SELECT 1 FROM recipe_ingredients i WHERE i.recipe_id = recipes.id AND i.amount > 0)
 	AND NOT EXISTS (SELECT 1 FROM recipe_ingredients i LEFT JOIN fridge_products p ON p.id = i.product_id
 		WHERE i.recipe_id = recipes.id AND i.amount > 0 AND NOT coalesce(` + atHome + `, 0))`
@@ -80,7 +83,10 @@ func getRecipe(ctx context.Context, q querier, id int64) (domain.Recipe, error) 
 		var i domain.Ingredient
 		return i, rows.Scan(&i.ID, &i.ProductID, &i.Name, &i.Amount, &i.Unit, &i.StoreCategory)
 	}, "SELECT id, product_id, name, amount, unit, store_category FROM recipe_ingredients WHERE recipe_id = ? ORDER BY id", id)
-	return recipe, err
+	if err != nil {
+		return recipe, err
+	}
+	return recipe, suppose(ctx, q, recipe.Ingredients)
 }
 
 // Create stores a recipe with its ingredients and returns the new id.
