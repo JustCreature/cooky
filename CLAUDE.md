@@ -107,7 +107,7 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
   recipe makes another one (`written_id`). Since the first pause it has a dish in the diary, and `settle` in the repo makes that and the fridge follow every change, also a split or a merge.
 - Notes of an improvisation are stored at once, and `Improviser.Run` reads them after a pause of speech (`NOTE_PAUSE`), because half a sentence means something else. Gemini quotes the words that say how much (`notedIngredient.Said`), and without
   such words the amount stays 0: told only "never guess", models took all of the package. The app does the sums. What nobody has said is in `questions`, which the assistant asks.
-- "Pause" keeps a timer and "stop" removes it. A countdown that does not run has `left_seconds` instead of `ends_at`; without both, a timer is a stopwatch
+- "Pause" keeps a timer and "stop" removes it, and for an hour it can come back (`Timers.Restore`). "Those two" are the last ones that were talked about, never all (`voiceWish.those`). A countdown that does not run has `left_seconds` instead of `ends_at`; without both, a timer is a stopwatch
   (`KitchenTimer.CountsDown`). A model sometimes sends the same call twice at once, and `Voice.answer` does it only once.
 - The form of a product fits on the screen of the iPad without scrolling, with one line for each topic. What is at home can be typed in g, ml, pieces or packages, and the others are calculated (`equalTo`). Rounding never changes
   what is there: 0.73 packages stay 550 g until somebody types another number.

@@ -238,8 +238,8 @@ type LookUp struct {
 
 // ControlTimers does something with timers.
 type ControlTimers struct {
-	What    string `json:"what" enum:"start,prepare,stopwatch,pause,continue,stop,remove,left,add,warn,rename" doc:"start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name"`
-	Name    string `json:"name,omitempty" maxLength:"60" doc:"Of the timer, such as Eggs, when they have said one"`
+	What    string `json:"what" enum:"start,prepare,stopwatch,pause,continue,stop,remove,restore,left,add,warn,rename" doc:"start: it runs for these minutes. prepare: it waits until somebody starts it, and without minutes it is a stopwatch. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. restore: what was stopped or removed by mistake comes back. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left, or when a stopwatch has counted them. rename: it gets new_name"`
+	Name    string `json:"name,omitempty" maxLength:"60" doc:"Of the timer, such as Eggs, when they have said one. Several have commas between them: those two are the last two that you have talked about"`
 	Minutes int    `json:"minutes,omitempty" minimum:"-1440" maximum:"1440" doc:"With pause, continue, stop and left only to say which timer: the one with 3 minutes"`
 	Seconds int    `json:"seconds,omitempty" minimum:"-3600" maximum:"3600"`
 	All     bool   `json:"all,omitempty" doc:"All timers"`

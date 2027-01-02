@@ -3,12 +3,13 @@ import { useSyncExternalStore } from "react";
 import { showError, showToast } from "../ui/toast";
 import { type Conversation, converse, type Dialogue, follow, silence, type VoiceEvent } from "./conversation";
 import { Ears } from "./ears";
-import { holdMicrophone, onMicrophoneHeld, openMicrophone, soundContext, speak } from "./microphone";
+import { holdMicrophone, onMicrophoneHeld, openMicrophone, renewSoundContext, soundContext, speak } from "./microphone";
 import { Downsampler } from "./pcm";
 
 const onKey = "assistant-on";
 const readable = 15_000; // milliseconds that an answer stays on the screen
 const rest = 60_000; // until the next try when Gemini cannot talk
+const deaf = 3000; // milliseconds without any sound, not even the noise of a quiet room: then the microphone does not work
 
 export interface Assistant {
   on: boolean;
@@ -43,6 +44,8 @@ let conversation: Conversation | undefined;
 let held = false; // somebody records something else
 let restUntil = 0;
 let fading: number | undefined;
+let soundAt = 0; // when the microphone has delivered the last sound
+let listening: number | undefined; // the timer that waits for it
 
 /** Starts to talk with Gemini: at once after a tap, and otherwise with the sentence that somebody is just saying. */
 function talk(tapped: boolean) {
@@ -82,7 +85,30 @@ function hear(sound: Int16Array<ArrayBuffer>) {
   } else if (ears.talking && !state.alone && Date.now() > restUntil) talk(false);
 }
 
-async function open(tapped: boolean) {
+/**
+ * After a tap, people talk at once, and nobody notices that the microphone is silent. So it gets one more chance with everything new. When that does not
+ * help, they have to know, because they would only talk to themselves.
+ */
+function expectSound(again: boolean) {
+  const since = Date.now();
+  window.clearTimeout(listening);
+  listening = window.setTimeout(() => {
+    if (!state.on || held || soundAt >= since) return;
+    closeMicrophone?.();
+    closeMicrophone = undefined;
+    hangUp();
+    if (again) {
+      turnOff();
+      showToast("The microphone is silent. Close the app and open it again.");
+      return;
+    }
+    renewSoundContext();
+    set({ microphone: "starting", dialogue: silence });
+    open(true, true).catch(failed);
+  }, deaf);
+}
+
+async function open(tapped: boolean, again = false) {
   const mine = ++attempt;
   const context = soundContext();
   void context.resume();
@@ -90,7 +116,10 @@ async function open(tapped: boolean) {
   ears = new Ears();
   const close = await openMicrophone(
     context,
-    (samples) => hear(sampler.feed(samples)),
+    (samples) => {
+      if (samples.some((sample) => sample !== 0)) soundAt = Date.now();
+      hear(sampler.feed(samples));
+    },
     () => void reopen(),
   ).catch((error: unknown) => {
     if (mine === attempt) throw error;
@@ -100,7 +129,9 @@ async function open(tapped: boolean) {
   const awake = () => state.on && set({ microphone: context.state === "running" ? "works" : "asleep" });
   context.onstatechange = awake;
   awake();
-  if (tapped) talk(true);
+  if (!tapped) return;
+  talk(true);
+  expectSound(again);
 }
 
 /** The system has taken the microphone away, for example for a call. It gives it back when somebody looks at the app again. */
@@ -131,6 +162,7 @@ export function tapAssistant() {
 
 function turnOff() {
   attempt++;
+  window.clearTimeout(listening);
   localStorage.removeItem(onKey);
   set({ on: false });
   hangUp();

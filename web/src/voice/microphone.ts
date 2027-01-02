@@ -31,6 +31,12 @@ export function soundContext(): AudioContext {
   return context;
 }
 
+/** Starts again with a new context. After a call or a long pause, the old one can say that it runs, and stay silent. */
+export function renewSoundContext(): void {
+  void context?.close().catch(() => undefined);
+  context = undefined;
+}
+
 /** One question for the microphone, and how many use what came of it. */
 interface Microphone {
   stream: Promise<MediaStream>;

@@ -29,6 +29,7 @@ const (
 	voicePrepare = "prepare"
 	voiceWarn    = "warn"
 	voiceWatch   = "stopwatch"
+	voiceRestore = "restore"
 	voiceNote    = "note"
 	voiceAnswer  = "answer"
 	voiceApp     = "app"
@@ -38,14 +39,17 @@ const (
 const (
 	voiceKinds = `- "next": the current step of the recipe is finished. "repeat": read it again. "start": start its timer, or any timer that was paused or prepared.
 - "timer": start a new timer that does not belong to a step, also a reminder in some minutes, such as "10 minutes for the eggs". "minutes" and
-  "seconds" say how long, or are 0 when they do not say it. "stopwatch": start to count up until somebody stops it, such as "time the dough".
-  "prepare": like "timer", but it waits until they start it. For these three, "timer" is a short name in the language that you answer in, such as "Eggs". It
+  "seconds" say how long, or are 0 when they do not say it. "stopwatch": start to count up until somebody stops it, such as "time the dough". One that
+  runs already is never started again: "at two minutes on the stopwatch" is "warn".
+  "prepare": like "timer" or "stopwatch", but it waits until they start it: "don't start it yet". An open-ended one has no time, and "text" says "open-ended". For these three, "timer" is a short name in the language that you answer in, such as "Eggs". It
   comes from the words that they have just said about this new timer. When they say none, it is empty: never give it the name of an earlier timer.
 - "pause": pause a timer that they want to continue later. "stop": they do not need a timer any more: stop, remove or cancel it, or silence its alarm.
   "left": how much time is left, or how much a stopwatch has counted. "adjust": change a timer; "minutes" and "seconds" say by how much, negative for
   less time. "warn": tell them before a timer is over, such as "tell me when one minute is left", or when a stopwatch has got so far, such as "tell me when ten minutes have passed";
   "minutes" and "seconds" say how much is left or has passed then.
-  For these five and "start", "timer" is the name of the one they mean, as it is written below, "all" when they mean all of them, or empty when they name none. When they
+  "restore": bring back what was stopped or removed by mistake, such as "no, not that one" or "bring timer 1 back".
+  For these six and "start", "timer" is the name of the one they mean, as it is written below, "all" when they mean all of them, or empty when they name none. Several have
+  commas between them: "remove those two" is "Timer 2, Timer 3", the two that you have just talked about, and not "all". When they
   name one by its time, such as "stop the 3 minutes timer", "minutes" say that.
 - "note": only about an improvisation, which is a dish without a recipe: what they do with it, what they add and how much of it, or a correction of that. "text" is all of it, in their words. "dish" is the name of
   the improvisation, as it is written below, when they name another one than the one that they cook now: "the salad had 50 g of cheese" is about a paused "Greek salad". Otherwise it is empty. Who has
@@ -92,6 +96,8 @@ type voiceWish struct {
 	Minutes int    `json:"minutes"`
 	Seconds int    `json:"seconds"`
 	All     bool   `json:"-"` // timers
+	Open    bool   `json:"-"` // a timer without an end
+	Last    string `json:"-"` // what the app has said before that
 	Gone    bool   `json:"-"` // a stopwatch leaves the screen as well
 	Exact   string `json:"-"` // what the microphone has heard, when Heard are the words of a model
 	Partly  bool   `json:"-"` // another wish has come from the same words
@@ -202,6 +208,9 @@ func (s *Voice) act(ctx context.Context, wish voiceWish) (domain.VoiceReply, err
 	case voiceNothing:
 		reply.Text = l.say("Sorry, I did not understand that.")
 	default:
+		if before, err := s.operator.chats.Last(ctx, kitchenChat, 1); err == nil && len(before) > 0 && s.operator.now().Sub(before[0].At) < sameTalk {
+			wish.Last = before[0].Text
+		}
 		var reading bool
 		if reply.Text, reading, err = s.clock.do(ctx, wish, l); reading { // unlike the fixed replies, the recipe exists in every language of a kitchen
 			reply.Language = settings.Language
@@ -400,7 +409,7 @@ func (s *Voice) understand(ctx context.Context, sentence string, recording []byt
 	}
 	schema := object(map[string]any{
 		"heard": text(), "text": text(), "timer": text(), "dish": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
-		"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceNote, voiceApp, voiceAnswer, voiceNothing),
+		"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceRestore, voiceNote, voiceApp, voiceAnswer, voiceNothing),
 	}, "heard", "kind", "text", "timer", "dish", "minutes", "seconds")
 	answers, err := s.assistant.settings.answerRule(ctx)
 	if err != nil {

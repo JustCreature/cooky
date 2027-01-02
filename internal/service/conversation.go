@@ -259,6 +259,7 @@ func (s *Voice) talkOn(ctx context.Context, talk line, silence time.Duration, mi
 				hush()
 				continue
 			}
+			notes.listen(sound)
 			err = talk.Hear(sound)
 		case a := <-answered:
 			waiting -= a.orders
@@ -432,7 +433,7 @@ const goodbye = "goodbye"
 func kitchenTools() []gemini.Tool {
 	return []gemini.Tool{
 		{Name: "kitchen", Description: kitchenTool, Input: object(map[string]any{
-			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceNote, voiceApp),
+			"kind": choice(voiceStart, voicePause, voiceStop, voiceNext, voiceRepeat, voiceLeft, voiceAdjust, voiceTimer, voicePrepare, voiceWatch, voiceWarn, voiceRestore, voiceNote, voiceApp),
 			"text": text(), "timer": text(), "dish": text(), "minutes": map[string]any{"type": "integer"}, "seconds": map[string]any{"type": "integer"},
 		}, "kind", "text")},
 		{Name: goodbye, Description: "Ends the conversation.", Input: object(map[string]any{})},
@@ -454,7 +455,7 @@ func (d *done) again(w voiceWish, at time.Time) bool {
 	if w.Kind == voiceNext || w.Kind == voiceRepeat {
 		return false
 	}
-	w.Exact, w.Partly = d.wish.Exact, d.wish.Partly
+	w.Exact, w.Partly, w.Last = d.wish.Exact, d.wish.Partly, d.wish.Last
 	if w == d.wish && time.Since(d.at) < sameCall {
 		return true
 	}

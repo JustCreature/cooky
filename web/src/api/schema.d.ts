@@ -1972,17 +1972,17 @@ export interface components {
              * @description With pause, continue, stop and left only to say which timer: the one with 3 minutes
              */
             minutes?: number;
-            /** @description Of the timer, such as Eggs, when they have said one */
+            /** @description Of the timer, such as Eggs, when they have said one. Several have commas between them: those two are the last two that you have talked about */
             name?: string;
             /** @description With rename */
             new_name?: string;
             /** Format: int64 */
             seconds?: number;
             /**
-             * @description start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name
+             * @description start: it runs for these minutes. prepare: it waits until somebody starts it, and without minutes it is a stopwatch. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. restore: what was stopped or removed by mistake comes back. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left, or when a stopwatch has counted them. rename: it gets new_name
              * @enum {string}
              */
-            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "remove" | "left" | "add" | "warn" | "rename";
+            what: "start" | "prepare" | "stopwatch" | "pause" | "continue" | "stop" | "remove" | "restore" | "left" | "add" | "warn" | "rename";
         };
         Cook: {
             /**
@@ -3837,7 +3837,7 @@ export interface components {
              * @description How long a countdown runs. Without it, the timer is a stopwatch
              */
             seconds?: number;
-            /** @description Only prepare the countdown. It starts when somebody says so */
+            /** @description Only prepare it. It starts when somebody says so */
             waits?: boolean;
             /**
              * Format: int64
