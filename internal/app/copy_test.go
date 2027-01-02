@@ -46,7 +46,7 @@ func TestTheSameBreakfastAsLastWeek(t *testing.T) {
 	copied := func(more ...any) map[string]any { return with(map[string]any{"meal": "breakfast"}, more...) }
 	both := []string{"Crunch and Crisp", "kefir"}
 	k.steps(t, []step{
-		{"copy_eaten", copied(), "? What should I copy?"},
+		{"copy_eaten", copied("then_to", "2026-12-20"), "422"},
 		{"copy_eaten", copied("foods", []string{"caviar"}), "404"},
 		{"copy_eaten", copied("foods", both, "whole", true, "then_meal", "breakfast", "for", "both"), "The same as for breakfast on 2026-12-18. " +
 			"Logged for breakfast: Crunch & Crisp, 80 g each for Alex and Kim, 360 kcal each. Logged for breakfast: Kefir 2%, 300 g each for Alex and Kim, 150 kcal each."},
@@ -128,6 +128,74 @@ func TestTheSameDinnerAsYesterday(t *testing.T) {
 	if now := k.eatenAt(t, "2026-12-27", "dinner"); strings.Count(now, "Coleslaw") != 2 || strings.Contains(now, "Yoghurt") || !strings.Contains(before, strings.Split(now, ", ")[0]) {
 		t.Errorf("without the recipe: %s\nbefore: %s", now, before)
 	}
+}
+
+// "Alex had the same breakfast as yesterday" gave Alex the eggs of Kim.
+func TestTheSameMealOfOnePerson(t *testing.T) {
+	k := atHome(t)
+	k.addProduct(t, measured("Yoghurt", "g", 1000, 0))
+	k.act(t, "eat", ate2("Yoghurt", "breakfast", "150 g", ""))
+	k.act(t, "eat", ate2("Eier Größe M", "breakfast", "", "2 pcs"))
+	k.clock.Advance(24 * time.Hour)
+	same := func(who string) map[string]any {
+		return map[string]any{"meal": "breakfast", "whole": true, "then_meal": "breakfast", "then_date": today, "for": who}
+	}
+	k.act(t, "copy_eaten", same("person1"))
+	if got := k.eatenAt(t, "2026-12-26", "breakfast"); got != "Alex Yoghurt 150 g 216" {
+		t.Errorf("Alex has the breakfast of yesterday: %s", got)
+	}
+	k.act(t, "copy_eaten", same("both"))
+	if got := k.eatenAt(t, "2026-12-26", "breakfast"); strings.Count(got, ", ") != 1 || !strings.Contains(got, "Kim Eier Größe M 2 pcs") {
+		t.Errorf("both have the breakfast of yesterday: %s", got)
+	}
+	k.clock.Advance(24 * time.Hour)
+	k.act(t, "eat", with(ate2("Yoghurt", "dinner", "50 g", ""), "date", "2026-12-26"))
+	k.act(t, "copy_eaten", map[string]any{"meal": "dinner", "whole": true, "then_meal": "dinner", "then_date": "2026-12-26", "for": "person2"}) // Kim had no dinner then
+	if got := k.eatenAt(t, "2026-12-27", "dinner"); got != "Kim Yoghurt 50 g 72" {
+		t.Errorf("Kim has the dinner of Alex: %s", got)
+	}
+}
+
+// A model estimated that a döner has 0 kcal, and a whole one 220, and the app would have believed the first one for ever.
+func TestADoenerWithoutCalories(t *testing.T) {
+	k := atHome(t)
+	k.remote.gemini.eats("Döner", 0)
+	k.remote.gemini.eats("Döner, 1 whole", 220, 12, 11, 17, 2, 400)
+	k.remote.gemini.eats("Water", 0)
+	all := ate2("Döner", "lunch", "", "all")
+	all["elsewhere"] = true
+	k.steps(t, []step{
+		{"eat", all, "Logged for lunch: Döner, 100% for Kim, 880 kcal."},
+		{"eat", ate2("Water", "lunch", "200 ml", ""), "Logged for lunch: Water, 200 ml for Alex, 0 kcal."},
+	})
+	k.remote.gemini.set("", down(503)) // both are known now
+	k.steps(t, []step{{"eat", ate2("Water", "dinner", "", "300 ml"), "Logged for dinner: Water, 300 ml for Kim, 0 kcal."}})
+}
+
+// What somebody says right after a new recipe is an ingredient, until they say that they have eaten it.
+func TestIngredientsAreNotEaten(t *testing.T) {
+	k := atHome(t)
+	k.runJobs(t)
+	k.operate(
+		does(t, "", "", `save_recipe {"title":"Falafel Bowl","ingredients":[{"name":"Falafel","amount":""}],"steps":[{"step":1,"title":"Fry","text":"Fry them."}]}`),
+		does(t, "", "", `eat {"food":"Falafel","meal":"dinner","person1":"120 g"}`), does(t, "", "", `change_recipe {"recipe":"Falafel Bowl","ingredients":[{"name":"Falafel","amount":"120 g"}]}`),
+		does(t, "", "", `eat {"food":"Falafel","meal":"dinner","person1":"60 g"}`),
+	)
+	for i, said := range []struct{ text, reply string }{
+		{"Make a recipe called Falafel Bowl with falafel", "The recipe Falafel Bowl is saved"},
+		{"120 grams of the falafel", "Changed in Falafel Bowl: 120 g Falafel"},
+		{"And Alex had 60 grams of falafel", "Logged for dinner: Falafel, 60 g for Alex"},
+	} {
+		k.remote.telegram.receive(partnerA, said.text)
+		eventually(t, fmt.Sprint("answer ", i), func() bool { return strings.Count(k.remote.telegram.messages(), "to 101: ") == i+1 })
+		if got := k.remote.telegram.messages(); !strings.Contains(got, said.reply) {
+			t.Errorf("%s: %s", said.text, got)
+		}
+	}
+	if got := k.eatenAt(t, today, "dinner"); !strings.HasPrefix(got, "Alex Falafel 60 g") || strings.Contains(got, ",") {
+		t.Errorf("dinner = %s", got)
+	}
+	k.steps(t, []step{{"change_recipe", map[string]any{"recipe": "Falafel Bowl", "ingredients": []map[string]any{{"name": "Pommes frites", "amount": ""}}, "remove": []string{"Falafel"}}, "Changed in Falafel Bowl: 120 g Pommes frites instead of Falafel."}})
 }
 
 func TestTheDiaryOfSomeDays(t *testing.T) {

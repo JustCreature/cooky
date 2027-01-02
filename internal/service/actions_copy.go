@@ -136,8 +136,8 @@ func (s *Actions) CopyEaten(ctx context.Context, in domain.CopyEaten) (domain.Ou
 	}
 	names := slices.DeleteFunc(in.Foods, func(name string) bool { return len(tokens(name)) == 0 })
 	in.Whole = in.Whole || len(names) == 0
-	if len(names) == 0 && in.ThenMeal == "" && in.ThenDate == "" {
-		return k.not("What should I copy?")
+	if len(names) == 0 && in.ThenMeal == "" && in.ThenDate == "" { // they have said it, and only the model has left it out
+		return domain.Outcome{}, fmt.Errorf("%w: send in foods what they had again, as they have said it, or in then_meal and then_date which meal it was", domain.ErrInvalid)
 	}
 	meals, err := s.earlier(ctx, k)
 	if err != nil {
@@ -166,9 +166,15 @@ func (s *Actions) CopyEaten(ctx context.Context, in domain.CopyEaten) (domain.Ou
 				foods = append(foods, then.foods[at])
 			}
 		}
+		own := map[string]bool{} // who has had something of a whole meal. "Alex had the same breakfast" does not mean the eggs of Kim
+		for _, f := range foods {
+			for person, had := range f.had {
+				own[person] = own[person] || in.Whole && len(had) > 0
+			}
+		}
 		c.texts = append(c.texts, k.l.say("The same as %s.", k.when(lineLogged, then.line())))
 		for _, f := range foods {
-			if err := c.add(s.serve(ctx, k, f, in)); err != nil {
+			if err := c.add(s.serve(ctx, k, f, in, own)); err != nil {
 				return c.outcome(k, err)
 			}
 		}
@@ -223,19 +229,19 @@ func (c *copying) outcome(k kitchen, err error) (domain.Outcome, error) {
 	return domain.Outcome{Done: c.done > 0, Text: strings.Join(c.texts, " "), Receipts: c.receipts}, nil
 }
 
-// serve logs one food of an earlier meal once more.
-func (s *Actions) serve(ctx context.Context, k kitchen, f pastFood, in domain.CopyEaten) (domain.Outcome, error) {
+// serve logs one food of an earlier meal once more. Whoever did not have it gets what the other one had, unless they had something else then.
+func (s *Actions) serve(ctx context.Context, k kitchen, f pastFood, in domain.CopyEaten, own map[string]bool) (domain.Outcome, error) {
 	portions := map[string][]domain.MacroEntry{}
 	for i, person := range domain.People {
 		switch {
 		case in.For != "" && in.For != domain.Both && in.For != person:
-		case len(f.had[person]) > 0 || in.For == "":
+		case len(f.had[person]) > 0 || in.For == "" || own[person]:
 			portions[person] = f.had[person]
-		default: // it is for somebody who did not have it then
+		default:
 			portions[person] = f.had[domain.People[1-i]]
 		}
 	}
-	all := domain.Outcome{Done: true}
+	all := domain.Outcome{}
 	for i := range max(len(portions[domain.People[0]]), len(portions[domain.People[1]])) { // a second portion of that day is one of this day, too
 		entries := map[string]domain.MacroEntry{}
 		for person, had := range portions {

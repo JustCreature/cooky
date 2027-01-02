@@ -260,6 +260,10 @@ func (k kitchen) recipeChange(r domain.Recipe, in domain.ChangeRecipe) (c domain
 		question, _ := k.which(names)
 		return &question
 	}
+	if len(in.Ingredients) == 1 && len(in.Remove) == 1 && in.Ingredients[0].InsteadOf == "" && strings.TrimSpace(in.Ingredients[0].Amount) == "" && len(closest(in.Ingredients[0].Name, all)) == 0 { // one comes and one goes
+		in.Ingredients = []domain.RecipeItem{in.Ingredients[0]}
+		in.Ingredients[0].InsteadOf = in.Remove[0]
+	}
 	for _, said := range in.Ingredients {
 		found := closest(said.Name, all)
 		if len(found) > 1 {

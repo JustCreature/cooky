@@ -420,6 +420,7 @@ type work struct {
 	packages int             // that somebody ate from, in this plan
 	changed  bool
 	returned []called          // products that a correction of the diary has put back into the fridge
+	warned   bool              // that nobody has said that this was eaten
 	bought   bool              // they have told what they bought
 	counted  map[int64]float64 // how much of it is in the fridge already, by product. Photos of it must not add it again
 }
@@ -557,6 +558,11 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 		delete(values, "source") // it has seen no label, and what it has read in our list must not be learned again
 	}
 	if name == "eat" {
+		if recipe := w.stillCooking(ctx); recipe != "" {
+			w.warned = true
+			slog.InfoContext(ctx, "the assistant wanted to log an ingredient", "food", fields["food"])
+			return outcome, fmt.Sprintf("nobody has said that somebody has eaten this. They are still talking about the recipe %q, so it is an ingredient of that, for change_recipe", recipe)
+		}
 		w.trust(ctx, fields)
 	}
 	stored := w.parcel(ctx, fields)
@@ -590,6 +596,40 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 		}
 	}
 	return outcome, refusal
+}
+
+var eating = regexp.MustCompile(`(?i)(^|[^\p{L}])(ate|eat|eats|eating|eaten|had|have|having|has|drank|drink|drunk|breakfast|lunch|dinner|snacks?|for (me|us|both)|i|we|each|portions?|log|diary|` +
+	`gegessen|essen|aß|aßen|getrunken|hatten?|hab|haben|frühstück|mittagessen|abendessen|für (mich|uns)|ich|wir|je|jeweils|ел|ела|ели|съе\p{L}*|поел\p{L}*|пил\p{L}*|выпил\p{L}*|завтрак|обед|ужин|я|мы|мне|нам)([^\p{L}]|$)`)
+
+// stillCooking returns the recipe that was written or changed for the message before this one, when nothing in this one says that somebody has eaten. "Two buns and
+// 120 g of falafel" were in the diary then, and the recipe had no amounts. It is empty when the assistant has heard that already, and insists.
+func (w *work) stillCooking(ctx context.Context) string {
+	said := w.Text + " " + w.Exact
+	if w.warned || len(w.photos) > 0 || eating.MatchString(said) {
+		return ""
+	}
+	w.mu.Lock()
+	all := w.deeds[w.ChatID]
+	var last deed
+	if len(all) > 0 {
+		last = all[len(all)-1]
+	}
+	w.mu.Unlock()
+	if len(last.did) == 0 || w.now().Sub(last.at) > sameTalk {
+		return ""
+	}
+	name, body, _ := strings.Cut(last.did[len(last.did)-1], " ")
+	var fields struct{ Title, Recipe string }
+	if name != "save_recipe" && name != "change_recipe" || json.Unmarshal([]byte(body), &fields) != nil {
+		return ""
+	}
+	people, err := w.macros.Profiles(ctx)
+	if err != nil || slices.ContainsFunc(people, func(p domain.Profile) bool {
+		return p.HasName && strings.Contains(" "+plainWords(said)+" ", " "+plainWords(p.DisplayName)+" ")
+	}) {
+		return ""
+	}
+	return cmp.Or(fields.Recipe, fields.Title)
 }
 
 // trust corrects what models get wrong about a meal although they have been told: they halve an amount that each person had.
