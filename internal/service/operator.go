@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,7 +46,8 @@ You choose the actions that do what they want, and the app does them.
 4. "did" in the conversation is what was done for a message, and the next message is mostly about the last of these. "No, 50 g" or "and it had no cheese" corrects that one, and
    ingredients and amounts after a recipe go into the recipe, until they say that somebody has eaten it. Only food that they have not talked about yet is new.
 5. After a question of yours, the message is the answer to it: send the action that was asked about once more, with everything that is known now.
-6. "We shared a pizza" is 50% for each of them. "330 g each" is no part of something, but 330 g for both. "We" are both people.
+6. "We shared a pizza" is 50% for each of them. "330 g each" is no part of something, but 330 g for both, and so is "330 g for Alex and Kim", unless they say that they have shared
+   or split it. "We" are both people.
 7. Food that is in none of the lists needs "values": those of one as it is usually served, with everything that belongs to it, such as the bun, the meat and the sauce.
 8. When no action fits, use "other": the app can do much more than this. What it cannot do, you say, and never do something similar instead.
 9. "reply" is short, friendly, and plain text. It calls the people by their names, or "you".
@@ -418,6 +420,7 @@ type work struct {
 	packages int             // that somebody ate from, in this plan
 	changed  bool
 	returned []called          // products that a correction of the diary has put back into the fridge
+	warned   bool              // that nobody has said that this was eaten
 	bought   bool              // they have told what they bought
 	counted  map[int64]float64 // how much of it is in the fridge already, by product. Photos of it must not add it again
 }
@@ -554,6 +557,14 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 	if values, ok := fields["values"].(map[string]any); ok && len(w.photos) == 0 && values["source"] == domain.SourceLabel {
 		delete(values, "source") // it has seen no label, and what it has read in our list must not be learned again
 	}
+	if name == "eat" {
+		if recipe := w.stillCooking(ctx); recipe != "" {
+			w.warned = true
+			slog.InfoContext(ctx, "the assistant wanted to log an ingredient", "food", fields["food"])
+			return outcome, fmt.Sprintf("nobody has said that somebody has eaten this. They are still talking about the recipe %q, so it is an ingredient of that, for change_recipe", recipe)
+		}
+		w.trust(ctx, fields)
+	}
 	stored := w.parcel(ctx, fields)
 	for {
 		began := time.Now()
@@ -585,6 +596,92 @@ func (w *work) act(ctx context.Context, name string, fields map[string]any) (out
 		}
 	}
 	return outcome, refusal
+}
+
+var eating = regexp.MustCompile(`(?i)(^|[^\p{L}])(ate|eat|eats|eating|eaten|had|have|having|has|drank|drink|drunk|breakfast|lunch|dinner|snacks?|for (me|us|both)|i|we|each|portions?|log|diary|` +
+	`gegessen|essen|aß|aßen|getrunken|hatten?|hab|haben|frühstück|mittagessen|abendessen|für (mich|uns)|ich|wir|je|jeweils|ел|ела|ели|съе\p{L}*|поел\p{L}*|пил\p{L}*|выпил\p{L}*|завтрак|обед|ужин|я|мы|мне|нам)([^\p{L}]|$)`)
+
+// stillCooking returns the recipe that was written or changed for the message before this one, when nothing in this one says that somebody has eaten. "Two buns and
+// 120 g of falafel" were in the diary then, and the recipe had no amounts. It is empty when the assistant has heard that already, and insists.
+func (w *work) stillCooking(ctx context.Context) string {
+	said := w.Text + " " + w.Exact
+	if w.warned || len(w.photos) > 0 || eating.MatchString(said) {
+		return ""
+	}
+	w.mu.Lock()
+	all := w.deeds[w.ChatID]
+	var last deed
+	if len(all) > 0 {
+		last = all[len(all)-1]
+	}
+	w.mu.Unlock()
+	if len(last.did) == 0 || w.now().Sub(last.at) > sameTalk {
+		return ""
+	}
+	name, body, _ := strings.Cut(last.did[len(last.did)-1], " ")
+	var fields struct{ Title, Recipe string }
+	if name != "save_recipe" && name != "change_recipe" || json.Unmarshal([]byte(body), &fields) != nil {
+		return ""
+	}
+	people, err := w.macros.Profiles(ctx)
+	if err != nil || slices.ContainsFunc(people, func(p domain.Profile) bool {
+		return p.HasName && strings.Contains(" "+plainWords(said)+" ", " "+plainWords(p.DisplayName)+" ")
+	}) {
+		return ""
+	}
+	return cmp.Or(fields.Recipe, fields.Title)
+}
+
+// trust corrects what models get wrong about a meal although they have been told: they halve an amount that each person had.
+func (w *work) trust(ctx context.Context, fields map[string]any) {
+	said := w.Text + " " + w.Exact
+	for _, person := range domain.People { // for "the same as last time", a model has made up 40 g, and the diary knows that it was 80
+		if amount, ok := fields[person].(string); ok && amount != "" && asLastTime.MatchString(said) && !hasNumberOf(said, amount) {
+			fields[person] = sameAgain[0]
+		}
+	}
+	one, other := fmt.Sprint(fields["person1"]), fmt.Sprint(fields["person2"])
+	if each := undivided(said, one, other); each != "" {
+		slog.InfoContext(ctx, "the assistant has divided what each of them had", "amount", one, "each", each)
+		fields["person1"], fields["person2"] = each, each
+	}
+	if values, ok := fields["values"].(map[string]any); ok {
+		values["seen"] = len(w.photos) > 0
+	}
+}
+
+var (
+	sharing  = regexp.MustCompile(`(?i)split|shar|hal[fv]|together|total|between|50|teil|hälft|halb|zusammen|insgesamt|gemeinsam|попол|полов|вместе|всего|[дз]дел`)
+	quantity = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
+
+	asLastTime = regexp.MustCompile(`(?i)(same|as much) (amount )?(as|like) (the )?(last|before|yesterday|on |always|usual)|as (the )?last time|as (always|usual)|like (the )?last time|wie (das )?(letzte|immer|gestern|neulich)|как (в )?(прошл|всегда|обычно|вчера)`)
+)
+
+// hasNumberOf reports whether somebody has said the number of an amount, or the amount has none.
+func hasNumberOf(said, amount string) bool {
+	number := quantity.FindString(amount)
+	return number == "" || slices.Contains(quantity.FindAllString(said, -1), number)
+}
+
+// undivided returns what each of both had when a model has halved an amount that nobody has shared: "400 ml of milk for both of us" became 200 ml each.
+// Otherwise it is empty. Pieces are left alone, because "two eggs for us" are mostly one for each.
+func undivided(said, one, other string) string {
+	half, ok := domain.ParseHad(one)
+	if !ok || one != other || half.Percent > 0 || half.Unit != "g" && half.Unit != "ml" || sharing.MatchString(said) {
+		return ""
+	}
+	whole := false
+	for _, number := range quantity.FindAllString(said, -1) {
+		amount, err := strconv.ParseFloat(strings.Replace(number, ",", ".", 1), 64)
+		if err != nil || same(amount, half.Amount) {
+			return ""
+		}
+		whole = whole || same(amount, 2*half.Amount)
+	}
+	if !whole {
+		return ""
+	}
+	return strconv.FormatFloat(2*half.Amount, 'f', -1, 64) + " " + half.Unit
 }
 
 // waits remembers what needs a yes.

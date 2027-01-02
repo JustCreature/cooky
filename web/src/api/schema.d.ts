@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/actions/copy_eaten": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** They had something again that is in the diary, with the same amount: "I had that chicken patty last week, the same for my dinner", "copy yesterday's breakfast". The app finds it there, so never look it up before */
+        post: operations["action-copy_eaten"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/actions/correct_meal": {
         parameters: {
             query?: never;
@@ -2024,6 +2041,42 @@ export interface components {
             state: "pending" | "done" | "failed";
             text: string;
         };
+        CopyEaten: {
+            /**
+             * Format: date
+             * @description The day of it now, only when that is not today
+             */
+            date?: string;
+            /** @description What they had again, each with a short name, such as chicken patty. Only these are copied, and nothing else of that meal. It can also have been an ingredient of a dish */
+            foods?: string[] | null;
+            /**
+             * @description Who has had it now. Leave it out when they name nobody: then whoever had it at that time
+             * @enum {string}
+             */
+            for?: "person1" | "person2" | "both";
+            /**
+             * @description Which meal it is now. When they have not said it, the one that fits the time
+             * @enum {string}
+             */
+            meal: "breakfast" | "lunch" | "dinner" | "snack";
+            /**
+             * Format: date
+             * @description The day at that time, only when they say it. Of several days, such as last week, the first one. The app takes the nearest day with this food
+             */
+            then_date?: string;
+            /**
+             * @description Which meal it was at that time, only when they say it
+             * @enum {string}
+             */
+            then_meal?: "breakfast" | "lunch" | "dinner" | "snack";
+            /**
+             * Format: date
+             * @description And the last one
+             */
+            then_to?: string;
+            /** @description true only when they want everything of that meal: copy that breakfast, the same dinner as yesterday. Foods then only say which meal it was */
+            whole?: boolean;
+        };
         CorrectMeal: {
             /** Format: double */
             carbs?: number;
@@ -2283,7 +2336,7 @@ export interface components {
             /** @description Only for food with a photo of its package */
             package?: components["schemas"]["EatenPackage"];
             /**
-             * @description What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
+             * @description What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much, and same when it was as much as the last time. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them
              * @example 100 g
              */
             person1?: string;
@@ -2506,6 +2559,8 @@ export interface components {
             of: string;
             /** Format: double */
             protein: number;
+            /** @description The food is on a photo. Otherwise, what the diary has from the last time goes before an estimate */
+            seen?: boolean;
             /**
              * @description label: from a nutrition table. manual: the person has said them
              * @default estimate
@@ -2886,12 +2941,17 @@ export interface components {
         LookUp: {
             /** Format: date */
             date?: string;
+            /**
+             * @description With eaten: only this one
+             * @enum {string}
+             */
+            meal?: "breakfast" | "lunch" | "dinner" | "snack";
             /** @description Of the food, recipe or product */
             name?: string;
             /** Format: date */
             to?: string;
             /**
-             * @description day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one
+             * @description day: the diary of a day. days: the sums of every day from date to to. eaten: what they had from date to to, or when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one
              * @enum {string}
              */
             what: "day" | "days" | "eaten" | "recipe" | "product";
@@ -4277,6 +4337,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Cook"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "action-copy_eaten": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyEaten"];
             };
         };
         responses: {

@@ -17,6 +17,7 @@ type outcomeOutput struct{ Body domain.Outcome }
 // registerActions adds what the assistant can do with one call. Its descriptions are all that the assistant knows about them.
 func registerActions(api huma.API, svc *service.Actions) {
 	action(api, "eat", "Somebody has eaten or drunk something: one action for each food, also for both people together. Also for another amount than before", svc.Eat)
+	action(api, "copy_eaten", "They had something again that is in the diary, with the same amount: \"I had that chicken patty last week, the same for my dinner\", \"copy yesterday's breakfast\". The app finds it there, so never look it up before", svc.CopyEaten)
 	action(api, "correct_meal", "Something in the diary is wrong: how much somebody had, how many calories it has, what was in a dish, or who has eaten it, when, and which food it was. What nobody has eaten after all goes back into the fridge by itself", svc.CorrectMeal)
 	action(api, "change_product", "Something about a product of the fridge is different: how much there is, its size, its name or its values. Also a new product, and the values of food that only recipes have", svc.ChangeStock)
 	action(api, "shopping", "Change the shopping list", svc.Shop)

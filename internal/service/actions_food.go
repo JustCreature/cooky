@@ -48,6 +48,11 @@ func (s *Actions) Eat(ctx context.Context, in domain.Eat) (domain.Outcome, error
 	if in.Date = cmp.Or(in.Date, k.today); in.Date > k.today {
 		return k.not("That day has not come yet, so nothing is in the diary.")
 	}
+	before, err := s.lastTime(ctx, k, in)
+	if err != nil {
+		return domain.Outcome{}, err
+	}
+	in.Person1, in.Person2 = asBefore(in.Person1, domain.People[0], before), asBefore(in.Person2, domain.People[1], before)
 	all, unsaid := readEaters(in.Person1, in.Person2)
 	for _, said := range []string{in.Person1, in.Person2} { // a list of ingredients, for example of the recipe that they have just talked about
 		if _, ok := domain.ParseHad(said); !ok && len(strings.Fields(said)) > 3 {
@@ -79,7 +84,7 @@ func (s *Actions) Eat(ctx context.Context, in domain.Eat) (domain.Outcome, error
 		name = found[0].name()
 	}
 	if len(unsaid) > 0 {
-		return k.not("How much of %s did %s have?", name, k.people(unsaid))
+		return domain.Outcome{Text: k.reminds(before) + k.l.say("How much of %s did %s have?", name, k.people(unsaid))}, nil
 	}
 	day, err := s.Macros.Day(ctx, in.Date)
 	if err != nil {
@@ -317,12 +322,18 @@ func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
 	values := domain.FoodValues{}
 	if b.in.Values != nil {
 		values = b.in.Values.Settled()
-	} else if known, err := b.known(ctx); known != nil || err != nil {
-		if err != nil {
+	}
+	var known *domain.FoodValues
+	if b.in.Values == nil || values.Source == domain.SourceEstimate && !values.Seen {
+		var err error
+		if known, err = b.known(ctx); err != nil {
 			return domain.Outcome{}, err
 		}
-		values = *known
-	} else {
+	}
+	switch {
+	case known != nil:
+		values, b.in.Values = *known, nil
+	case b.in.Values == nil:
 		measures := make([]string, len(b.all))
 		for i, e := range b.all {
 			measures[i] = b.counted(e.had)
@@ -357,7 +368,9 @@ func (b *bite) estimated(ctx context.Context) (domain.Outcome, error) {
 				Date: b.in.Date, Person: e.person, Meal: b.in.Meal, Name: capital(b.in.Food), Macros: &had, Portion: amount, Source: values.Source, Confidence: values.Confidence,
 			})
 		}
-		if err = b.put(ctx, entries, func(o domain.MacroEntry) bool { return o.Amount == amount && values.Source == domain.SourceEstimate }, log, func(o domain.MacroEntry) (domain.Receipt, error) {
+		if err = b.put(ctx, entries, func(o domain.MacroEntry) bool {
+			return o.Amount == amount && (values.Source == domain.SourceEstimate || same(o.Kcal, values.Times(times).Kcal))
+		}, log, func(o domain.MacroEntry) (domain.Receipt, error) {
 			logged, err := log() // first, because it can be refused
 			if err == nil {
 				_, err = b.Macros.Remove(ctx, o.ID)

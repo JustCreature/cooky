@@ -141,10 +141,15 @@ func (s *Actions) LookUp(ctx context.Context, in domain.LookUp) (domain.Outcome,
 	case "days":
 		facts, err = s.days(ctx, k, cmp.Or(in.Date, k.now.AddDate(0, 0, -6).Format(time.DateOnly)), cmp.Or(in.To, k.today))
 	case "eaten":
-		facts, err = s.eaten(ctx, k, in.Name)
+		facts, err = s.eaten(ctx, k, in)
 	default:
 		found := k.find(in.Name)
 		found = slices.DeleteFunc(found, func(f food) bool { return (f.recipe != nil) != (in.What == "recipe") })
+		if len(found) == 0 && in.What == "product" { // a chocolate that they have finished was never in the fridge, and nobody believed that they had it
+			if had, err := s.eaten(ctx, k, domain.LookUp{Name: in.Name}); err == nil {
+				return domain.Outcome{Done: true, Facts: "It is not in the fridge, but in the diary. " + had}, nil
+			}
+		}
 		if len(found) == 0 {
 			return domain.Outcome{}, fmt.Errorf("%w: there is no %s %q", domain.ErrNotFound, in.What, in.Name)
 		}

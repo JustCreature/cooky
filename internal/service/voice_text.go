@@ -61,6 +61,12 @@ var inGerman = map[string]string{
 	"%s has not started yet.":    "%s läuft noch nicht.",
 	"%s is done.":                "%s ist fertig.",
 
+	"The same as %s.":         "Das Gleiche wie %s.",
+	"There was no %s in it.":  "%s war nicht dabei.",
+	"%s is not in the diary.": "%s steht nicht im Tagebuch.",
+	"There was no %s on that day, and the last time was %s. Shall I take that?": "%s gab es an dem Tag nicht, zuletzt %s. Soll ich das nehmen?",
+	"The last time, it was %s.":      "Letztes Mal waren es %s.",
+	"The last time, it was %s each.": "Letztes Mal waren es je %s.",
 	"Logged %s: %s.":                 "Eingetragen %s: %s.",
 	"Changed %s: %s.":                "Geändert %s: %s.",
 	"Already in the diary %s: %s.":   "Steht schon im Tagebuch %s: %s.",

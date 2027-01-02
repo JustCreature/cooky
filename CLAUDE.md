@@ -48,6 +48,8 @@ Kitchen dashboard for an iPad: Go backend, SQLite, Expo web frontend, Telegram b
 - The assistant corrects a product with PATCH. PUT is only for the form: whatever it leaves out is gone.
 - All photos of a product stay (`product_photos`), and `fridge_products.image_path` is the best of them. `changePhotos` in the repo chooses it: the front, the picture of the database or what a person has chosen before any other side, and
   never a photo that shows several products. Change pictures only through `keepPhoto` and `SetMainPhoto`. One name stands for both sizes: `x.jpg` for cards, `x-large.jpg` to read the label. `Uploads.Remove` keeps what something still refers to.
+- What people had before is found by the app, and never by a model (`Actions.CopyEaten`): one food of a meal, also an ingredient of a dish, or all of it. What the diary knows about some food goes before the estimate
+  of a model that has not seen it (`FoodValues.Seen`). An amount for two people is for each of them, unless they say that they have shared it.
 - Gemini is only asked through `internal/gemini`. Every kind of work is a `Task` in `app.go` with its list of models, how much they think, and
   how long somebody waits before the next one is asked as well. The lists (strong, fast, live) are in `config/gemini-free.env` and `gemini-paid.env`,
   and `GEMINI_PLAN` chooses between them. What is known about overloaded models is shared by all tasks (`Gemini.tooSlow`). Questions with a fixed set of answers go to the `Judge`.

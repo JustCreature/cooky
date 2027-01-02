@@ -114,6 +114,14 @@ func (s *Estimator) Of(ctx context.Context, name string, others ...string) (doma
 			return domain.Estimate{}, err
 		}
 		learned := slices.Collect(maps.Values(found))
+		if nothing := withoutCalories(learned); len(nothing) > 0 { // water is right, but a döner was not, and it would have stayed like that
+			again, err := s.ask(ctx, nothing)
+			if err != nil {
+				return domain.Estimate{}, err
+			}
+			learned = slices.DeleteFunc(learned, func(e domain.Estimate) bool { return slices.Contains(nothing, e.Name) })
+			learned = append(learned, slices.Collect(maps.Values(again))...)
+		}
 		if err := s.repo.Learn(ctx, learned); err != nil {
 			return domain.Estimate{}, err
 		}
@@ -123,6 +131,26 @@ func (s *Estimator) Of(ctx context.Context, name string, others ...string) (doma
 		return *e, nil
 	}
 	return domain.Estimate{}, fmt.Errorf("%w: nobody can estimate the calories of %s right now, please tell me how many it has", domain.ErrUnavailable, name)
+}
+
+// withoutCalories returns the foods with 0 kcal. When the same question has an answer about another size of it, such as a whole one, that is right for both.
+func withoutCalories(all []domain.Estimate) (names []string) {
+	food := func(name string) string {
+		name, _, _ = strings.Cut(name, ", 1 ")
+		return name
+	}
+	for i := range all {
+		e := &all[i]
+		for _, o := range all {
+			if e.Kcal == 0 && o.Kcal > 0 && sameName(food(o.Name), food(e.Name)) {
+				e.Kcal, e.Protein, e.Fat, e.Carbs, e.Fiber, e.Confidence = o.Kcal, o.Protein, o.Fat, o.Carbs, o.Fiber, o.Confidence
+			}
+		}
+		if e.Kcal == 0 {
+			names = append(names, e.Name)
+		}
+	}
+	return names
 }
 
 // Correct stores what a person knows better about food that is not in the fridge.

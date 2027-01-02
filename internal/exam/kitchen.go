@@ -375,6 +375,28 @@ func (k *Kitchen) nougat() {
 	})
 }
 
+// before logs what both had last week of something that is not in the fridge, with its calories.
+func (k *Kitchen) before(food, meal, alexHad, kimHad, of string, kcal float64) {
+	k.send("POST", "/api/actions/eat", with{
+		"food": food, "date": lastWeek, "meal": meal, "person1": alexHad, "person2": kimHad, "values": with{"of": of, "kcal": kcal, "protein": kcal / 20, "fat": kcal / 20, "carbs": kcal * 7 / 80, "source": "manual"},
+	})
+}
+
+// barbecue is a dinner with many things, and biscuits a breakfast with two.
+func (k *Kitchen) barbecue() {
+	k.before("Chicken patty", dinner, "110 g", "", "110 g", 250)
+	k.before("Coleslaw", dinner, "150 g", "100 g", "100 g", 120)
+	k.before("Corn on the cob", dinner, "1 pcs", "1 pcs", "1 pcs", 155)
+	k.before("Iced tea", dinner, "400 ml", "300 ml", "100 ml", 28)
+	k.before("Halloumi skewer", dinner, "1 pcs", "2 pcs", "1 pcs", 210)
+	k.before("Garlic bread", dinner, "2 slices", "1 slice", "1 slice", 95)
+}
+
+func (k *Kitchen) biscuits() {
+	k.before("Crunch & Crisp", breakfast, "80 g", "80 g", "80 g", 360)
+	k.before("Kefir 2%", breakfast, "300 g", "300 g", "300 g", 150)
+}
+
 // share logs a recipe for both people, in percent.
 func (k *Kitchen) share(title, meal string, alexHad, kimHad float64) {
 	id := k.recipe(title).ID

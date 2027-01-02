@@ -26,7 +26,8 @@ make run                # http://127.0.0.1:8080
 
 Just write what you want: "I had two eggs and a döner", "The tofu has 150 kcal, not 178", "How much protein is left for today?",
 "Pause the music". The assistant chooses what to do, and the app does it, calculates, and says what has changed. When something is not clear, it asks: "The lemon cake or the marble cake?" It also asks before it deletes
-something, and answers ordinary questions, too. "We split a big döner 50/50" logs half of it for each of you. It sees the last 10 messages of the chat; "read the last 30" gives it more.
+something, and answers ordinary questions, too. "We split a big döner 50/50" logs half of it for each of you. "I ate a chicken patty last week, the same amount for my dinner today" finds it in the diary, and
+"copy yesterday's breakfast for both of us" takes all of that meal. It sees the last 10 messages of the chat; "read the last 30" gives it more.
 
 The bot asks each of you once for your name. `/name Alex`, "call me Alex" or *Names & goals* on the Macros tab change it. There you also choose
 what you want to reach every day: either calories, or grams of carbs, fat and protein, from which the app calculates the calories.

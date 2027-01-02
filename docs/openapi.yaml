@@ -564,6 +564,58 @@ components:
         - state
         - at
       type: object
+    CopyEaten:
+      additionalProperties: false
+      properties:
+        date:
+          description: The day of it now, only when that is not today
+          format: date
+          type: string
+        foods:
+          description: What they had again, each with a short name, such as chicken patty. Only these are copied, and nothing else of that meal. It can also have been an ingredient of a dish
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        for:
+          description: "Who has had it now. Leave it out when they name nobody: then whoever had it at that time"
+          enum:
+            - person1
+            - person2
+            - both
+          type: string
+        meal:
+          description: Which meal it is now. When they have not said it, the one that fits the time
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+        then_date:
+          description: The day at that time, only when they say it. Of several days, such as last week, the first one. The app takes the nearest day with this food
+          format: date
+          type: string
+        then_meal:
+          description: Which meal it was at that time, only when they say it
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
+        then_to:
+          description: And the last one
+          format: date
+          type: string
+        whole:
+          description: "true only when they want everything of that meal: copy that breakfast, the same dinner as yesterday. Foods then only say which meal it was"
+          type: boolean
+      required:
+        - meal
+      type: object
     CorrectMeal:
       additionalProperties: false
       properties:
@@ -984,7 +1036,7 @@ components:
           $ref: "#/components/schemas/EatenPackage"
           description: Only for food with a photo of its package
         person1:
-          description: "What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"
+          description: "What person1 had of it, in their words: 100 g, 2 slices, 4 sticks, 1 plate, 1 pack, 2 pcs when they have only said a number, or a part of the whole dish or package, such as 50% or all. ? when nobody has said how much, and same when it was as much as the last time. Never guess grams for pieces, the app knows them or asks. 0 when they had none, and empty when it is not about them"
           examples:
             - 100 g
           maxLength: 60
@@ -1368,6 +1420,9 @@ components:
           maximum: 2000
           minimum: 0
           type: number
+        seen:
+          description: The food is on a photo. Otherwise, what the diary has from the last time goes before an estimate
+          type: boolean
         source:
           default: estimate
           description: "label: from a nutrition table. manual: the person has said them"
@@ -2027,6 +2082,14 @@ components:
         date:
           format: date
           type: string
+        meal:
+          description: "With eaten: only this one"
+          enum:
+            - breakfast
+            - lunch
+            - dinner
+            - snack
+          type: string
         name:
           description: Of the food, recipe or product
           maxLength: 200
@@ -2035,7 +2098,7 @@ components:
           format: date
           type: string
         what:
-          description: "day: the diary of a day. days: the sums of every day from date to to. eaten: when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one"
+          description: "day: the diary of a day. days: the sums of every day from date to to. eaten: what they had from date to to, or when they had some food in the last two months, and how much of it. recipe: all steps. product: everything about one"
           enum:
             - day
             - days
@@ -4636,6 +4699,49 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Internal Server Error
       summary: The recipe that they cook now, or want to start with now
+      tags:
+        - Actions
+  /api/actions/copy_eaten:
+    post:
+      operationId: action-copy_eaten
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CopyEaten"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Outcome"
+          description: OK
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Internal Server Error
+      summary: "They had something again that is in the diary, with the same amount: \"I had that chicken patty last week, the same for my dinner\", \"copy yesterday's breakfast\". The app finds it there, so never look it up before"
       tags:
         - Actions
   /api/actions/correct_meal:
