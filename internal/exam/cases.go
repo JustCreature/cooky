@@ -420,6 +420,22 @@ var cases = []Case{
 		Want:   Want{Timers: []Clock{{"eggs", 10}, {"rice", 15}}},
 	},
 	{
+		Name: "remove the last two of three countdowns",
+		Talk: []Turn{say("Ninety minutes for the dough."), say("Two minutes for the tea and nine for the rice."), say("No, remove those two.")},
+		Want: Want{Timers: []Clock{{"dough|teig", 90}}},
+	},
+	{
+		Name:   "bring a countdown back",
+		Before: func(k *Kitchen) { k.timer("Dough", 90); k.timer("Tea", 30) },
+		Talk:   []Turn{say("Stop all timers."), say("Oh no, that was wrong. Bring the one for the dough back.")},
+		Want:   Want{Timers: []Clock{{"dough", 90}}},
+	},
+	{
+		Name: "prepare a countdown",
+		Talk: []Turn{say("Prepare 12 minutes for the pasta, but don't start it yet.")},
+		Want: Want{Timers: []Clock{{"pasta|nudel", 12}}, Waiting: []string{"pasta|nudel"}},
+	},
+	{
 		Name: "a task",
 		Talk: []Turn{say("Remind us to descale the coffee machine.")},
 		Want: Want{Tasks: []string{"basil", "oven", "descale"}},

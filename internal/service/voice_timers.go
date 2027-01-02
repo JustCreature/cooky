@@ -34,6 +34,10 @@ func (s *Timekeeper) do(ctx context.Context, wish voiceWish, l language) (reply 
 		reply, err = s.startTimer(ctx, wish, l)
 		return reply, false, err
 	}
+	if wish.Kind == voiceRestore {
+		reply, err = s.restore(ctx, wish, l)
+		return reply, false, err
+	}
 	session, now, err := s.cooking.Active(ctx)
 	if err != nil {
 		return "", false, err
@@ -50,6 +54,9 @@ func (s *Timekeeper) do(ctx context.Context, wish voiceWish, l language) (reply 
 		if wish.Kind == voiceStart {
 			return l.say("How long should the timer run?"), false, nil
 		}
+		if saysName(wish.Timer) && !wish.meansAll() {
+			return l.say("There is no timer %s.", strings.TrimSpace(wish.Timer)), false, nil
+		}
 		if improvising, _, err := s.notes.Meant(ctx, ""); improvising != nil || err != nil {
 			return l.say("No timer is running."), false, err
 		}
@@ -63,13 +70,36 @@ func (s *Timekeeper) do(ctx context.Context, wish voiceWish, l language) (reply 
 	return strings.TrimSpace(reply + " " + instructions), true, err
 }
 
-// startTimer starts or prepares a countdown, or starts a stopwatch, that does not belong to the recipe.
+// restore brings back what somebody has stopped or removed by mistake.
+func (s *Timekeeper) restore(ctx context.Context, wish voiceWish, l language) (string, error) {
+	name := wish.Timer
+	if wish.meansAllTimers() {
+		name = ""
+	}
+	back, err := s.timers.Restore(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if len(back) == 0 {
+		return l.say("No timer was removed lately."), nil
+	}
+	now, replies := s.timers.now(), make([]string, len(back))
+	for i, t := range back {
+		replies[i] = l.say("%s is back, %s.", t.Name, l.counted(t, now))
+	}
+	return strings.Join(replies, " "), nil
+}
+
+var openEnded = regexp.MustCompile(`(?i)open[\s-]*end|stopwatch|count(s|ing)? up|no end|without (an end|a time)|stoppuhr|hochz[aä]hl|ohne (ende|zeit)|offen|секундомер|без (конца|времени)`)
+
+// startTimer starts or prepares a countdown or a stopwatch that does not belong to the recipe.
 func (s *Timekeeper) startTimer(ctx context.Context, wish voiceWish, l language) (string, error) {
 	lasts := wish.length()
 	switch {
 	case wish.Kind == voiceWatch && lasts > 0: // people call it that, but "three stopwatches for 20, 25 and 30 minutes" have to ring
 		wish.Kind = voiceTimer
 	case wish.Kind == voiceWatch:
+	case wish.Kind == voicePrepare && lasts == 0 && (wish.Open || openEnded.MatchString(wish.Heard+" "+wish.Exact)):
 	case lasts == 0:
 		return l.say("How long should the timer run?"), nil
 	}
@@ -80,6 +110,8 @@ func (s *Timekeeper) startTimer(ctx context.Context, wish voiceWish, l language)
 	switch {
 	case err != nil:
 		return "", err
+	case !timer.CountsDown() && timer.Paused():
+		return l.say("Prepared: %s, which counts up. Say start when you need it.", timer.Name), nil
 	case !timer.CountsDown():
 		return l.say("Started: %s. It counts until you stop it.", timer.Name), nil
 	case timer.Paused():
@@ -107,6 +139,12 @@ func (s *Timekeeper) ownTimer(ctx context.Context, steps []domain.Timer, wish vo
 	timers, now, err := s.timers.List(ctx)
 	if err != nil {
 		return "", false, err
+	}
+	if few := wish.those(timers); len(few) > 0 && wish.control() {
+		return s.allTimers(ctx, few, nil, wish, now, l)
+	}
+	if several := eachNamed(timers, wish.Timer); len(several) > 1 {
+		return s.allTimers(ctx, several, nil, wish, now, l)
 	}
 	if wish.meansAll() {
 		return s.allTimers(ctx, timers, steps, wish, now, l)
@@ -209,9 +247,14 @@ var (
 	lengthPattern = regexp.MustCompile(`(\d+)[\s-]*(min|мин|se[ck]|сек)`)
 )
 
+// control reports whether the same can be done with several timers.
+func (w voiceWish) control() bool {
+	return w.Kind == voiceStop || w.Kind == voicePause || w.Kind == voiceStart || w.Kind == voiceLeft
+}
+
 // meansAll reports whether somebody means every timer. Some models write that into the name, and some leave it out: "stop all timers".
 func (w voiceWish) meansAll() bool {
-	if w.Kind != voiceStop && w.Kind != voicePause && w.Kind != voiceStart && w.Kind != voiceLeft {
+	if !w.control() {
 		return false
 	}
 	if name := strings.Fields(plainWords(w.Timer)); w.All || len(name) > 0 {
@@ -224,6 +267,42 @@ func (w voiceWish) meansAll() bool {
 			return strings.HasPrefix(next, "timer") || strings.HasPrefix(next, "таймер")
 		})
 	})
+}
+
+// meansAllTimers reports whether the name of a timer is only a word for all of them.
+func (w voiceWish) meansAllTimers() bool {
+	name := strings.Fields(plainWords(w.Timer))
+	return w.All || len(name) > 0 && slices.Contains(allWords, name[0])
+}
+
+var (
+	everyone  = regexp.MustCompile(`(?i)(^|[^\p{L}])(all|alle|every|everything|все)([^\p{L}]|$)`)
+	fewOfThem = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:(?:those|these|the|last|other|die|diese|diesen|den|letzten|эти|последние) (two|three|four|2|3|4|zwei|drei|vier|beiden|два|две|три|четыре)|(both|beide|оба|обе))(?:[^\p{L}]+(\p{L}*)|$)`)
+	fewWords  = map[string]int{"two": 2, "2": 2, "zwei": 2, "beiden": 2, "два": 2, "две": 2, "three": 3, "3": 3, "drei": 3, "три": 3, "four": 4, "4": 4, "vier": 4, "четыре": 4, "both": 2, "beide": 2, "оба": 2, "обе": 2}
+	timeWords = regexp.MustCompile(`(?i)^(min|sec|sek|hour|stund|мин|сек|час)`)
+)
+
+// those returns the timers that somebody means with "those two" or "both", when there are more: those that the app has just talked about, or otherwise the
+// newest ones. Models take all of them, or the wrong two, and a stopwatch with two minutes was lost.
+func (w voiceWish) those(timers []domain.KitchenTimer) []domain.KitchenTimer {
+	words := w.Heard + " " + w.Exact
+	found := fewOfThem.FindStringSubmatch(words)
+	if found == nil || timeWords.MatchString(found[3]) || everyone.MatchString(words) { // "the three minutes timer"
+		return nil
+	}
+	few := fewWords[strings.ToLower(found[1]+found[2])]
+	in := func(text string) []domain.KitchenTimer {
+		return slices.DeleteFunc(slices.Clone(timers), func(t domain.KitchenTimer) bool {
+			return !strings.Contains(" "+plainWords(text)+" ", " "+plainWords(t.Name)+" ")
+		})
+	}
+	if few >= len(timers) || len(in(words)) > 1 { // "both of them, the eggs and the rice"
+		return nil
+	}
+	if last := in(w.Last); len(last) == few {
+		return last
+	}
+	return timers[len(timers)-few:]
 }
 
 // meantLength is the time by which somebody names a timer: "stop the one with 3 minutes". It is 0 when they do not.
@@ -332,6 +411,7 @@ func (s *Timekeeper) changeTimer(ctx context.Context, t domain.KitchenTimer, wis
 		t, err := s.timers.Change(ctx, t.ID, domain.TimerChange{AddSeconds: int(wish.length() / time.Second)})
 		return l.say("%s: %s.", t.Name, l.counted(t, now)), err
 	case !t.CountsDown() && !t.Paused() && !wish.removes(): // it stays on the screen, so that people can read the time
+		s.timers.keep(t)
 		change.Running = new(false)
 		t, err := s.timers.Change(ctx, t.ID, change)
 		return l.say("Stopped: %s, %s.", t.Name, l.counted(t, now)), err
@@ -365,6 +445,20 @@ func (l language) counted(t domain.KitchenTimer, now time.Time) string {
 		return l.timeLeft(t.Counted(now))
 	}
 	return l.duration(t.Counted(now))
+}
+
+var betweenNames = regexp.MustCompile(`(?i)\s*(?:,|&| and | und | и )\s*`)
+
+// eachNamed returns the timers of a list, such as "Timer 2, Timer 3", or nothing when one of these names is not clear: "Salt and pepper" is one.
+func eachNamed(timers []domain.KitchenTimer, names string) (each []domain.KitchenTimer) {
+	for _, name := range betweenNames.Split(names, -1) {
+		found := named(timers, name)
+		if len(found) != 1 || slices.ContainsFunc(each, func(t domain.KitchenTimer) bool { return t.ID == found[0].ID }) {
+			return nil
+		}
+		each = append(each, found[0])
+	}
+	return each
 }
 
 // named returns the timers with a name, as people say it: "the eggs" are "Eggs". The one with exactly this name goes before "Eggs 2".

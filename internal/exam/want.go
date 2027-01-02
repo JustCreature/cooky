@@ -57,6 +57,7 @@ type Want struct {
 	Recipes  []Dish           // only the recipes that change. All others stay as they are
 	List     []string
 	Timers   []Clock
+	Waiting  []string // those of them that somebody has to start
 	Tasks    []string
 	Feedback []string
 	Messages []string // to the other person, in Telegram
@@ -92,7 +93,7 @@ type Dish struct {
 
 const gone = "gone" // as the amount of an ingredient that a recipe has lost
 
-// Clock is a timer that runs, with the minutes that are left.
+// Clock is a timer with the minutes that are left. It runs, unless its name is in Waiting.
 type Clock struct {
 	Name    string
 	Minutes float64
@@ -477,7 +478,7 @@ func (w Want) timers(before, now State, report func(string, ...any)) {
 		}
 		t := left[at]
 		left = slices.Delete(left, at, at+1)
-		if minutes := float64(t.Seconds) / 60; t.Paused() || math.Abs(minutes-c.Minutes) > 1.2 { // it runs while people talk
+		if minutes := float64(t.Seconds) / 60; t.Paused() != slices.Contains(w.Waiting, c.Name) || math.Abs(minutes-c.Minutes) > 1.2 { // it runs while people talk
 			report("the timer for %s has %.1f minutes (paused: %t), and not %g", c.Name, minutes, t.Paused(), c.Minutes)
 		}
 	}

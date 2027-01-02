@@ -117,7 +117,7 @@ func TestTheJournalOfAConversation(t *testing.T) {
 18:42:00    interrupted
 18:42:00    heard “Thanks!”
 18:42:00    said “Bye!”
-18:42:00    conversation ended reason=goodbye calls=2 …
+18:42:00    conversation ended reason=goodbye calls=2 … sound_ms=0 loudest_percent=0
 `
 	if got := k.timeline(t); got != want {
 		t.Errorf("timeline =\n%s\nwant\n%s", got, want)
@@ -208,7 +208,7 @@ func TestTheJournalSaysWhyNothingCameOfAConversation(t *testing.T) {
 	k.ended(t, 1)
 	k.remote.live = talker(t, func(gemini *geminiLine) { _, _, _ = gemini.conn.ReadMessage() })
 	conn, _ = k.converse(t, true, k.URL)
-	if err := conn.WriteMessage(websocket.BinaryMessage, []byte{1, 2}); err != nil { // then Gemini hangs up
+	if err := conn.WriteMessage(websocket.BinaryMessage, bytes.Repeat([]byte{0, 0x40}, 1600)); err != nil { // then Gemini hangs up
 		t.Fatal(err)
 	}
 	happenings(t, conn)
@@ -219,9 +219,9 @@ func TestTheJournalSaysWhyNothingCameOfAConversation(t *testing.T) {
 	k.ended(t, 3)
 	var got []string
 	for _, e := range k.journal(t, journal.Ended) {
-		got = append(got, fmt.Sprint(e["reason"], " ", e["calls"]))
+		got = append(got, fmt.Sprint(e["reason"], " ", e["calls"], " ", e["sound_ms"], " ms ", e["loudest_percent"], "%"))
 	}
-	if strings.Join(got, ", ") != "no model 0, the connection broke 0, the screen is gone 0" {
+	if strings.Join(got, ", ") != "no model 0 0 ms 0%, the connection broke 0 100 ms 50%, the screen is gone 0 0 ms 0%" {
 		t.Errorf("reasons = %s", strings.Join(got, ", "))
 	}
 }

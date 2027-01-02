@@ -21,9 +21,9 @@ func (s *Actions) ControlTimers(ctx context.Context, in domain.ControlTimers) (d
 		return s.renameTimer(ctx, in, replyLanguage(settings.Language))
 	}
 	wish := voiceWish{Timer: in.Name, Minutes: in.Minutes, Seconds: in.Seconds, All: in.All}
-	wish.Gone = in.What == "remove"
+	wish.Gone, wish.Open = in.What == "remove", in.What == "prepare"
 	wish.Kind = map[string]string{
-		"start": voiceTimer, "prepare": voicePrepare, "stopwatch": voiceWatch, "pause": voicePause, "continue": voiceStart, "stop": voiceStop, "remove": voiceStop, "left": voiceLeft, "add": voiceAdjust, "warn": voiceWarn,
+		"start": voiceTimer, "prepare": voicePrepare, "stopwatch": voiceWatch, "pause": voicePause, "continue": voiceStart, "stop": voiceStop, "remove": voiceStop, "left": voiceLeft, "add": voiceAdjust, "warn": voiceWarn, "restore": voiceRestore,
 	}[in.What]
 	if wish.Kind == voiceTimer && wish.length() == 0 { // one that waits for somebody to start it
 		wish.Kind = voiceStart

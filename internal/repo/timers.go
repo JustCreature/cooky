@@ -30,11 +30,11 @@ func (r *Timers) List(ctx context.Context) ([]domain.KitchenTimer, error) {
 	}, "SELECT "+kitchenTimerColumns+" FROM timers ORDER BY id")
 }
 
-// Create stores a new timer and returns it with its id. It belongs to the improvisation on the stove.
-func (r *Timers) Create(ctx context.Context, t domain.KitchenTimer) (domain.KitchenTimer, error) {
-	err := r.db.QueryRowContext(ctx, `INSERT INTO timers (name, started_at, ends_at, left_seconds, warn_seconds, warn_at, improvisation_id)
-		VALUES (?, ?, ?, ?, ?, ?, (SELECT recipe_id FROM improvisations WHERE cooking_since IS NOT NULL)) RETURNING id, improvisation_id`,
-		t.Name, t.StartedAt, t.EndsAt, t.Left, t.Warn, t.WarnAt(t.StartedAt)).Scan(&t.ID, &t.ImprovisationID)
+// Create stores a timer and returns it with its id. It belongs to the improvisation on the stove.
+func (r *Timers) Create(ctx context.Context, t domain.KitchenTimer, now time.Time) (domain.KitchenTimer, error) {
+	err := r.db.QueryRowContext(ctx, `INSERT INTO timers (name, started_at, ends_at, stopped_at, left_seconds, warn_seconds, warn_at, improvisation_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT recipe_id FROM improvisations WHERE cooking_since IS NOT NULL)) RETURNING id, improvisation_id`,
+		t.Name, t.StartedAt, t.EndsAt, t.StoppedAt, t.Left, t.Warn, t.WarnAt(now)).Scan(&t.ID, &t.ImprovisationID)
 	if err != nil {
 		return t, fmt.Errorf("create timer: %w", err)
 	}

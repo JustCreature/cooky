@@ -227,7 +227,7 @@ The stopwatch in the top bar opens the timers that do not belong to a recipe. As
 - **A countdown** runs for the time you choose. When it is over, the kitchen screen beeps and Telegram writes to both of you. The timer turns red and
   counts the overtime until somebody taps on it. The timers of a recipe beep as well.
 - **A stopwatch** counts up until you stop it.
-- **Pause** keeps a timer for later, and **✕** or "remove the eggs" deletes it. **Prepare** makes a countdown that waits until you start it. Each of
+- **Pause** keeps a timer for later, and **✕** or "remove the eggs" deletes it. **Prepare** makes a timer that waits until you start it. "Bring it back" undoes a mistake, and the time has counted on. Each of
   them also works by voice: "pause the eggs", "go on", "prepare three minutes for the tea".
 - **"Tell me when one minute is left"** works for every timer, also those of a recipe: then the screen beeps twice, Telegram writes, and the assistant says it when it is on.
 

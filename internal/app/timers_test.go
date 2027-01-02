@@ -353,7 +353,7 @@ func TestPausedAndPreparedTimers(t *testing.T) {
 		}
 	}
 	for what, body := range map[string]map[string]any{
-		"a stopwatch that waits": {"waits": true}, "a warning before the start": {"seconds": 60, "warn_seconds": 60},
+		"a warning before the start": {"seconds": 60, "warn_seconds": 60},
 	} {
 		if code, answer := k.send(t, http.MethodPost, "/api/timers", body); code != 422 {
 			t.Errorf("%s = %d %s, want 422", what, code, answer)

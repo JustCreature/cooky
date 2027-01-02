@@ -8,21 +8,22 @@ interface Tested {
   played: { seconds: number; stopped: number };
 }
 
-/** A microphone in which somebody talks only when the test says so, and a count of everything that the page plays. */
-async function pretend(page: Page) {
-  await page.addInitScript(() => {
+/** A microphone in which somebody talks only when the test says so, and a count of everything that the page plays. The first ones can be broken: they are open, and give nothing. */
+async function pretend(page: Page, broken = 0) {
+  await page.addInitScript((broken) => {
     const tested: Tested = { asked: 0, talk: () => undefined, played: { seconds: 0, stopped: 0 } };
     Object.assign(window, { tested });
     navigator.mediaDevices.getUserMedia = () => {
       tested.asked++;
       const context = new AudioContext();
       const [voice, loud, microphone] = [context.createOscillator(), context.createGain(), context.createMediaStreamDestination()];
-      loud.gain.value = 0;
+      const room = tested.asked > broken ? 0.00001 : 0; // a quiet room is never completely silent
+      loud.gain.value = room;
       voice.connect(loud).connect(microphone);
       voice.start();
       tested.talk = (on) => {
         void context.resume(); // after a reload, Chrome does not start it without a click
-        loud.gain.value = on ? 0.3 : 0;
+        loud.gain.value = on && room ? 0.3 : room;
       };
       tested.stream = microphone.stream;
       return Promise.resolve(microphone.stream);
@@ -36,7 +37,7 @@ async function pretend(page: Page) {
       tested.played.stopped++;
       return stop.apply(this, args);
     };
-  });
+  }, broken);
   const tested = <T,>(what: (tested: Tested) => T) => page.evaluate(`(${what.toString()})(window.tested)`) as Promise<T>;
   return {
     talk: (on: boolean) => (on ? tested((t) => t.talk(true)) : tested((t) => t.talk(false))),
@@ -128,6 +129,35 @@ test("the assistant talks and listens on all tabs until somebody turns it off", 
 
   await assistant.click();
   await expect(assistant).toHaveText(/Tap to talk/);
+  expect(await microphone()).toBe("ended");
+});
+
+test("a microphone that gives nothing is opened once more", async ({ page }) => {
+  const { talk, asked, microphone } = await pretend(page, 1);
+  const server = await answering(page);
+  await page.goto("/");
+  const assistant = page.getByRole("switch", { name: "Assistant" });
+  await assistant.click();
+  await expect.poll(() => server.calls).toEqual(["", ""]); // a new conversation, without another tap
+  expect(server.open).toBe(1);
+  await talk(true);
+  await expect.poll(() => server.heard).toBeGreaterThan(0.5);
+  await page.waitForTimeout(3500);
+  expect(await asked()).toBe(2);
+  await expect(assistant).toBeChecked();
+  expect(await microphone()).toBe("live");
+});
+
+test("somebody hears about a microphone that stays silent", async ({ page }) => {
+  const { asked, microphone } = await pretend(page, 2);
+  const server = await answering(page);
+  await page.goto("/");
+  const assistant = page.getByRole("switch", { name: "Assistant" });
+  await assistant.click();
+  await expect(page.getByText("The microphone is silent. Close the app and open it again.")).toBeVisible({ timeout: 9000 });
+  await expect(assistant).not.toBeChecked();
+  expect(await asked()).toBe(2);
+  expect(server.open).toBe(0);
   expect(await microphone()).toBe("ended");
 });
 

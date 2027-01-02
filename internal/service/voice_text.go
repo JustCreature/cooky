@@ -51,7 +51,11 @@ var inGerman = map[string]string{
 	"That was the last step. Enjoy your meal!": "Das war der letzte Schritt. Guten Appetit!",
 	"Step %d: %s. %s":                          "Schritt %d: %s. %s",
 
-	"No timer is running.":       "Es läuft kein Timer.",
+	"No timer is running.":         "Es läuft kein Timer.",
+	"No timer was removed lately.": "In letzter Zeit wurde kein Timer entfernt.",
+	"There is no timer %s.":        "Es gibt keinen Timer %s.",
+	"%s is back, %s.":              "%s ist wieder da, %s.",
+	"Prepared: %s, which counts up. Say start when you need it.": "Vorbereitet: %s, die Uhr zählt hoch. Sag Start, wenn du sie brauchst.",
 	"By how many minutes?":       "Um wie viele Minuten?",
 	"Started: %s, %s.":           "Gestartet: %s, %s.",
 	"Paused: %s, %s.":            "Pausiert: %s, %s.",

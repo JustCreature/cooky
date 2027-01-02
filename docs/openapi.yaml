@@ -441,7 +441,7 @@ components:
           minimum: -1440
           type: integer
         name:
-          description: Of the timer, such as Eggs, when they have said one
+          description: "Of the timer, such as Eggs, when they have said one. Several have commas between them: those two are the last two that you have talked about"
           maxLength: 60
           type: string
         new_name:
@@ -454,7 +454,7 @@ components:
           minimum: -3600
           type: integer
         what:
-          description: "start: it runs for these minutes. prepare: the same, but it waits until somebody starts it. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left. rename: it gets new_name"
+          description: "start: it runs for these minutes. prepare: it waits until somebody starts it, and without minutes it is a stopwatch. stopwatch: it counts up, and has no minutes. stop: it ends, and a stopwatch still shows its time. remove: that disappears, too. restore: what was stopped or removed by mistake comes back. left: how much time is left. add: minutes more, or less when they are negative. warn: tell them when only these minutes are left, or when a stopwatch has counted them. rename: it gets new_name"
           enum:
             - start
             - prepare
@@ -463,6 +463,7 @@ components:
             - continue
             - stop
             - remove
+            - restore
             - left
             - add
             - warn
@@ -3866,7 +3867,7 @@ components:
           minimum: 1
           type: integer
         waits:
-          description: Only prepare the countdown. It starts when somebody says so
+          description: Only prepare it. It starts when somebody says so
           type: boolean
         warn_seconds:
           description: "Tell the household when this much is left, and again when it is over. Of a stopwatch: when it has counted this much"

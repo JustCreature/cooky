@@ -22,7 +22,7 @@ type startTimerInput struct {
 	Body struct {
 		Name    string `json:"name,omitempty" maxLength:"24" doc:"Short, such as Eggs"`
 		Seconds int    `json:"seconds,omitempty" minimum:"1" maximum:"86400" doc:"How long a countdown runs. Without it, the timer is a stopwatch"`
-		Waits   bool   `json:"waits,omitempty" doc:"Only prepare the countdown. It starts when somebody says so"`
+		Waits   bool   `json:"waits,omitempty" doc:"Only prepare it. It starts when somebody says so"`
 		Warn    int    `json:"warn_seconds,omitempty" minimum:"0" maximum:"86400" doc:"Tell the household when this much is left, and again when it is over. Of a stopwatch: when it has counted this much"`
 	}
 }
