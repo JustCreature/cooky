@@ -24,7 +24,7 @@ func TestFoodThatTheyHadBefore(t *testing.T) {
 		return body
 	}
 	k.steps(t, []step{
-		{"look_up", map[string]any{"what": "eaten", "name": "nougat sticks"}, "What they had of it, the newest first:\n2026-12-20 | snack | Alex | Nougat Bar | nobody has said how much | 245 kcal 3.4 P 15.1 F 21.5 C"},
+		{"look_up", map[string]any{"what": "eaten", "name": "nougat sticks"}, "What they had, the newest first. copy_eaten logs one of these once more:\n2026-12-20 | snack | Alex | Nougat Bar | nobody has said how much | 245 kcal 3.4 P 15.1 F 21.5 C"},
 		{"look_up", map[string]any{"what": "eaten", "name": "caviar"}, "404"},
 		{"eat", ate2("Nougat Bar", "snack", "4 sticks", ""), "Logged as a snack: Nougat Bar, 4 sticks for Alex, 490 kcal."}, // nobody has said how much it was on that day
 		{"eat", values("Truffle", "4 pcs", map[string]any{"of": "2 pcs", "kcal": 245, "protein": 8, "fat": 37, "carbs": 53}), "Logged as a snack: Truffle, 4 pcs for Alex, 490 kcal."},

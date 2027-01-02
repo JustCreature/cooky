@@ -143,9 +143,24 @@ func closest(said string, all []called) []int { return compared(said, all, false
 // compared is closest, or only what has the same name. What people talk about is usually there, but what they buy can be new: "bread" became the
 // wraps, because these are a "protein bread".
 func compared(said string, all []called, strict bool) []int {
+	found, way := likeliest(said, all)
+	if strict && way >= partOfName {
+		return nil
+	}
+	return found
+}
+
+// From here on, a part of the name is enough, and then even a part of a word.
+const (
+	partOfName = 6
+	partOfWord = 7
+)
+
+// likeliest also says in which way they fit. The first ones are the surest.
+func likeliest(said string, all []called) (found []int, way int) {
 	words := tokens(said)
 	if len(words) == 0 {
-		return nil
+		return nil, 0
 	}
 	every := func(words []string, fits func(string) bool) bool {
 		return len(words) > 0 && !slices.ContainsFunc(words, func(word string) bool { return !fits(word) })
@@ -176,20 +191,16 @@ func compared(said string, all []called, strict bool) []int {
 			return every(tokens(c.name), func(word string) bool { return slices.Contains(words, word) })
 		},
 	} {
-		if strict && way >= 6 { // from here on, a part of the name is enough
-			return nil
-		}
-		var found []int
 		for i, c := range all {
 			if fits(c) {
 				found = append(found, i)
 			}
 		}
 		if len(found) > 0 {
-			return found
+			return found, way
 		}
 	}
-	return nil
+	return nil, 0
 }
 
 // food is a product or a recipe.

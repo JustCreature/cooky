@@ -449,6 +449,45 @@ var cases = []Case{
 		Want:   Want{Says: []string{"245"}},
 	},
 	{
+		Name:   "one food of a dinner last week again",
+		Before: (*Kitchen).barbecue,
+		Talk:   []Turn{say("Alex ate a chicken patty last week. Find it and copy the same amount for Alex's dinner today.")},
+		Want:   Want{Diary: []Ate{{alex, dinner, "patty", about(250)}}},
+	},
+	{
+		Name:   "among many other things, for me",
+		Before: (*Kitchen).barbecue,
+		Talk:   []Turn{say("I ate a halloumi skewer last week, find it and copy the same amount for me for today's lunch.")},
+		Want:   Want{Diary: []Ate{{alex, lunch, "halloumi", about(210)}}},
+	},
+	{
+		Name:   "an ingredient of a dish again",
+		Before: func(k *Kitchen) { k.share(burger, lunch, 50, 50) },
+		Talk:   []Turn{say("For dinner, Kim had the same amount of fries as she had with the burger at lunch, and nothing else.")},
+		Want: Want{Free: []string{inFridge}, Diary: []Ate{
+			{alex, lunch, "burger", portion(burger, 50)}, {kim, lunch, "burger", portion(burger, 50)}, {kim, dinner, "fries|frites", of(fries, 150)},
+		}},
+	},
+	{
+		Name:   "the whole breakfast of last week, by two things that were in it",
+		Before: (*Kitchen).biscuits,
+		Talk:   []Turn{say("Find the Crunch and Crisp and the kefir that we had for breakfast last week, copy that breakfast and add it for today for Alex and Kim.")},
+		Want:   Want{Diary: []Ate{{alex, breakfast, "crunch", about(360)}, {kim, breakfast, "crunch", about(360)}, {alex, breakfast, "kefir", about(150)}, {kim, breakfast, "kefir", about(150)}}},
+	},
+	{
+		Name:   "something that they think is in the fridge, and then the same amount as before",
+		Before: (*Kitchen).biscuits,
+		Talk: []Turn{
+			say("Find the Crunch and Crisp in the fridge."), say("We finished it. We don't need to buy it, just log it for breakfast for both of us, the same amount as last time."),
+		},
+		Want: Want{Diary: []Ate{{alex, breakfast, "crunch", about(360)}, {kim, breakfast, "crunch", about(360)}}},
+	},
+	{
+		Name: "an amount for two people that nobody has shared",
+		Talk: []Turn{say("Now add 400 milliliters of whole milk for breakfast for both Alex and Kim.")},
+		Want: Want{Diary: []Ate{{alex, breakfast, "milch|milk", of(milk, 400)}, {kim, breakfast, "milch|milk", of(milk, 400)}}, Fridge: []Stock{{What: milk, Left: 0}}},
+	},
+	{
 		Name: "slices of something that is not in the fridge",
 		Talk: []Turn{say("Kim had two slices of pizza for lunch, and Alex one.")},
 		Want: Want{Diary: []Ate{{kim, lunch, "pizza", between(350, 900)}, {alex, lunch, "pizza", between(175, 450)}}},
